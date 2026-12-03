@@ -8,6 +8,7 @@
 #   python3 scripts/mpg-einrichten.py                                   Sammlungen und Felder anlegen, Regeln nur zeigen
 #   python3 scripts/mpg-einrichten.py anwenden                          dazu Sicherung, dann Regeln setzen
 #   python3 scripts/mpg-einrichten.py zurueck /root/mpg-regeln-vorher-….json   alte Regeln zurück
+#   python3 scripts/mpg-einrichten.py reparieren [ja]                   falsch benannte Felder richten (siehe unten)
 #
 # 1. Prüft, dass der Hook in Fassung 3 läuft (GET /api/responda/mpg/fassung als Superuser; ohne Hook oder im alten
 #    Stand 404 oder kleiner). Sonst setzt „anwenden“ keine Regeln und legt interval_days, geloescht und „days“ nicht
@@ -220,9 +221,11 @@ def einrichten(name, hook=True):
     for n, f in soll.items():
         x = da.get(n)
         if not x:
-            if n not in ERGAENZEN[name] and n not in ("created", "updated"): warn(name + "." + n + " fehlt. Bitte von Hand ansehen (die App erwartet es).")
+            if n not in ERGAENZEN[name] and n not in ("created", "updated"):
+                warn(name + "." + n + " fehlt. " + ("python3 scripts/mpg-einrichten.py reparieren" if name == "mpg_devices" and n in ("last_stk", "last_mtk", "next_inspection_due") else "Bitte von Hand ansehen (die App erwartet es)."))
             continue
         if n == "interval" and x.get("type") == "text": continue  # Text geht auch (die App liest beides)
+        if passt_trotzdem(n, f, x): continue
         if x.get("type") != f["type"]:
             warn(name + "." + n + " ist " + str(x.get("type")) + " statt " + f["type"] + ". Bitte von Hand ansehen.")
     felder = list(c["fields"]) + fehlt
@@ -236,7 +239,8 @@ def einrichten(name, hook=True):
         extra = sorted(n for n in da if n not in GERAET_ERLAUBT)
         if extra:
             warn("mpg_devices hat weitere Felder (" + ", ".join(extra) + "): Die könnte jeder mit MPG-Zugang ändern. Vor dem Setzen "
-                 "der Regeln in die Update-Regel ² aufnehmen (@request.body.<feld>:isset = false) oder entfernen.")
+                 "der Regeln in die Update-Regel ² aufnehmen (@request.body.<feld>:isset = false) oder entfernen"
+                 + (" (falsch benannte richtet: python3 scripts/mpg-einrichten.py reparieren)." if set(extra) & {"Last_stk", "next_inspection", "text"} else "."))
     indizes = list(c.get("indexes") or [])
     neue_indizes = [sql for n, sql in INDIZES.get(name, []) if not any(n in i for i in indizes)]
     if not fehlt and not neue_indizes and not geaendert_auswahl:
@@ -253,13 +257,143 @@ def einrichten(name, hook=True):
         warn(name + ": nicht ergänzt: " + json.dumps(d, ensure_ascii=False)[:400])
     return sammlung(name)
 
+# ── Reparieren (Owner, 03.12.2026: Ausgabe des ersten Laufs am Server) ─────────────────────────────────
+# Am Server hießen Felder der Geräte anders, als die App sie schreibt; PocketBase verwirft unbekannte Felder
+# still, die Werte kamen also nie an: „Last_stk“ statt last_stk, „next_inspection“ statt next_inspection_due,
+# last_mtk fehlte, dazu ein Feld „text“. users hatte kein temp_permissions (befristete Rechte griffen nie, und
+# ohne das Feld setzt dieses Skript keine Regeln). „reparieren“ zeigt nur, was es täte; „reparieren ja“ sichert
+# vorher die Felder von users und mpg_devices in eine Datei und ändert dann:
+#   - falsch benanntes Feld umbenennen (die Werte bleiben), wenn das richtige fehlt und der Typ passt,
+#     sonst das richtige neu anlegen und das alte nur zeigen,
+#   - last_mtk anlegen,
+#   - „text“ nur entfernen, wenn bei keinem Gerät etwas darin steht,
+#   - der Auswahl „type“ die Gerätearten der App hinzufügen (src/pages/mpg/typen.ts, DEVICE_TYPES),
+#   - users.temp_permissions anlegen, aber nur, wenn die Update-Regel von users es schon schützt (sonst könnte
+#     sich jeder selbst befristete Rechte geben) und niemand sich ohne Anmeldung ein Konto anlegt.
+# Danach wie gewohnt: python3 scripts/mpg-einrichten.py anwenden
+UMBENENNEN = [("Last_stk", "last_stk", "date"), ("next_inspection", "next_inspection_due", "date")]
+GERAETEARTEN = ["AED", "Defibrillator", "Patientenmonitor", "Beatmungsgerät", "Absaugpumpe", "Spritzenpumpe", "Infusionspumpe",
+                "Sauerstoffgerät", "Pulsoximeter", "Blutdruckmessgerät", "Thermometer", "BZ-Gerät", "Transportinkubator",
+                "Externer Schrittmacher", "Sonstiges"]
+TEMP_SCHUTZ = "@request.body.temp_permissions:isset = false"
+
+
+def passt_trotzdem(n, soll, ist):
+    """Abweichende Typen, mit denen App, Hook und Regeln genauso arbeiten."""
+    typ = ist.get("type")
+    # Kennung als Relation auf genau einen Datensatz: die Regeln vergleichen die Kennung wie Text
+    if soll["type"] == "text" and typ == "relation" and n in ("organization_id", "device_id") and (ist.get("maxSelect") or 1) <= 1:
+        return True
+    # Text statt Auswahl: Regeln und Hook vergleichen die Werte als Text
+    if soll["type"] == "select" and typ == "text" and n in ("severity", "status"):
+        return True
+    # Geräteart als Auswahl: geht, solange jede Art der App darin steht (sonst „reparieren“)
+    if n == "type" and soll["type"] == "text" and typ == "select":
+        fehlt = [w for w in GERAETEARTEN if w not in (ist.get("values") or [])]
+        if fehlt:
+            warn("mpg_devices.type ist eine Auswahl ohne " + ", ".join(fehlt) + ": Geräte dieser Art lassen sich nicht anlegen. "
+                 "python3 scripts/mpg-einrichten.py reparieren")
+        return True
+    return False
+
+
+def werte_in(name, feld):
+    """Wie viele Datensätze im Feld etwas stehen haben (liest nur die Kennung und dieses Feld)."""
+    n, seite = 0, 1
+    while True:
+        s, d = anfrage("GET", "/api/collections/" + name + "/records?perPage=500&page=" + str(seite) + "&fields=id," + urllib.parse.quote(feld))
+        if s != 200: return None
+        for r in d.get("items", []):
+            v = r.get(feld)
+            if v not in (None, "", [], {}, False, 0): n += 1
+        if seite >= (d.get("totalPages") or 1): return n
+        seite += 1
+
+
+def reparieren(ja):
+    anmelden()
+    print("Modus: " + ("REPARIEREN" if ja else "nur zeigen (zum Ändern: … reparieren ja)") + "\n")
+    g, u = sammlung("mpg_devices"), sammlung("users")
+    if not g or not u: warn("mpg_devices oder users nicht lesbar. Nichts geändert."); sys.exit(1)
+    gfelder = [dict(f) for f in g["fields"]]
+    da = {f["name"]: f for f in gfelder}
+    plan = []
+
+    print("1. mpg_devices")
+    for falsch, richtig, typ in UMBENENNEN:
+        if richtig in da:
+            if falsch in da: warn(falsch + " und " + richtig + " gibt es beide. " + falsch + " bitte von Hand ansehen.")
+            else: ok(richtig + " da")
+            continue
+        f = da.get(falsch)
+        if f and f.get("type") == typ:
+            n = werte_in("mpg_devices", falsch)
+            plan.append("„" + falsch + "“ in „" + richtig + "“ umbenennen (" + str(n) + " Gerät(e) mit Wert, die Werte bleiben)")
+            f["name"] = richtig
+        else:
+            plan.append(richtig + " anlegen (Datum)")
+            gfelder.append(datum(richtig))
+            if f: warn(falsch + " ist " + str(f.get("type")) + ", nicht " + typ + ": bleibt stehen, bitte von Hand ansehen.")
+    if "last_mtk" not in da:
+        plan.append("last_mtk anlegen (Datum)"); gfelder.append(datum("last_mtk"))
+    else: ok("last_mtk da")
+    if "text" in da:
+        n = werte_in("mpg_devices", "text")
+        if n == 0:
+            plan.append("leeres Feld „text“ entfernen (bei keinem Gerät steht etwas darin)")
+            gfelder = [f for f in gfelder if f["name"] != "text"]
+        else:
+            warn("Feld „text“: bei " + str(n) + " Gerät(en) steht etwas darin. Bleibt stehen; bitte ansehen und dann von Hand entfernen.")
+    for f in gfelder:
+        if f["name"] == "type" and f.get("type") == "select":
+            fehlt = [w for w in GERAETEARTEN if w not in (f.get("values") or [])]
+            if fehlt:
+                plan.append("Auswahl „type“ um " + ", ".join(fehlt) + " ergänzen")
+                f["values"] = list(f.get("values") or []) + fehlt
+            else: ok("Auswahl „type“ hat alle Gerätearten der App")
+
+    print("\n2. users.temp_permissions")
+    ufelder = {f["name"] for f in u["fields"]}
+    uplan = False
+    if "temp_permissions" in ufelder: ok("da")
+    elif u.get("createRule") == "":
+        warn("users lässt Konten ohne Anmeldung anlegen (Create-Regel leer). temp_permissions erst nach dem Schließen anlegen.")
+    elif u.get("updateRule") is not None and TEMP_SCHUTZ not in u.get("updateRule"):
+        warn("Die Update-Regel von users schützt temp_permissions nicht: Jeder könnte sich selbst befristete Rechte geben. "
+             "Erst die users-Regeln setzen (python3 scripts/hygiene-einrichten.py anwenden), dann erneut.")
+    else:
+        uplan = True; plan.append("users.temp_permissions anlegen (JSON, befristete Rechte)")
+
+    print("\n3. Was geändert wird")
+    if not plan: ok("nichts zu ändern"); return
+    for t in plan: print("  " + ("" if ja else "würde: ") + t)
+    if not ja:
+        print("\nZum Ändern: python3 scripts/mpg-einrichten.py reparieren ja"); return
+    datei = os.path.join(SICHERUNG, "mpg-felder-vorher-" + time.strftime("%Y%m%d-%H%M%S") + ".json")
+    try:
+        with open(datei, "x") as fh: json.dump({"mpg_devices": g, "users": u}, fh, ensure_ascii=False, indent=1)
+        ok("Felder gesichert in " + datei)
+    except Exception as e:
+        warn("Sicherung nicht geschrieben (" + str(e) + "). Nichts geändert."); sys.exit(1)
+    if gfelder != g["fields"]:
+        s, d = anfrage("PATCH", "/api/collections/mpg_devices", {"fields": gfelder})
+        if s == 200: neu("mpg_devices geändert")
+        else: warn("mpg_devices nicht geändert: " + json.dumps(d, ensure_ascii=False)[:400])
+    if uplan:
+        s, d = anfrage("PATCH", "/api/collections/users", {"fields": list(u["fields"]) + [{"name": "temp_permissions", "type": "json", "required": False, "maxSize": 200000}]})
+        if s == 200: neu("users.temp_permissions angelegt")
+        else: warn("users.temp_permissions nicht angelegt: " + json.dumps(d, ensure_ascii=False)[:400])
+    print("\nFertig. Jetzt: python3 scripts/mpg-einrichten.py anwenden")
+
 
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "zurueck":
         zurueck(sys.argv[2]); return
+    if len(sys.argv) > 1 and sys.argv[1] == "reparieren":
+        reparieren(len(sys.argv) > 2 and sys.argv[2] == "ja"); return
     anwenden = len(sys.argv) > 1 and sys.argv[1] == "anwenden"
     if len(sys.argv) > 1 and not anwenden:
-        print("Aufruf: mpg-einrichten.py [anwenden | zurueck <sicherung.json>]"); sys.exit(2)
+        print("Aufruf: mpg-einrichten.py [anwenden | reparieren [ja] | zurueck <sicherung.json>]"); sys.exit(2)
     anmelden()
     print("Modus: " + ("ANWENDEN" if anwenden else "Sammlungen und Felder anlegen, Regeln nur zeigen (zum Setzen: … anwenden)"))
 
@@ -288,7 +422,7 @@ def main():
         if not f: warn("users." + n + " fehlt (" + typ + ", nicht Pflicht). Vor den Regeln anlegen, sonst greifen Sperre und Ablauf still nicht."); users_ok = False
         elif f.get("type") != typ: warn("users." + n + " ist " + str(f.get("type")) + " statt " + typ + (" — Autodate macht jede neue Person sofort abgelaufen (docs, MPG „Felder prüfen“)" if f.get("type") == "autodate" else "") + "."); users_ok = False
     fehlt = [n for n in ("organization_id", "role", "supervisor", "permissions", "temp_permissions") if n not in ufelder]
-    if fehlt: warn("users ohne " + ", ".join(fehlt) + ": Regeln greifen dann still nicht."); users_ok = False
+    if fehlt: warn("users ohne " + ", ".join(fehlt) + ": Regeln greifen dann still nicht." + (" Anlegen: python3 scripts/mpg-einrichten.py reparieren" if fehlt == ["temp_permissions"] else "")); users_ok = False
     if users_ok: ok("disabled (Ja/Nein), expires_at (Datum), organization_id, role, supervisor, permissions, temp_permissions da")
     if "@request.auth.disabled != true" not in (u.get("updateRule") or ""):
         warn("Die users-Regeln prüfen noch kein gesperrtes Konto. Abschnitt „users: Rechte vergeben nur Verantwortliche“ "

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { pb } from '../lib/pocketbase'
 import { useAuth } from '../hooks/useAuth'
 import { pbFehlerText } from '../lib/pbFehler'
+import { lizenzKandidaten, nurAmFeld } from '../lib/lizenzTyp'
 import { BUCHBARE_MODULE, MODULE as FREIGABE_MODULE, enthaltenIn, freigabeText, gebucht, mitEnthaltenen, rechtFrei } from '../lib/freigabe'
 import { PERM_LABELS, getRoleTemplate, isPlaceholderEmail, vergebbareRechte, sichtbareEmail } from '../lib/apps'
 import { eigeneRollen, nurAngehakt, rechteAusRollen, rechteTeilnehmende, rolleInfo, rollenBezeichnung, rollenFuer, rollenOrdnen, rollenText, rollenVon, type RollenEintrag, type Vorlagen, vorlageBereinigen } from '../lib/rollen'
@@ -513,16 +514,28 @@ export default function Supervisor() {
     if (!Number.isFinite(maxNutzer) || maxNutzer < 1) { setNewOrgError('Max. Benutzer: mindestens 1'); return }
     setCreatingOrg(true)
     try {
-      const angelegt = await pb.collection('organizations').create({
+      const felder = {
         org_name: name,
         org_code: code,
         is_active: true,
-        // Altes Feld ohne Bedeutung mehr — wird mitgeschickt, falls es in PocketBase Pflicht ist
-        license_type: 'standard',
         // Die bisherige Verwaltung hat immer eine Obergrenze mitgeschickt (Vorgabe 10)
         max_users: maxNutzer,
         freigeschaltet: newOrgFreigabe,
-      })
+      }
+      // Altes Feld license_type ohne Bedeutung mehr, am Server aber ein Auswahlfeld mit Werten, die die App
+      // nicht kennt: der Reihe nach probieren, solange nur dieses Feld abgelehnt wird (src/lib/lizenzTyp.ts)
+      let angelegt: Record<string, unknown> | null = null
+      let letzter: unknown = null
+      for (const wert of lizenzKandidaten(orgs.map(o => o.license_type))) {
+        try {
+          angelegt = await pb.collection('organizations').create(wert === undefined ? felder : { ...felder, license_type: wert })
+          break
+        } catch (e) {
+          if (!nurAmFeld(e, 'license_type')) throw e
+          letzter = e
+        }
+      }
+      if (!angelegt) throw letzter
       setOrgHinweis('freigeschaltet' in angelegt ? ''
         : `„${name}“ ist angelegt — aber das Feld „freigeschaltet“ fehlt in PocketBase (Sammlung organizations, Typ JSON). Bis es angelegt ist, sind alle Module frei.`)
       setShowNewOrgModal(false)
