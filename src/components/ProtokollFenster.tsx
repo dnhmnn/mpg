@@ -38,6 +38,8 @@ type Ansicht = {
    * die gewachsene Ansicht.
    */
   payload?: unknown
+  /** Der ganze Satz, wenn ihn die Seite schon vom Server hat (Patientenzugang): dann lädt die Maske nicht nach. */
+  datensatz?: Record<string, unknown>
   /** Felder antippen, um danach zu fragen — statt sie auszufüllen. */
   markieren?: boolean
   markiert?: string[]
@@ -91,13 +93,13 @@ function AltfelderUnterDerMaske({ payload, formConfig }: { payload: unknown; for
  * öffentliche Seite, und der Hook für die Organisation hängt am angemeldeten
  * Benutzer — er schickte den Patienten zur Anmeldung.
  */
-export function ProtokollInhaltFuerOrg({ org, patientId, payload, pdfZuerst, hinweis, markieren, markiert, onMarkieren, hervorgehoben }: Ansicht & { org: Organization }) {
+export function ProtokollInhaltFuerOrg({ org, patientId, payload, datensatz, pdfZuerst, hinweis, markieren, markiert, onMarkieren, hervorgehoben }: Ansicht & { org: Organization }) {
   if (payload !== undefined && !istDivi(payload)) return alteFassung(payload, org.form_config)
   return (
     <OrgKontext org={org} orgCode={org.org_code}>
       <Suspense fallback={null}>
         <Doku
-          protokollId={patientId} nurLesen pdfZuerst={pdfZuerst} hinweis={hinweis}
+          protokollId={patientId} datensatz={datensatz} nurLesen pdfZuerst={pdfZuerst} hinweis={hinweis}
           markieren={markieren} markiert={markiert} onMarkieren={onMarkieren}
           hervorgehoben={hervorgehoben}
         />

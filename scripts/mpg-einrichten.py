@@ -264,7 +264,11 @@ def einrichten(name, hook=True):
 # ohne das Feld setzt dieses Skript keine Regeln). „reparieren“ zeigt nur, was es täte; „reparieren ja“ sichert
 # vorher die Felder von users und mpg_devices in eine Datei und ändert dann:
 #   - falsch benanntes Feld umbenennen (die Werte bleiben), wenn das richtige fehlt und der Typ passt,
-#     sonst das richtige neu anlegen und das alte nur zeigen,
+#     sonst das richtige neu anlegen und das alte nur zeigen. Unterscheidet sich der Name nur in der
+#     Groß- und Kleinschreibung („Last_stk“ als Text), kann PocketBase beide nicht nebeneinander haben
+#     (Owner, 03.12.2026: „Duplicated or invalid field name last_stk“): Dann wird das alte zu „last_stk_alt“,
+#     last_stk entsteht als Datum, lesbare Daten (2026-03-01, 1.3.2026) werden übernommen, und ist danach
+#     nichts mehr offen, fällt „last_stk_alt“ weg; sonst bleibt es mit den unlesbaren Werten zum Ansehen,
 #   - last_mtk anlegen,
 #   - „text“ nur entfernen, wenn bei keinem Gerät etwas darin steht,
 #   - der Auswahl „type“ die Gerätearten der App hinzufügen (src/pages/mpg/typen.ts, DEVICE_TYPES),
@@ -297,6 +301,57 @@ def passt_trotzdem(n, soll, ist):
     return False
 
 
+def als_datum(v):
+    """Ein Datum aus Text („2026-03-01“, auch mit Uhrzeit, oder „1.3.2026“) als PocketBase-Datum, sonst None."""
+    import re, datetime
+    t = str(v or "").strip()
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ][0-9:.]*Z?)?$", t)
+    if m: j, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        m = re.match(r"^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})$", t)
+        if not m: return None
+        d, mo, j = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    try: datetime.date(j, mo, d)
+    except ValueError: return None
+    if j < 1950 or j > 2100: return None
+    return "%04d-%02d-%02d 00:00:00.000Z" % (j, mo, d)
+
+
+def alle_geraete(felder):
+    aus, seite = [], 1
+    while True:
+        s, d = anfrage("GET", "/api/collections/mpg_devices/records?perPage=500&page=" + str(seite) + "&fields=" + urllib.parse.quote(",".join(["id"] + felder)))
+        if s != 200: return None
+        aus += d.get("items", [])
+        if seite >= (d.get("totalPages") or 1): return aus
+        seite += 1
+
+
+def uebernehmen(alt, neu_):
+    """Lesbare Daten aus dem alten Feld ins neue (nur, wo das neue leer ist); ist danach nichts offen, das alte entfernen."""
+    geraete = alle_geraete([alt, neu_])
+    if geraete is None: warn("Geräte nicht lesbar, " + alt + " nicht übernommen."); return
+    uebernommen, unlesbar = 0, 0
+    for r in geraete:
+        v = r.get(alt)
+        if v in (None, "") or r.get(neu_): continue
+        wert = als_datum(v)
+        if not wert: unlesbar += 1; continue
+        s, d = anfrage("PATCH", "/api/collections/mpg_devices/records/" + r["id"], {neu_: wert})
+        if s == 200: uebernommen += 1
+        else: unlesbar += 1
+    if uebernommen: neu(str(uebernommen) + " Wert(e) aus " + alt + " nach " + neu_ + " übernommen")
+    if unlesbar:
+        warn(str(unlesbar) + " Wert(e) in " + alt + " sind kein lesbares Datum. " + alt + " bleibt stehen: bitte in PocketBase ansehen, "
+             "das Datum bei " + neu_ + " eintragen und " + alt + " danach von Hand entfernen.")
+        return
+    c = sammlung("mpg_devices")
+    rest = [f for f in c["fields"] if f["name"] != alt]
+    s, d = anfrage("PATCH", "/api/collections/mpg_devices", {"fields": rest})
+    if s == 200: neu(alt + " entfernt (alles übernommen)")
+    else: warn(alt + " nicht entfernt: " + json.dumps(d, ensure_ascii=False)[:300])
+
+
 def werte_in(name, feld):
     """Wie viele Datensätze im Feld etwas stehen haben (liest nur die Kennung und dieses Feld)."""
     n, seite = 0, 1
@@ -318,18 +373,31 @@ def reparieren(ja):
     gfelder = [dict(f) for f in g["fields"]]
     da = {f["name"]: f for f in gfelder}
     plan = []
+    nachher = []  # (altes Feld, neues Feld): Werte nach dem Ändern übernehmen
 
     print("1. mpg_devices")
     for falsch, richtig, typ in UMBENENNEN:
         if richtig in da:
             if falsch in da: warn(falsch + " und " + richtig + " gibt es beide. " + falsch + " bitte von Hand ansehen.")
             else: ok(richtig + " da")
+            if richtig + "_alt" in da:
+                plan.append("noch offene Werte aus „" + richtig + "_alt“ nach „" + richtig + "“ übernehmen")
+                nachher.append((richtig + "_alt", richtig))
             continue
         f = da.get(falsch)
         if f and f.get("type") == typ:
             n = werte_in("mpg_devices", falsch)
             plan.append("„" + falsch + "“ in „" + richtig + "“ umbenennen (" + str(n) + " Gerät(e) mit Wert, die Werte bleiben)")
             f["name"] = richtig
+        elif f and falsch.lower() == richtig.lower():
+            if richtig + "_alt" in da:
+                warn(falsch + ", " + richtig + "_alt: beide da. Bitte von Hand ansehen."); continue
+            n = werte_in("mpg_devices", falsch)
+            plan.append("„" + falsch + "“ (" + str(f.get("type")) + ") in „" + richtig + "_alt“ umbenennen, " + richtig + " als Datum anlegen und "
+                        + str(n) + " Wert(e) übernehmen, soweit sie ein Datum sind")
+            f["name"] = richtig + "_alt"
+            gfelder.append(datum(richtig))
+            nachher.append((richtig + "_alt", richtig))
         else:
             plan.append(richtig + " anlegen (Datum)")
             gfelder.append(datum(richtig))
@@ -375,10 +443,13 @@ def reparieren(ja):
         ok("Felder gesichert in " + datei)
     except Exception as e:
         warn("Sicherung nicht geschrieben (" + str(e) + "). Nichts geändert."); sys.exit(1)
+    geaendert = True
     if gfelder != g["fields"]:
         s, d = anfrage("PATCH", "/api/collections/mpg_devices", {"fields": gfelder})
         if s == 200: neu("mpg_devices geändert")
-        else: warn("mpg_devices nicht geändert: " + json.dumps(d, ensure_ascii=False)[:400])
+        else: warn("mpg_devices nicht geändert: " + json.dumps(d, ensure_ascii=False)[:400]); geaendert = False
+    if geaendert:
+        for alt, neu_ in nachher: uebernehmen(alt, neu_)
     if uplan:
         s, d = anfrage("PATCH", "/api/collections/users", {"fields": list(u["fields"]) + [{"name": "temp_permissions", "type": "json", "required": False, "maxSize": 200000}]})
         if s == 200: neu("users.temp_permissions angelegt")

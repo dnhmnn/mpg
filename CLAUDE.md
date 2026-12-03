@@ -291,7 +291,7 @@ Dark-Mode-Varianten sind ebenfalls gesetzt (`#0f0a07` / `#9a8a78`).
 
 | Collection | Zweck |
 |---|---|
-| `patients` | Protokolle, Status: `offen` → `freigegeben` → `archiviert` |
+| `patients` | Protokolle, Status: `offen` → `freigegeben` → `archiviert`. Patientenzugang `/p/:code` (Klinik, 24 h): die Seite fragt `POST /api/responda/patientenzugang` (`pb_hooks/patientenzugang.pb.js`, Owner 29.11.2026): Code, Geburtsdatum, 5 Fehlversuche je Protokoll und Ablauf prüft der Server, vorher nichts vom Protokoll (auch kein Unterschied zwischen bekanntem und unbekanntem Code), `access_logs` ohne Namen; prüfen mit `scripts/patienten-pruefen.py` (liest nur). Das anonyme Lesen von `patients` über die API ist damit noch nicht geschlossen (Punkt 2) — `docs/pocketbase-regeln.md`, „Patientenzugang“ |
 | `lernbar_beitraege` | Feed-Posts (typ: bild/text/video/quiz), Feld: `organisation_id` |
 | `ausbildungen_termine` | Termine |
 | `ausbildungen_module` | Lernmodule |

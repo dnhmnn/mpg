@@ -279,12 +279,14 @@ function Block({ id, titel, teile, zeigeSchritt, felder, werte, setzen, aktion, 
 }
 
 export default function Doku({
-  protokollId: ausProps, nurLesen: nichtSchreiben = false,
+  protokollId: ausProps, datensatz: vorgeladen, nurLesen: nichtSchreiben = false,
   markieren = false, markiert = [], onMarkieren, hervorgehoben = [], pdfZuerst = false, hinweis = '',
   imApp = false,
 }: {
   /** Ein bestehendes Protokoll — sonst steht die Kennung in ?id=. */
   protokollId?: string
+  /** Der Satz dazu, schon vom Server geholt (Patientenzugang): dann nicht noch einmal ohne Anmeldung laden. */
+  datensatz?: Record<string, unknown>
   /**
    * Nur ansehen.
    *
@@ -524,7 +526,7 @@ export default function Doku({
     if (!id) return
     setProtokollId(id)
     setLaedt(true)
-    pb.collection('patients').getOne(id)
+    ;(vorgeladen && vorgeladen.id === id ? Promise.resolve(vorgeladen) : pb.collection('patients').getOne(id))
       .then((rec) => {
         // payload als Text oder doppelt kodiert; den Absender nur mit passendem Statusfeld (gepruefterPayload)
         const p = gepruefterPayload(rec as unknown as Record<string, unknown>)
@@ -535,7 +537,7 @@ export default function Doku({
       })
       .catch(() => setLadefehler('Dieses Protokoll ließ sich nicht öffnen.'))
       .finally(() => setLaedt(false))
-  }, [ausProps])
+  }, [ausProps, vorgeladen])
 
   /** Ob ein geladenes Protokoll noch geändert werden darf (Frist, Unterschrift ausstehend). */
   const aenderZustand = protokollId ? aenderbar(werte, angelegt) : 'ja'

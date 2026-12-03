@@ -43,7 +43,9 @@ interface AuditEntry {
 interface AccessLogEntry {
   id: string
   access_code: string
+  /** Seit dem Zugang über den Server (29.11.2026) leer: Der Name kommt aus dem geladenen Protokoll */
   patient_name: string
+  patient_id?: string
   event: string
   user_agent: string
   created: string
@@ -220,6 +222,15 @@ export default function Patienten() {
     }
   }
 
+  /** Name des Patienten zu einem Eintrag im Zugangsprotokoll, aus den geladenen Protokollen (das Protokoll speichert keinen Namen) */
+  function nameZuProtokoll(id?: string): string {
+    if (!id) return ''
+    const rec = [...patients, ...freigegebenPatients, ...archivedPatients].find(x => x.id === id)
+    if (!rec) return ''
+    const pl = parsePayload((rec as any).payload)
+    return [pl.vorname, pl.name].filter(Boolean).join(' ')
+  }
+
   async function loadAuditData() {
     if (!user?.organization_id) return
     const org = user.organization_id
@@ -231,7 +242,7 @@ export default function Patienten() {
         }).catch(() => []),
         pb.collection('access_logs').getFullList({
           filter: `organization_id="${org}"`, sort: '-created',
-          fields: 'id,access_code,patient_name,event,user_agent,created'
+          fields: 'id,access_code,patient_name,patient_id,event,user_agent,created'
         }).catch(() => []),
       ])
       setAuditLogs(logs as unknown as AuditEntry[])
@@ -1116,7 +1127,7 @@ export default function Patienten() {
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className="pat-audit-title">
-                          {entry.patient_name || '–'} · Code {entry.access_code}
+                          {entry.patient_name || nameZuProtokoll(entry.patient_id) || 'Protokoll'} · Code {entry.access_code}
                         </div>
                         <div className="pat-audit-sub" title={entry.user_agent}>
                           {fmtDate(entry.created)} · {entry.user_agent?.split(' ').slice(-1)[0] || 'Unbekanntes Gerät'}

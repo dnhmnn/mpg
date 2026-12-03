@@ -1624,6 +1624,59 @@ erster Start eigene (auch wenn das Absender-Paket schon lief). Gegenproben auf 0
 von 1084. Dazu `scripts/formular-vorpruefung.mjs` (30 Prüfungen je Version) und
 `scripts/hooks-rauchprobe.mjs` auf beiden Versionen.
 
+## Patientenzugang (/p/:code) über den Server
+
+Seit 29.11.2026 (Owner: „Punkt 1“). Wer einen Zugangscode bekommt (z. B. die Klinik), sieht das Protokoll
+24 Stunden lang, nach dem Geburtsdatum, wenn eines eingetragen ist. Bisher las die Seite `/p/:code`
+(`src/pages/public/PatientView.tsx`) das Protokoll ohne Anmeldung direkt über die API (`patients`, Suche im
+payload) und prüfte Geburtsdatum, Fehlversuche und Ablauf erst im Browser: Wer die API selbst fragte, bekam
+das ganze Protokoll ohne Geburtsdatum, und vor dem Geburtsdatum stand schon der Name.
+
+Jetzt fragt die Seite `POST /api/responda/patientenzugang` `{ code, geburtsdatum? }`
+(`pb_hooks/patientenzugang.pb.js`, Rechnung mit Prüffällen in `pb_hooks/patientenzugang-regeln.js`):
+
+- Ohne Geburtsdatum antwortet der Server nur „geburtsdatum“, ohne Zahlen, ohne Organisation, nichts vom
+  Protokoll. So antwortet er auch bei einem unbekannten, einem abgelaufenen und einem gesperrten Code: Wer
+  Codes durchprobiert, erfährt nicht, welche es gibt (Durchsicht 29.11.2026). Hat das einzige gültige
+  Protokoll mit diesem Code gar kein Geburtsdatum, öffnet der Code allein (wie bisher; Owner noch zu fragen).
+  Ein eingetragenes, aber unlesbares Geburtsdatum öffnet nie ohne Eingabe; „01.02.80“ passt zu 1980-02-01.
+- Geburtsdatum in jeder üblichen Schreibweise; teilen sich mehrere gültige Protokolle einen Code, wählt das
+  Geburtsdatum.
+- Je Protokoll höchstens 5 Fehlversuche seit dem Speichern seines Codes, dann gesperrt (423); ein neu
+  gespeicherter Code hebt die Sperre auf. Der Versuch wird vor dem Vergleich in einer Transaktion gezählt und
+  als `dob_failed` eingetragen (bei Erfolg `granted`), gleichzeitige Versuche kommen also nicht an der Sperre
+  vorbei. Lässt sich `access_logs` nicht schreiben, prüft der Server kein Geburtsdatum (503).
+- Unbekannte Codes zählen genauso (5 Versuche je Code in 24 Stunden, im Speicher des Servers).
+- Abgelaufen (410) sagt der Server nur ohne eingetragenes Geburtsdatum oder nach dem richtigen.
+- Je Absender höchstens 30 Anfragen in 10 Minuten (Bremse der öffentlichen Formulare, 429).
+- Das Zugangsprotokoll `access_logs` schreibt der Server: Code, Kennung des Protokolls, Organisation,
+  Ereignis (`granted`, `dob_failed`, `locked`, `expired`), Browser, nie der Name. Die Verwaltung zeigt den
+  Namen aus dem geladenen Protokoll. `patient_name`, `patient_id`, `organization_id` und `user_agent` dürfen
+  keine Pflichtfelder sein (der Server setzt sie manchmal leer); `scripts/patienten-pruefen.py` prüft das.
+- Antworten mit `Cache-Control: no-store`, nur JSON (kein Formular-Post).
+- Die Maske (ÄLRD-Bogen) lädt das Protokoll nicht noch einmal ohne Anmeldung, sie bekommt den Satz vom Server.
+
+Kennt der Server die Route nicht (404 ohne `grund`), liest die Seite wie bisher selbst. Ältere App-Stände
+auf den Geräten tun das bis zum Aktualisieren ohnehin.
+
+### Einrichten
+
+```
+cd /opt/responda-quelle && git pull
+cp pb_hooks/patientenzugang.pb.js pb_hooks/patientenzugang-regeln.js /opt/pb_hooks/ && systemctl restart pocketbase
+python3 scripts/patienten-pruefen.py   # liest nur: läuft die Route, Regeln von patients und access_logs, Zahlen
+```
+`formular-regeln.js` muss in `/opt/pb_hooks` liegen (Bremse und Lesen des Bodys); es liegt dort seit den
+öffentlichen Formularen.
+
+### Danach (Punkt 2, noch nicht)
+
+Das anonyme Lesen schließt diese Route noch nicht: Solange List/View von `patients` ohne Anmeldung greifen,
+kann man die API weiter direkt fragen. Schließen, sobald die Route läuft und die Ausgabe von
+`scripts/patienten-pruefen.py` vorliegt, zusammen mit dem Anlegen in `access_logs` ohne Anmeldung (sonst ließen
+sich fremde Codes mit erfundenen Fehlversuchen sperren). Der Bearbeiten-Link mit `?id=` braucht dafür
+ebenfalls einen eigenen Weg (siehe unten).
+
 ## Öffentliche Formulare: später schließen
 
 Noch **nicht** ausführen. Erst, wenn keine alten App-Stände mehr direkt anlegen (frühestens nach

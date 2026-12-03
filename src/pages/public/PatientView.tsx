@@ -7,17 +7,27 @@ import { PubWrap } from './pubStyles'
 import ProtokollView from '../../components/ProtokollView'
 import { istDivi } from '../../lib/protokoll'
 import type { Organization } from './OrgPublicLayout'
+import { zugangAnfragen, type ZugangAntwort, type ZugangDatensatz } from '../../lib/patientenzugang'
+import { gepruefterPayload } from '../../lib/formular/absender'
 
 const ProtokollInhaltFuerOrg = lazy(() =>
   import('../../components/ProtokollFenster').then((m) => ({ default: m.ProtokollInhaltFuerOrg })),
 )
 
+const SCHLOSS = <svg width={44} height={44} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>
+const UHR = <svg width={44} height={44} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+const KREUZ = <svg width={44} height={44} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
+
 const pik = (ch: React.ReactNode, sz = 18) => (
   <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>{ch}</svg>
 )
 
-// ─── Rate limiting ────────────────────────────────────────────────────────────
-type Status = 'loading' | 'auth' | 'valid' | 'expired' | 'notfound' | 'error' | 'locked'
+// Seit 29.11.2026 prüft der Server Code, Geburtsdatum, Fehlversuche und Ablauf (pb_hooks/patientenzugang.pb.js)
+// und gibt das Protokoll erst danach heraus. Kennt er die Route noch nicht, liest die Seite wie bisher selbst
+// (alter Weg); dann gelten die Fehlversuche nur in diesem Browser.
+
+// ─── Rate limiting (nur alter Weg) ────────────────────────────────────────────
+type Status = 'loading' | 'auth' | 'valid' | 'expired' | 'notfound' | 'error' | 'locked' | 'zuviele'
 const MAX_ATTEMPTS = 5
 const attemptsKey = (c: string) => `dob_attempts_${c}`
 function getAttempts(c: string) { try { return parseInt(localStorage.getItem(attemptsKey(c)) || '0', 10) } catch { return 0 } }
@@ -41,13 +51,59 @@ export default function PatientView() {
   const [org, setOrg] = useState<Organization | null>(null)
   const [dobInput, setDobInput] = useState('')
   const [dobError, setDobError] = useState('')
-  const [attemptsLeft, setAttemptsLeft] = useState(MAX_ATTEMPTS)
+  /** Verbleibende Versuche; null, solange der Server sie noch nicht genannt hat (erst nach einem Fehlversuch) */
+  const [attemptsLeft, setAttemptsLeft] = useState<number | null>(null)
+  /** Der geöffnete Satz vom Server (die Maske lädt ihn dann nicht noch einmal ohne Anmeldung) */
+  const [datensatz, setDatensatz] = useState<ZugangDatensatz | null>(null)
+  /** Server ohne die Route: wie bisher selbst lesen */
+  const [alterWeg, setAlterWeg] = useState(false)
+  const [pruefe, setPruefe] = useState(false)
 
   useEffect(() => {
-    if (!code) { setStatus('notfound'); return }
-    if (getAttempts(code) >= MAX_ATTEMPTS) { setStatus('locked'); return }
-    loadByCode(code)
+    if (!code || !/^\d{4,12}$/.test(code)) { setStatus('notfound'); return }
+    zugangAnfragen(code).then(r => verarbeiten(r))
   }, [code])
+
+  function nochmal() {
+    if (!code) return
+    setStatus('loading')
+    zugangAnfragen(code).then(r => verarbeiten(r))
+  }
+
+  /** Antwort des Servers umsetzen. ausFormular: nach dem Absenden des Geburtsdatums (dann bleibt das Formular bei Netz- und Bremsfehlern stehen) */
+  function verarbeiten(r: ZugangAntwort, ausFormular = false) {
+    setPruefe(false)
+    if (ausFormular && r.art === 'zu_viele') { setDobError('Zu viele Anfragen. Bitte in einigen Minuten erneut versuchen.'); return }
+    if (ausFormular && (r.art === 'fehler' || r.art === 'alter_server')) { setDobError('Keine Verbindung zum Server. Bitte erneut versuchen.'); return }
+    switch (r.art) {
+      case 'alter_server':
+        setAlterWeg(true)
+        if (code && getAttempts(code) >= MAX_ATTEMPTS) { setStatus('locked'); return }
+        if (code) loadByCode(code)
+        return
+      case 'geburtsdatum':
+        setStatus('auth'); return
+      case 'falsch':
+        setAttemptsLeft(r.versuche)
+        setDobError(`Falsches Geburtsdatum. Noch ${r.versuche} Versuch${r.versuche === 1 ? '' : 'e'}.`)
+        setStatus('auth'); return
+      case 'ok': {
+        const d = r.datensatz
+        const payload = (gepruefterPayload(d as unknown as Record<string, unknown>) ?? d.payload) as PatientPayload
+        setDatensatz(d); setP(payload); setRecId(d.id); setOrgId(d.organization_id)
+        setExpiry(r.gueltigBis ? new Date(r.gueltigBis) : null)
+        const ersatz = { id: d.organization_id || '', org_code: '', org_name: '' } as Organization
+        if (d.organization_id) pb.collection('organizations').getOne<Organization>(d.organization_id).then(setOrg).catch(() => setOrg(ersatz))
+        else setOrg(ersatz)
+        setStatus('valid'); return
+      }
+      case 'gesperrt': setStatus('locked'); return
+      case 'abgelaufen': setStatus('expired'); return
+      case 'nicht_gefunden': setStatus('notfound'); return
+      case 'zu_viele': setStatus('zuviele'); return
+      default: setStatus('error')
+    }
+  }
 
   async function logAccess(event: string, payload?: PatientPayload, rid?: string, oid?: string) {
     try {
@@ -90,7 +146,9 @@ export default function PatientView() {
   }
 
   async function verifyDob() {
-    if (!p || !code || !dobInput) return
+    if (!code || !dobInput || pruefe) return
+    if (!alterWeg) { setPruefe(true); setDobError(''); verarbeiten(await zugangAnfragen(code, dobInput), true); return }
+    if (!p) return
     if (normDob(p.gebdatum || '') === normDob(dobInput)) {
       clearAttempts(code); await logAccess('granted'); setStatus('valid')
     } else {
@@ -109,23 +167,20 @@ export default function PatientView() {
   if (status === 'loading') return centerCard(<><div style={{ width: 40, height: 40, border: '3px solid rgba(var(--lbf-rot-rgb),0.12)', borderTopColor: '#c0392b', borderRadius: '50%', animation: 'spin 0.7s linear infinite', margin: '0 auto 16px' }} /><style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style><div style={{ color: 'var(--warm-gray)' }}>Lade Patientendaten…</div></>)
 
   if (status === 'auth') return centerCard(<>
-    <div style={{ fontSize: 40, marginBottom: 12 }}>🔐</div>
+    <div style={{ color: '#c0392b', marginBottom: 12, display: 'flex', justifyContent: 'center' }}>{SCHLOSS}</div>
     <h2 style={{ color: 'var(--lbf-text)', margin: '0 0 16px', fontSize: '1.2rem' }}>Zugang bestätigen</h2>
-    {p && (p.vorname || p.name || p.rufname) && (
-      <div style={{ background: 'var(--warm-bg)', border: '1px solid var(--lbf-border)', borderRadius: 12, padding: '14px 16px', marginBottom: 20, textAlign: 'left' }}>
-        {(p.vorname || p.name) && <div style={{ fontWeight: 700, fontSize: 17, color: 'var(--lbf-text)', marginBottom: 4 }}>{[p.vorname, p.name].filter(Boolean).join(' ')}</div>}
-        {p.rufname && <div style={{ fontSize: 13, color: 'var(--warm-gray)', display: 'flex', alignItems: 'center', gap: 5 }}>{pik(<path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6A19.79 19.79 0 012.12 4.18 2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/>, 13)}Funkrufname: <strong style={{ color: 'var(--lbf-text)' }}>{p.rufname}</strong></div>}
-      </div>
-    )}
     <p style={{ color: 'var(--warm-gray)', margin: '0 0 16px', fontSize: 14, lineHeight: 1.5 }}>Geburtsdatum des Patienten eingeben um das Protokoll einzusehen.</p>
     <input type="date" value={dobInput} onChange={e => { setDobInput(e.target.value); setDobError('') }} onKeyDown={e => e.key === 'Enter' && verifyDob()} style={{ width: '100%', padding: '12px 14px', border: `1.5px solid ${dobError ? '#c0392b' : 'var(--lbf-input-border)'}`, borderRadius: 10, fontSize: 16, fontFamily: 'inherit', boxSizing: 'border-box', marginBottom: 8, outline: 'none' }} autoFocus />
-    {dobError ? <div style={{ color: '#c0392b', fontSize: 13, marginBottom: 12, fontWeight: 600 }}>{dobError}</div> : <div style={{ color: 'var(--warm-gray)', fontSize: 12, marginBottom: 12 }}>{attemptsLeft} von {MAX_ATTEMPTS} Versuchen verbleibend</div>}
-    <button onClick={verifyDob} disabled={!dobInput} style={{ width: '100%', padding: '12px', background: dobInput ? '#c0392b' : 'rgba(var(--lbf-rot-rgb),0.08)', color: dobInput ? '#fff' : 'var(--warm-gray)', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 15, cursor: dobInput ? 'pointer' : 'not-allowed', fontFamily: 'inherit' }}>Zugang öffnen</button>
+    {dobError ? <div style={{ color: '#c0392b', fontSize: 13, marginBottom: 12, fontWeight: 600 }}>{dobError}</div> : <div style={{ color: 'var(--warm-gray)', fontSize: 12, marginBottom: 12 }}>{attemptsLeft === null ? `Nach ${MAX_ATTEMPTS} Fehlversuchen wird der Zugang gesperrt.` : `${attemptsLeft} von ${MAX_ATTEMPTS} Versuchen verbleibend`}</div>}
+    <button onClick={verifyDob} disabled={!dobInput || pruefe} style={{ width: '100%', padding: '12px', background: dobInput && !pruefe ? '#c0392b' : 'rgba(var(--lbf-rot-rgb),0.08)', color: dobInput && !pruefe ? '#fff' : 'var(--warm-gray)', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 15, cursor: dobInput && !pruefe ? 'pointer' : 'not-allowed', fontFamily: 'inherit' }}>{pruefe ? 'Wird geprüft …' : 'Zugang öffnen'}</button>
   </>)
 
-  if (status === 'locked') return centerCard(<><div style={{ fontSize: 48, marginBottom: 16 }}>🔒</div><h2 style={{ color: '#c0392b', margin: '0 0 8px' }}>Zugang gesperrt</h2><p style={{ color: 'var(--warm-gray)', margin: 0, fontSize: 14 }}>Zu viele Fehleingaben. Bitte Einsatzkräfte der Organisation kontaktieren.</p></>)
-  if (status === 'expired') return centerCard(<><div style={{ fontSize: 48, marginBottom: 16 }}>⏱</div><h2 style={{ color: '#c0392b', margin: '0 0 8px' }}>Zugang abgelaufen</h2><p style={{ color: 'var(--warm-gray)', margin: 0, fontSize: 14 }}>Der 24-Stunden-Zugang für dieses Protokoll ist abgelaufen.</p></>)
-  if (status === 'notfound' || status === 'error') return centerCard(<><div style={{ fontSize: 48, marginBottom: 16 }}>❌</div><h2 style={{ color: 'var(--lbf-text)', margin: '0 0 8px' }}>Nicht gefunden</h2><p style={{ color: 'var(--warm-gray)', margin: 0, fontSize: 14 }}>Dieser Code ist ungültig oder das Protokoll existiert nicht.</p></>)
+  const zeichen = (svg: React.ReactNode) => <div style={{ color: '#c0392b', marginBottom: 16, display: 'flex', justifyContent: 'center' }}>{svg}</div>
+  if (status === 'locked') return centerCard(<>{zeichen(SCHLOSS)}<h2 style={{ color: '#c0392b', margin: '0 0 8px' }}>Zugang gesperrt</h2><p style={{ color: 'var(--warm-gray)', margin: 0, fontSize: 14 }}>Zu viele Fehleingaben. Bitte Einsatzkräfte der Organisation kontaktieren.</p></>)
+  if (status === 'zuviele') return centerCard(<>{zeichen(UHR)}<h2 style={{ color: '#c0392b', margin: '0 0 8px' }}>Zu viele Anfragen</h2><p style={{ color: 'var(--warm-gray)', margin: '0 0 20px', fontSize: 14 }}>Bitte in einigen Minuten erneut versuchen.</p><button onClick={nochmal} style={{ padding: '10px 22px', background: '#c0392b', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>Erneut versuchen</button></>)
+  if (status === 'expired') return centerCard(<>{zeichen(UHR)}<h2 style={{ color: '#c0392b', margin: '0 0 8px' }}>Zugang abgelaufen</h2><p style={{ color: 'var(--warm-gray)', margin: 0, fontSize: 14 }}>Der 24-Stunden-Zugang für dieses Protokoll ist abgelaufen.</p></>)
+  if (status === 'error') return centerCard(<>{zeichen(KREUZ)}<h2 style={{ color: 'var(--lbf-text)', margin: '0 0 8px' }}>Keine Verbindung</h2><p style={{ color: 'var(--warm-gray)', margin: '0 0 20px', fontSize: 14 }}>Der Zugang ließ sich gerade nicht prüfen.</p><button onClick={nochmal} style={{ padding: '10px 22px', background: '#c0392b', color: '#fff', border: 'none', borderRadius: 10, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit' }}>Erneut versuchen</button></>)
+  if (status === 'notfound') return centerCard(<>{zeichen(KREUZ)}<h2 style={{ color: 'var(--lbf-text)', margin: '0 0 8px' }}>Nicht gefunden</h2><p style={{ color: 'var(--warm-gray)', margin: 0, fontSize: 14 }}>Dieser Code ist ungültig oder das Protokoll existiert nicht.</p></>)
   if (!p) return null
 
   const changedFields = new Set<string>((p as any)._changed_fields || [])
@@ -145,7 +200,7 @@ export default function PatientView() {
     return (
       <Suspense fallback={null}>
         <ProtokollInhaltFuerOrg
-          org={org} patientId={recId} payload={p} pdfZuerst
+          org={org} patientId={recId} payload={p} pdfZuerst datensatz={(datensatz ?? undefined) as unknown as Record<string, unknown> | undefined}
           hinweis={`Lese-Zugang${expiry ? ` · gültig bis ${expiry.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}`}
         />
       </Suspense>
