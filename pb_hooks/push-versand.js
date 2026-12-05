@@ -612,7 +612,10 @@ function inhaltBauen(U, R, anlassKey, kontext, jetztMs, orgId, F, opt) {
         const terminId = r.getString("termin_id")
         const termin = datensatz(U, "ausbildungen_termine", terminId, orgId)
         if (!termin) return null
-        const name = sammlung === "ausbildungen_einladungen" ? r.getString("name") : nameVon(U, "users", r.getString("teilnehmer_id"), orgId)
+        // Nie den über den Link frei getippten Namen (CLAUDE.md: Namen nur aus Stammdaten über die Kennung): bei
+        // einer Antwort über den Link nur, wenn die Verwaltung sie einer Person zugeordnet hat, sonst „Jemand“
+        const tn = r.getString("teilnehmer_id")
+        const name = tn ? nameVon(U, "users", tn, orgId) : ""
         const zusage = k.s === "zugesagt" || k.s === "zusagen"
         return R.textAusbildung({ terminId: terminId, antwortId: r.id, terminName: termin.getString("name"), startMs: zeitMs(termin.getString("start_datetime")), name: name, status: zusage ? "zugesagt" : "abgesagt" })
       }
@@ -1242,6 +1245,24 @@ function anmeldungenUngueltig(rec, alt) {
 }
 
 /**
+ * Merker „die Person hat selbst zu- oder abgesagt“: setzt einladung.pb.js beim Ändern von
+ * ausbildungen_termine_user durch die Person selbst (selbstMerken in einladung-regeln.js, gleicher
+ * Schlüssel; ein Prüffall hält beide gleich). Unter dem Präfix der Drossel von formular-regeln.js, deren
+ * Aufräumen abgelaufene entfernt.
+ */
+const AUSBILDUNG_SELBST = "responda:formular:ausbildung_selbst:"
+
+/** true, wenn der Merker zu diesem Datensatz und Status da und nicht abgelaufen ist; nimmt ihn dann weg. */
+function selbstGeantwortet(U, id, st) {
+  const k = AUSBILDUNG_SELBST + id
+  let v = null
+  try { v = U.store.get(k) } catch (err) { v = null }
+  if (!v || typeof v !== "object" || v.s !== st || !(Number(v.ende) >= U.jetztMs)) return false
+  try { U.store.remove(k) } catch (err) { /* verfällt */ }
+  return true
+}
+
+/**
  * Ein Auslöser aus push.pb.js. art "anlegen" | "aendern" | "loeschen"; alt = Stand vorher
  * (original()) beim Ändern. Jeder Teil für sich: ein Fehler stört die übrigen nicht.
  */
@@ -1345,6 +1366,9 @@ function ausloesen(U, R, art, rec, alt) {
       if (art !== "aendern" || !alt) return
       const st = rec.getString("status")
       if (st === alt.getString("status") || (st !== "zugesagt" && st !== "abgesagt")) return
+      // Nur wenn die Person selbst zu- oder abgesagt hat (Merker aus einladung.pb.js); setzt die Verwaltung den
+      // Status, keine Push „… hat zugesagt“ (Durchsicht 03.12.2026)
+      if (!selbstGeantwortet(U, rec.id, st)) return
       teil("ausbildung", () => zustellen(U, R, { anlass: "ausbildung", orgId: org, kontext: { q: "ausbildungen_termine_user", id: rec.id, s: st }, ereignisKennung: rec.id + ":" + rec.getString("updated"), ausloeser: rec.getString("teilnehmer_id") }))
       return
     }
@@ -1739,6 +1763,6 @@ module.exports = {
   neuerDatensatz, beanspruchen, merkerDa, merkerLoeschen, spalteSchreiben, ausfuehren, loeschenNachId,
   schutzschalter, dienstSenden, dienstAnfrage, nachrichtenFuer, einreihen, ruheNeuPlanen, inhaltBauen, geraetFelder,
   zustellen, warteschlangeAbarbeiten, rueckmeldungenAbholen, lagerGeaendert, lagerPruefen, morgenlauf, wochenlauf, aufraeumen, takt,
-  ausloesen, mitteilungSchuetzen, mitteilungDrosselPruefen, mitteilungDrosselFreigeben, ROUTEN_TEXTE, antwort, bodyLesen, angemeldet,
+  ausloesen, AUSBILDUNG_SELBST, selbstGeantwortet, mitteilungSchuetzen, mitteilungDrosselPruefen, mitteilungDrosselFreigeben, ROUTEN_TEXTE, antwort, bodyLesen, angemeldet,
   routeStand, routeGeraet, routeAbmelden, routeEinstellungen, routeOrganisation, routeProbe, routeDiagnose,
 }

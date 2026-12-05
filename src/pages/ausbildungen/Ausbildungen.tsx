@@ -1,11 +1,30 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import PocketBase from 'pocketbase'
-import StatusBar from '../../components/StatusBar'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import Zwischenschirm from '../../components/Zwischenschirm'
-
-const pb = new PocketBase('https://api.responda.systems')
+// Der gemeinsame Client ohne automatisches Abbrechen (Durchsicht 03.12.2026: Ein eigener Client brach
+// Uploads und Änderungen gegenseitig ab, „autocancelled“, und Änderungen gingen still verloren)
+import { pb } from '../../lib/pocketbase'
+import { hatRecht } from '../../lib/apps'
+import { pbFehlerText } from '../../lib/pbFehler'
+import { willkommenSenden } from '../../lib/willkommen'
+// Rechenkern der Ausbildungen (Prüffälle in src/lib/__tests__/ausbildungen*.test.ts)
+import { parseDate, fuerEingabe, ausEingabe, datumText, uhrzeitText, datumUhrzeitText } from '../../lib/ausbildungen/zeit'
+import { htmlBereinigen, textAlsHtml, sichereAdresse } from '../../lib/ausbildungen/html'
+import { quizAusFeldern, quizInFelder, quizLesen } from '../../lib/ausbildungen/quiz'
+import { darfAusbildungenVerwalten, dozentenAuswahl } from '../../lib/ausbildungen/rechte'
+import {
+  anzeigeName, emailGueltig, entfernenArt, istTeilnehmerKonto, kontoAktiv, namensTeile, teilnahmenEntfernenFrage,
+  teilnahmenEntfernenPlan, teilnehmerKontoAenderung, teilnehmerKontoNeu, waehlbarePersonen, type Konto, type TeilnehmerFormular,
+  type WaehlbarePerson,
+} from '../../lib/ausbildungen/teilnahme'
+import {
+  anwesenheitSetzen, personAmTermin, rueckmeldungenFuerTermin, rueckmeldungenNachTermin, zuordnenPlan, zusageSetzen, zusageText, zusageZiel,
+  type Anwesenheit, type LinkDaten, type LinkRueckmeldung, type PersonRueckmeldung, type Schreibschritt,
+  type TerminRueckmeldungen,
+} from '../../lib/ausbildungen/rueckmeldung'
+import { ERREICHT_AB, jahresQuote } from '../../lib/ausbildungen/quote'
+import { RAHMEN_SANDBOX, videoAdresseSpeichern, videoErkennen } from '../../lib/ausbildungen/video'
 
 const EDITABLE_EXTS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf']
 const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp']
@@ -29,42 +48,34 @@ function getFileDisplayName(file: string, names: Record<string, string>): string
   return names[file] || file
 }
 
-// PocketBase stores dates as "2026-01-15 14:00:00.000Z" (space instead of T)
-// new Date() needs ISO format with T, so we normalize first
-function parseDate(str: string | null | undefined): Date {
-  if (!str) return new Date(NaN)
-  // Replace space separator and ensure Z suffix for Safari compatibility
-  let s = str.trim().replace(' ', 'T')
-  if (!s.endsWith('Z') && !s.includes('+') && !/ [+-]\d{2}:\d{2}$/.test(s)) {
-    s += 'Z'
-  }
-  return new Date(s)
+/** Dateiendung aus dem gespeicherten Dateinamen (nie aus dem Anzeigenamen, der sich umbenennen lässt) */
+function endung(datei: string | null | undefined): string {
+  const teile = String(datei || '').split('.')
+  return teile.length > 1 ? (teile.pop() || '').toLowerCase() : ''
 }
 
-function formatDateForInput(str: string | null | undefined): string {
-  if (!str) return ''
-  const d = parseDate(str)
-  if (isNaN(d.getTime())) return ''
-  return d.toISOString().slice(0, 16)
+/** Zwei Anfangsbuchstaben, auch bei einteiligem oder leerem Namen (nie „undefined“) */
+function initialen(vorname: string | null | undefined, nachname: string | null | undefined): string {
+  const z = `${(vorname || '').trim().charAt(0)}${(nachname || '').trim().charAt(0)}`
+  return z ? z.toLocaleUpperCase('de-DE') : '?'
 }
 
-function fmtDate(str: string | null | undefined): string {
-  const d = parseDate(str)
-  if (isNaN(d.getTime())) return '–'
-  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+/** JSON-Feld eines Termins lesen (Text oder schon gelesen); nicht lesbar → leer */
+function jsonLesen<T>(roh: unknown, leer: T): T {
+  if (roh === null || roh === undefined || roh === '') return leer
+  if (typeof roh !== 'string') return (Array.isArray(leer) ? (Array.isArray(roh) ? roh : leer) : (typeof roh === 'object' ? roh : leer)) as T
+  try {
+    const w = JSON.parse(roh)
+    if (Array.isArray(leer)) return (Array.isArray(w) ? w : leer) as T
+    return (w && typeof w === 'object' && !Array.isArray(w) ? w : leer) as T
+  } catch { return leer }
 }
 
-function fmtDateTime(str: string | null | undefined): string {
-  const d = parseDate(str)
-  if (isNaN(d.getTime())) return '–'
-  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
-
-function fmtTime(str: string | null | undefined): string {
-  const d = parseDate(str)
-  if (isNaN(d.getTime())) return '–'
-  return d.toLocaleString('de-DE', { hour: '2-digit', minute: '2-digit' })
-}
+// Zeit: PocketBase-Datum lesen und die Felder datetime-local füllen über src/lib/ausbildungen/zeit.ts
+// (Durchsicht 03.12.2026: Jedes Speichern verschob einen Termin um 1–2 Stunden)
+const fmtDate = datumText
+const fmtDateTime = datumUhrzeitText
+const fmtTime = uhrzeitText
 
 function fmtDayMonth(str: string | null | undefined): string {
   const d = parseDate(str)
@@ -116,6 +127,10 @@ interface Teilnehmer {
   lernbar_zugang_aktiv: boolean
   organization_id: string
   created: string
+  /** Mitglied (Einsatzkraft, Leitung …, behält die Rolle) oder eigenes Teilnehmer-Konto (Owner, 03.12.2026) */
+  art: 'mitglied' | 'teilnehmer'
+  /** Das Konto aus users (für teilnahme.ts) */
+  konto: Konto
 }
 
 interface TerminTeilnehmer {
@@ -123,6 +138,8 @@ interface TerminTeilnehmer {
   termin_id: string
   teilnehmer_id: string
   status: 'eingeladen' | 'zugesagt' | 'abgesagt' | 'entschuldigt'
+  /** Zeitpunkt der letzten Zu- oder Absage (rueckmeldung.ts); fehlt bei älteren Einträgen */
+  status_am?: string
   eingeladen_am: string
   eingeladen_via: 'email' | 'whatsapp' | 'persönlich' | 'telefon'
   anwesend: boolean
@@ -141,9 +158,14 @@ interface EditorBlock {
   text: string
   imageFile: File | null
   imagePreview: string | null
+  /** Schon gespeichertes Bild: Dateiname im Feld bild (nicht erneut hochladen) */
+  bildDatei?: string
+  /** Ältere Bücher: volle Adresse eines gespeicherten Bilds */
+  bildAdresse?: string
   videoUrl: string
   quizFrage: string
-  quizAntworten: [string, string, string, string]
+  /** Antwortfelder des Editors (mindestens vier; gekürzte Listen bleiben erhalten, quiz.ts) */
+  quizAntworten: string[]
   quizRichtige: number
 }
 interface EditorPage {
@@ -252,6 +274,8 @@ interface PraesentationSlide {
   imageFile?: File | null
   imagePreview?: string | null
   imageExistingUrl?: string | null
+  /** Schon gespeichertes Bild: Dateiname im Feld bilder (nicht erneut hochladen) */
+  imageDatei?: string | null
 }
 
 interface Praesentation {
@@ -275,7 +299,8 @@ interface TerminForm {
   location: string
   dozent: string
   dozent_id?: string
-  max_teilnehmer: number
+  /** Als Text, erst beim Speichern geprüft: leer = ohne Grenze (Durchsicht: leeres Feld speicherte NaN) */
+  max_teilnehmer: string
   status: 'geplant' | 'laufend' | 'abgeschlossen' | 'abgesagt'
   konzept_id?: string
   notizen?: string
@@ -317,7 +342,8 @@ interface KonzeptForm {
 // Nur im Buch-Editor (helle Papierseite #fffef9) genutzt — Farben bewusst hart
 function TextBlockEditor({ initialText, onUpdate }: { initialText: string; onUpdate: (html: string) => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (ref.current) ref.current.innerHTML = initialText }, [])
+  // Nie ungeprüftes HTML in die Seite (Durchsicht 03.12.2026: Stored XSS über Textblöcke)
+  useEffect(() => { if (ref.current) ref.current.innerHTML = htmlBereinigen(initialText) }, [])
   const fmt = (cmd: string) => {
     ref.current?.focus()
     document.execCommand(cmd, false)
@@ -586,17 +612,24 @@ export default function Ausbildungen() {
   const navigate = useNavigate()
 
   const [termine, setTermine] = useState<Termin[]>([])
-  const [teilnehmer, setTeilnehmer] = useState<Teilnehmer[]>([])
   const [terminTeilnehmer, setTerminTeilnehmer] = useState<TerminTeilnehmer[]>([])
   const [dokumente, setDokumente] = useState<Dokument[]>([])
   const [module, setModule] = useState<Modul[]>([])
   const [modulTermine, setModulTermine] = useState<ModulTermin[]>([])
   const [modulProgress, setModulProgress] = useState<ModulProgress[]>([])
   const [konzepte, setKonzepte] = useState<Ausbildungskonzept[]>([])
-  const [einladungen, setEinladungen] = useState<{id: string, termin_id: string, name: string, status: string, anwesenheit_status?: 'da' | 'krank' | 'entschuldigt' | 'fehlend' | '', teilnehmer_id?: string, updated?: string}[]>([])
+  // Rückmeldungen über den Einladungslink aller eigenen Termine (nicht nur des zuletzt geöffneten)
+  const [einladungen, setEinladungen] = useState<LinkDaten[]>([])
 
   const [loading, setLoading] = useState(true)
+  // Was beim Laden scheiterte (Durchsicht: Ladefehler sahen aus wie „keine Daten“)
+  const [ladeFehler, setLadeFehler] = useState<{ teile: string[]; grund: string } | null>(null)
   const [message, setMessage] = useState<{text: string, type: 'success' | 'error'} | null>(null)
+  const meldungTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Läuft gerade ein Speichern? Knöpfe sind dann gesperrt (keine doppelten Einträge oder Konten)
+  const [laeuft, setLaeuft] = useState<string | null>(null)
+  // Kurzlebiger Schlüssel für Dateien aus der Bibliothek (pb.files.getToken), nie das Anmelde-Token
+  const [dateiToken, setDateiToken] = useState('')
 
   
   const [showAddTerminModal, setShowAddTerminModal] = useState(false)
@@ -617,7 +650,7 @@ export default function Ausbildungen() {
     location: '',
     dozent: '',
     dozent_id: '',
-    max_teilnehmer: 20,
+    max_teilnehmer: '20',
     status: 'geplant',
     konzept_id: '',
     notizen: ''
@@ -634,7 +667,6 @@ export default function Ausbildungen() {
     notizen: '',
     lernbar_zugang_aktiv: false
   })
-  const [originalEmail, setOriginalEmail] = useState('')
   
   const [modulForm, setModulForm] = useState<ModulForm>({
     name: '',
@@ -673,6 +705,7 @@ export default function Ausbildungen() {
   // Lernfeed
   const [beitraege, setBeitraege] = useState<Lernbeitrag[]>([])
   const [beitraegeLoading, setBeitraegeLoading] = useState(false)
+  const [beitraegeFehler, setBeitraegeFehler] = useState('')
   const [showBeitragModal, setShowBeitragModal] = useState(false)
   const [beitragForm, setBeitragForm] = useState<{ titel: string; tags: string; gepinnt: boolean; color: string; pattern: string | null; coverBlockId: string | null }>({ titel: '', tags: '', gepinnt: false, color: '#600812', pattern: null, coverBlockId: null })
   const [bookPages, setBookPages] = useState<EditorPage[]>([])
@@ -682,15 +715,10 @@ export default function Ausbildungen() {
   const [savingBeitrag, setSavingBeitrag] = useState(false)
   const [editingBeitragId, setEditingBeitragId] = useState<string | null>(null)
   const [pdfFiles, setPdfFiles] = useState<File[]>([])
-  const [generatingAIImage, setGeneratingAIImage] = useState(false)
-  const [aiImageTargetBlock, setAiImageTargetBlock] = useState<string | null>(null)
   const [generatingBook, setGeneratingBook] = useState(false)
   
 const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | 'konzepte' | 'jahresuebersicht' | 'archiv' | 'lernfeed' | 'praesentationen'>('termine')
   const [terminDetailPage, setTerminDetailPage] = useState<Termin | null>(null)
-  const [dozentTodos, setDozentTodos] = useState<{id: string; text: string; done: boolean}[]>([])
-  const [dozentAufgaben, setDozentAufgaben] = useState<{id: string; text: string; assignee_id?: string; assignee_name?: string; done: boolean}[]>([])
-  const [coDozenten, setCoDozenten] = useState<{user_id: string; name: string}[]>([])
   const [newTodoText, setNewTodoText] = useState('')
   const [newAufgabeText, setNewAufgabeText] = useState('')
   const [newAufgabeAssignee, setNewAufgabeAssignee] = useState('')
@@ -700,10 +728,6 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   const [filePickerItems, setFilePickerItems] = useState<{id: string; name: string; file: string; file_type?: string}[]>([])
   const [filePickerLoading, setFilePickerLoading] = useState(false)
   const [filePickerSearch, setFilePickerSearch] = useState('')
-  const [dateienLinks, setDateienLinks] = useState<{id: string; name: string; file: string}[]>([])
-  const [anhangLinks, setAnhangLinks] = useState<{id: string; name: string; file: string}[]>([])
-  const [dateienNames, setDateienNames] = useState<Record<string, string>>({})
-  const [anhangNames, setAnhangNames] = useState<Record<string, string>>({})
   const [terminDetailTab, setTerminDetailTab] = useState<'info' | 'anwesenheit' | 'dateien' | 'dozenten'>('info')
   const [editingTNInfo, setEditingTNInfo] = useState(false)
   const [tnInfoText, setTNInfoText] = useState('')
@@ -719,13 +743,18 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   const [praesentationSlides, setPraesentationSlides] = useState<PraesentationSlide[]>([])
   const [currentSlideIdx, setCurrentSlideIdx] = useState(0)
   const [savingPraesentation, setSavingPraesentation] = useState(false)
+  // Stand beim Öffnen bzw. letzten Speichern: Zurück fragt nur nach, wenn sich seitdem etwas geändert hat (Durchsicht F14)
+  const [praesStand, setPraesStand] = useState('')
   const [showPresentationMode, setShowPresentationMode] = useState(false)
   const [presentationModeSlideIdx, setPresentationModeSlideIdx] = useState(0)
-  const [pdfViewerUrl, setPdfViewerUrl] = useState<string | null>(null)
+  // Titel aus dem Anzeigenamen, nie aus der Adresse (darin stand das Anmelde-Token)
+  const [pdfViewer, setPdfViewer] = useState<{ url: string; titel: string } | null>(null)
 
   const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [uploadTyp, setUploadTyp] = useState<'dozent' | 'teilnehmer'>('teilnehmer')
   const [uploadBeschreibung, setUploadBeschreibung] = useState('')
+  // Neuer Schlüssel baut das Dateifeld neu auf: keine früher gewählte, unsichtbare Datei (Durchsicht F7)
+  const [uploadFeldKey, setUploadFeldKey] = useState(0)
 
   const [newLernziel, setNewLernziel] = useState('')
   const [newHandlung, setNewHandlung] = useState('')
@@ -736,13 +765,81 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   const [allUsers, setAllUsers] = useState<any[]>([])
   const [existingUserDetected, setExistingUserDetected] = useState<any>(null)
 
+  const darfVerwalten = darfAusbildungenVerwalten(user)
+
   useEffect(() => {
-    if (user?.organization_id) {
+    // Erst mit Recht laden (Durchsicht 03.12.2026: Teilnehmende öffneten die Verwaltung über die Adresse)
+    if (user?.organization_id && darfAusbildungenVerwalten(user)) {
       loadData()
-      loadAllUsers()
       loadPraesentationen()
     }
   }, [user])
+
+  useEffect(() => () => { if (meldungTimer.current) clearTimeout(meldungTimer.current) }, [])
+
+  // ── Abgeleitet (einmal je Laden, nicht je Termin oder Zelle) ──────────────────────────────────
+
+  /** Name einer Person aus den Konten der Organisation (nie ein Platzhalter) */
+  const nameVon = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const u of allUsers) if (u?.id) m.set(u.id, anzeigeName(u))
+    return (id: string) => m.get(id) || 'Unbekannt'
+  }, [allUsers])
+
+  /**
+   * Teilnehmerliste (Owner, 03.12.2026, Entscheidung 1): eigene Teilnehmer-Konten und Mitglieder mit mindestens
+   * einer Teilnahme (Termin, Modul oder zugeordnete Rückmeldung über den Link). Mitglieder behalten ihre Rolle.
+   */
+  const teilnehmer = useMemo<Teilnehmer[]>(() => {
+    const mitTeilnahme = new Set<string>([
+      ...terminTeilnehmer.map(tt => tt.teilnehmer_id),
+      ...modulProgress.map(p => p.teilnehmer_id),
+      ...einladungen.map(e => e.teilnehmer_id || '').filter(Boolean),
+    ])
+    const org = user?.organization_id || ''
+    return allUsers
+      .filter(u => u?.id && u.organization_id === org && u.supervisor !== true && (istTeilnehmerKonto(u) || mitTeilnahme.has(u.id)))
+      .map((u): Teilnehmer => {
+        const name = anzeigeName(u)
+        const teile = namensTeile(name === 'Unbekannt' ? '' : name)
+        const kontakt = (u.contact_email || '').trim()
+        return {
+          id: u.id, vorname: teile.vorname, nachname: teile.nachname,
+          email: kontakt || (typeof u.email === 'string' && !u.email.endsWith('@kein-email.intern') ? u.email : ''),
+          contact_email: kontakt, telefon: u.phone || '', whatsapp: u.whatsapp || '', notizen: u.notizen || '',
+          ausbildung_typ: u.ausbildung_typ || '', lernbar_zugang_aktiv: u.permissions?.lernbar === true,
+          organization_id: u.organization_id, created: u.created,
+          art: istTeilnehmerKonto(u) ? 'teilnehmer' : 'mitglied', konto: u as Konto,
+        }
+      })
+      .sort((a, b) => `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de', { sensitivity: 'base' }))
+  }, [allUsers, terminTeilnehmer, modulProgress, einladungen, user?.organization_id])
+
+  /** Zu- und Absagen und Anwesenheit aller eigenen Termine (rueckmeldung.ts): Karten, Detail, Jahresplan */
+  const rueckmeldungen = useMemo(
+    () => rueckmeldungenNachTermin(terminTeilnehmer, einladungen, nameVon, termine.map(t => t.id)),
+    [terminTeilnehmer, einladungen, nameVon, termine],
+  )
+
+  /** Detailseite: Listen am Termin, immer aus dem zuletzt vom Server übernommenen Stand */
+  const dozentTodos = useMemo(() => jsonLesen<{id: string; text: string; done: boolean}[]>(terminDetailPage?.dozent_todos, []), [terminDetailPage?.dozent_todos])
+  const dozentAufgaben = useMemo(() => jsonLesen<{id: string; text: string; assignee_id?: string; assignee_name?: string; done: boolean}[]>(terminDetailPage?.dozent_aufgaben, []), [terminDetailPage?.dozent_aufgaben])
+  const coDozenten = useMemo(() => jsonLesen<{user_id: string; name: string}[]>(terminDetailPage?.co_dozenten, []), [terminDetailPage?.co_dozenten])
+  const dateienLinks = useMemo(() => jsonLesen<{id: string; name: string; file: string}[]>(terminDetailPage?.dateien_links, []), [terminDetailPage?.dateien_links])
+  const anhangLinks = useMemo(() => jsonLesen<{id: string; name: string; file: string}[]>(terminDetailPage?.anhang_links, []), [terminDetailPage?.anhang_links])
+  const dateienNames = useMemo(() => jsonLesen<Record<string, string>>(terminDetailPage?.dateien_names, {}), [terminDetailPage?.dateien_names])
+  const anhangNames = useMemo(() => jsonLesen<Record<string, string>>(terminDetailPage?.anhang_names, {}), [terminDetailPage?.anhang_names])
+
+  // Dateien aus der Bibliothek: kurzlebigen Schlüssel holen, solange der Reiter Dateien offen ist
+  const dateienReiterOffen = !!terminDetailPage && terminDetailTab === 'dateien'
+  useEffect(() => {
+    if (!dateienReiterOffen) return
+    let aus = false
+    const holen = () => pb.files.getToken({ requestKey: null }).then(t => { if (!aus) setDateiToken(t) }).catch(() => { if (!aus) setDateiToken('') })
+    holen()
+    const takt = setInterval(holen, 90_000)
+    return () => { aus = true; clearInterval(takt) }
+  }, [dateienReiterOffen])
 
   // Fullscreen when presentation mode opens/closes
   useEffect(() => {
@@ -757,31 +854,59 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     }
   }, [showPresentationMode])
 
-  if (authLoading) {
+  if (authLoading || !user) {
+    // Ohne Anmeldung leitet useAuth selbst zur Anmeldung
     return <Zwischenschirm />
   }
+  // Nur Leitung, Supervisor und „Ausbildungen verwalten“ (rechte.ts); alle anderen zur Lernbar bzw. zum Hub,
+  // bevor irgendetwas geladen wird. Durchgesetzt wird es am Server (scripts/ausbildungen-regeln.py).
+  if (!darfVerwalten) {
+    return <Navigate to={hatRecht(user, 'lernbar') ? '/lernbar' : '/hub'} replace />
+  }
+  if (!user.organization_id) {
+    return (
+      <div style={{ minHeight: '100dvh', background: 'var(--warm-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, fontFamily: "'Atkinson Hyperlegible', -apple-system, sans-serif" }}>
+        <div style={{ maxWidth: 360, textAlign: 'center', color: 'var(--lbf-text)' }}>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>Keine Organisation</div>
+          <div style={{ fontStyle: 'italic', fontSize: 13, color: 'var(--warm-gray)', marginBottom: 16 }}>Die Ausbildungen gehören immer zu einer Organisation. Dieses Konto ist keiner zugeordnet.</div>
+          <Link to="/hub" style={{ color: 'var(--lbf-akzent)', fontWeight: 700, fontSize: 13 }}>Zur Übersicht</Link>
+        </div>
+      </div>
+    )
+  }
+
+  /** Teile, die beim Laden scheitern können, mit ihrem Namen für die Meldung */
+  type LadeTeil = 'Termine' | 'Teilnahmen' | 'Rückmeldungen' | 'Personen' | 'Dokumente' | 'Module' | 'Modul-Zuordnungen' | 'Lernfortschritte' | 'Konzepte'
 
   async function loadData() {
     if (!user?.organization_id) return
-    
+    setLoading(true)
+    const teile: [LadeTeil, () => Promise<void>][] = [
+      ['Termine', loadTermine],
+      ['Personen', loadAllUsers],
+      ['Teilnahmen', loadTerminTeilnehmer],
+      ['Rückmeldungen', loadEinladungen],
+      ['Dokumente', loadDokumente],
+      ['Module', loadModule],
+      ['Modul-Zuordnungen', loadModulTermine],
+      ['Lernfortschritte', loadModulProgress],
+      ['Konzepte', loadKonzepte],
+    ]
     try {
-      setLoading(true)
-      await Promise.all([
-        loadTermine(),
-        loadTeilnehmer(),
-        loadTerminTeilnehmer(),
-        loadDokumente(),
-        loadModule(),
-        loadModulTermine(),
-        loadModulProgress(),
-        loadKonzepte(),
-      ])
-    } catch(e: any) {
-      console.error('Fehler beim Laden:', e)
-      showMessage('Fehler beim Laden der Daten', 'error')
+      const erg = await Promise.allSettled(teile.map(([, f]) => f()))
+      const fehl = erg.map((r, i) => r.status === 'rejected' ? { teil: teile[i][0], grund: r.reason } : null).filter(Boolean) as { teil: LadeTeil; grund: unknown }[]
+      if (fehl.length) {
+        console.error('Ausbildungen laden:', fehl)
+        setLadeFehler({ teile: fehl.map(f => f.teil), grund: pbFehlerText(fehl[0].grund) })
+      } else setLadeFehler(null)
     } finally {
       setLoading(false)
     }
+  }
+
+  /** Ist dieser Teil beim letzten Laden gescheitert? Dann nie „keine Daten“ zeigen und nichts darauf aufbauen. */
+  function nichtGeladen(...t: LadeTeil[]): boolean {
+    return !!ladeFehler && t.some(x => ladeFehler.teile.includes(x))
   }
 
   /**
@@ -791,9 +916,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
    * die API-Regeln (scripts/ausbildungen-pruefen.py).
    */
   async function eigeneListe<T>(sammlung: string, filter: string, optionen: Record<string, unknown>,
-    ersatz: () => Promise<(r: T) => boolean>): Promise<T[]> {
+    ersatz: () => Promise<(r: T) => boolean>, werte: Record<string, unknown> = {}): Promise<T[]> {
     try {
-      return await pb.collection(sammlung).getFullList<T>({ ...optionen, filter: pb.filter(filter, { org: user?.organization_id || '' }) })
+      return await pb.collection(sammlung).getFullList<T>({ ...optionen, filter: pb.filter(filter, { org: user?.organization_id || '', ...werte }) })
     } catch (e: any) {
       if (e?.status !== 400) throw e
       const passt = await ersatz()
@@ -810,44 +935,22 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     return new Set(l.map((x) => x.id))
   }
 
+  /** Fehlt eine Sammlung am Server (404), ist sie leer; jeder andere Fehler geht an loadData */
+  function fehltSammlung(e: unknown): boolean {
+    return (e as { status?: number })?.status === 404
+  }
+
   async function loadTermine() {
     try {
       const records = await pb.collection('ausbildungen_termine').getFullList<Termin>({
-        filter: `organization_id = "${user?.organization_id}"`,
+        filter: pb.filter('organization_id = {:org}', { org: user?.organization_id || '' }),
         sort: '-start_datetime',
-        requestKey: `loadTermine-${Date.now()}`
+        requestKey: null,
       })
       setTermine(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadTermine:', e)
-    }
-  }
-
-  async function loadTeilnehmer() {
-    try {
-      const userRecords = await pb.collection('users').getFullList({
-        filter: `organization_id = "${user?.organization_id}" && role = "teilnehmer"`,
-        sort: 'name',
-        requestKey: `loadTeilnehmer-${Date.now()}`
-      })
-      const teilnehmerData = userRecords.map(u => ({
-        id: u.id,
-        vorname: u.name?.split(' ')[0] || '',
-        nachname: u.name?.split(' ').slice(1).join(' ') || '',
-        // contact_email bevorzugen; falls leer, normale email nehmen (wenn kein Platzhalter)
-        email: u.contact_email || (u.email?.includes('@kein-email.intern') ? '' : (u.email || '')),
-        contact_email: u.contact_email || '',
-        telefon: u.phone || '',
-        whatsapp: u.whatsapp || '',
-        notizen: u.notizen || '',
-        ausbildung_typ: u.ausbildung_typ || '',
-        lernbar_zugang_aktiv: u.permissions?.lernbar || false,
-        organization_id: u.organization_id,
-        created: u.created
-      }))
-      setTeilnehmer(teilnehmerData)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadTeilnehmer:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setTermine([])
     }
   }
 
@@ -856,80 +959,118 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     try {
       // Nur die eigene Organisation (Multi-Mandant): vorher ohne Filter geladen
       const records = await eigeneListe<TerminTeilnehmer>('ausbildungen_termine_user', 'organization_id = {:org}',
-        { sort: 'created', requestKey: `loadTerminTeilnehmer-${Date.now()}` },
+        { sort: 'created', requestKey: null },
         async () => { const ids = await eigeneIds('ausbildungen_termine'); return (r) => ids.has((r as unknown as { termin_id: string }).termin_id) })
       setTerminTeilnehmer(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadTerminTeilnehmer:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setTerminTeilnehmer([])
+    }
+  }
+
+  /**
+   * Rückmeldungen über den Einladungslink aller eigenen Termine (Durchsicht: nur die des zuletzt geöffneten
+   * Termins waren geladen, Jahresplan und Karten rechneten ohne sie). Ältere Antworten ohne Organisation
+   * (der alte Hook trug sie nicht ein) kommen über die eigenen Termine dazu, nie fremde.
+   */
+  async function loadEinladungen() {
+    if (!user?.organization_id) return
+    const org = user.organization_id
+    try {
+      const alle = await eigeneListe<LinkDaten & { organization_id?: string }>('ausbildungen_einladungen',
+        'organization_id = {:org} || organization_id = ""', { sort: 'created', requestKey: null },
+        async () => { const ids = await eigeneIds('ausbildungen_termine'); return (r) => ids.has(r.termin_id) })
+      let ohneOrg: Set<string> | null = null
+      if (alle.some(r => r.organization_id !== org)) ohneOrg = await eigeneIds('ausbildungen_termine')
+      setEinladungen(alle.filter(r => r.organization_id === org || (!!ohneOrg && ohneOrg.has(r.termin_id))))
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setEinladungen([])
+    }
+  }
+
+  /** Rückmeldungen eines Termins frisch holen (beim Öffnen), die übrigen bleiben stehen */
+  async function loadEinladungenForTermin(terminId: string) {
+    try {
+      const res = await pb.collection('ausbildungen_einladungen').getFullList<LinkDaten>({
+        filter: pb.filter('termin_id = {:id}', { id: terminId }),
+        sort: 'created',
+        requestKey: null,
+      })
+      setEinladungen(prev => [...prev.filter(e => e.termin_id !== terminId), ...res])
+    } catch (e) {
+      if (fehltSammlung(e)) return
+      showMessage('Rückmeldungen über den Link nicht geladen: ' + pbFehlerText(e), 'error')
     }
   }
 
   async function loadDokumente() {
     try {
       const records = await pb.collection('ausbildungen_dokumente').getFullList<Dokument>({
-        filter: `organization_id = "${user?.organization_id}"`,
+        filter: pb.filter('organization_id = {:org}', { org: user?.organization_id || '' }),
         sort: '-created',
-        requestKey: `loadDokumente-${Date.now()}`
+        requestKey: null,
       })
       setDokumente(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadDokumente:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setDokumente([])
     }
   }
 
   async function loadModule() {
     try {
       const records = await pb.collection('ausbildungen_module').getFullList<Modul>({
-        filter: `organization_id = "${user?.organization_id}"`,
+        filter: pb.filter('organization_id = {:org}', { org: user?.organization_id || '' }),
         sort: 'name',
-        requestKey: `loadModule-${Date.now()}`
+        requestKey: null,
       })
       setModule(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadModule:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setModule([])
     }
   }
 
   async function loadModulTermine() {
+    if (!user?.organization_id) return
     try {
-      if (!user?.organization_id) return
       const records = await eigeneListe<ModulTermin>('ausbildungen_module_termine', 'modul_id.organization_id = {:org}',
-        { expand: 'modul_id', sort: '-created', requestKey: `loadModulTermine-${Date.now()}` },
+        { expand: 'modul_id', sort: '-created', requestKey: null },
         async () => { const ids = await eigeneIds('ausbildungen_module'); return (r) => ids.has((r as unknown as { modul_id: string }).modul_id) })
       setModulTermine(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadModulTermine:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setModulTermine([])
     }
   }
 
   async function loadModulProgress() {
+    if (!user?.organization_id) return
     try {
-      if (!user?.organization_id) return
       const records = await eigeneListe<ModulProgress>('ausbildungen_module_progress', 'modul_id.organization_id = {:org}',
-        { sort: 'created', requestKey: `loadModulProgress-${Date.now()}` },
+        { sort: 'created', requestKey: null },
         async () => { const ids = await eigeneIds('ausbildungen_module'); return (r) => ids.has((r as unknown as { modul_id: string }).modul_id) })
       setModulProgress(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadModulProgress:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setModulProgress([])
     }
   }
 
   async function loadKonzepte() {
     try {
       const records = await pb.collection('ausbildungen_konzepte').getFullList<Ausbildungskonzept>({
-        filter: `organization_id = "${user?.organization_id}"`,
+        filter: pb.filter('organization_id = {:org}', { org: user?.organization_id || '' }),
         sort: '-created',
-        requestKey: `loadKonzepte-${Date.now()}`
+        requestKey: null,
       })
       setKonzepte(records)
-    } catch(e: any) {
-      if (e?.status !== 404) console.error('loadKonzepte:', e)
+    } catch (e) {
+      if (!fehltSammlung(e)) throw e
+      setKonzepte([])
     }
   }
-
-
-
-
 
   async function loadBeitraege() {
     if (!user?.organization_id) return
@@ -937,191 +1078,217 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     try {
       // Nur die Beiträge der eigenen Organisation vom Server holen (vorher alle, hier erst gefiltert)
       const records = await eigeneListe<Record<string, unknown>>('lernbar_beitraege', 'organisation_id = {:org}',
-        { requestKey: `loadBeitraege-${Date.now()}` },
+        { requestKey: null },
         async () => (r) => r.organisation_id === user.organization_id || r.organization_id === user.organization_id)
       setBeitraege(records as any)
+      setBeitraegeFehler('')
     } catch (e: any) {
       console.error('loadBeitraege Fehler:', e?.message, e?.data)
+      setBeitraegeFehler(fehltSammlung(e) ? '' : pbFehlerText(e))
     }
     finally { setBeitraegeLoading(false) }
   }
 
   function openTerminDetailPage(t: Termin) {
-    let todos: {id: string; text: string; done: boolean}[] = []
-    try { todos = t.dozent_todos ? JSON.parse(t.dozent_todos) : [] } catch { todos = [] }
-    let aufgaben: {id: string; text: string; assignee_id?: string; assignee_name?: string; done: boolean}[] = []
-    try { aufgaben = t.dozent_aufgaben ? JSON.parse(t.dozent_aufgaben) : [] } catch { aufgaben = [] }
-    let coDoz: {user_id: string; name: string}[] = []
-    try { coDoz = t.co_dozenten ? JSON.parse(t.co_dozenten) : [] } catch { coDoz = [] }
-    let links: {id: string; name: string; file: string}[] = []
-    try { links = t.dateien_links ? JSON.parse(t.dateien_links) : [] } catch { links = [] }
-    let aLinks: {id: string; name: string; file: string}[] = []
-    try { aLinks = t.anhang_links ? JSON.parse(t.anhang_links) : [] } catch { aLinks = [] }
-    let dNames: Record<string, string> = {}
-    try { dNames = t.dateien_names ? JSON.parse(t.dateien_names) : {} } catch { dNames = {} }
-    let aNames: Record<string, string> = {}
-    try { aNames = t.anhang_names ? JSON.parse(t.anhang_names) : {} } catch { aNames = {} }
-    setDozentTodos(todos)
-    setDozentAufgaben(aufgaben)
-    setCoDozenten(coDoz)
-    setDateienLinks(links)
-    setAnhangLinks(aLinks)
-    setDateienNames(dNames)
-    setAnhangNames(aNames)
+    // Immer der aktuelle Stand aus der Liste (dort landet jede Antwort des Servers, terminUebernehmen)
+    const aktuell = termine.find(x => x.id === t.id) || t
     setNewTodoText('')
     setNewAufgabeText('')
     setNewAufgabeAssignee('')
-    setTNInfoText(t.teilnehmer_info || '')
-    setLernkonzeptText(t.lernkonzept || '')
+    setTNInfoText(aktuell.teilnehmer_info || '')
+    setLernkonzeptText(aktuell.lernkonzept || '')
     setEditingTNInfo(false)
     setEditingLernkonzept(false)
     setTerminDetailTab('info')
-    setTerminDetailPage(t)
-    loadEinladungenForTermin(t.id)
+    setTerminDetailPage(aktuell)
+    loadEinladungenForTermin(aktuell.id)
   }
 
-  async function saveTerminDetailField(terminId: string, fields: Record<string, any>) {
-    try { await pb.collection('ausbildungen_termine').update(terminId, fields) } catch { /* graceful if field not in PB */ }
-    setTermine(prev => prev.map(t => t.id === terminId ? { ...t, ...fields } : t))
-    setTerminDetailPage(prev => prev ? { ...prev, ...fields } : prev)
+  /**
+   * Die Antwort des Servers zu einem Termin überall übernehmen (Liste, Detailseite, altes Fenster).
+   * Durchsicht 03.12.2026: Verknüpfte Dateien und Umbenennungen standen nur auf der Detailseite; nach erneutem
+   * Öffnen fehlten sie und wurden beim nächsten Speichern überschrieben.
+   */
+  function terminUebernehmen(rec: Termin) {
+    setTermine(prev => prev.map(t => t.id === rec.id ? { ...t, ...rec } : t))
+    setTerminDetailPage(prev => prev && prev.id === rec.id ? { ...prev, ...rec } : prev)
+    setSelectedTermin(prev => prev && prev.id === rec.id ? { ...prev, ...rec } : prev)
   }
 
-  async function saveTodosToDb(terminId: string, todos: {id: string; text: string; done: boolean}[]) {
-    const payload = { dozent_todos: JSON.stringify(todos) }
-    try { await pb.collection('ausbildungen_termine').update(terminId, payload) } catch(e: any) { console.error('saveTodosToDb:', e) }
-    setTermine(prev => prev.map(t => t.id === terminId ? { ...t, ...payload } : t))
-    setTerminDetailPage(prev => prev ? { ...prev, ...payload } : prev)
+  /** Felder eines Termins speichern; bei Erfolg die Antwort übernehmen, sonst Meldung und false */
+  async function terminFeldSpeichern(terminId: string, felder: Record<string, unknown> | FormData): Promise<boolean> {
+    try {
+      const rec = await pb.collection('ausbildungen_termine').update<Termin>(terminId, felder, { requestKey: null })
+      terminUebernehmen(rec)
+      return true
+    } catch (e) {
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+      return false
+    }
   }
+
+  /**
+   * Eine Liste oder Zuordnung am Termin (JSON-Feld) ändern: erst den aktuellen Stand vom Server lesen, dann
+   * ändern und schreiben. So überschreibt niemand, was ein anderer Dozent inzwischen eingetragen hat.
+   */
+  async function terminJsonAendern<T>(terminId: string, feld: keyof Termin, leer: T, aendern: (alt: T) => T): Promise<boolean> {
+    try {
+      const frisch = await pb.collection('ausbildungen_termine').getOne<Termin>(terminId, { requestKey: null })
+      const neu = aendern(jsonLesen<T>((frisch as unknown as Record<string, unknown>)[feld as string], leer))
+      const rec = await pb.collection('ausbildungen_termine').update<Termin>(terminId, { [feld]: JSON.stringify(neu) }, { requestKey: null })
+      terminUebernehmen(rec)
+      return true
+    } catch (e) {
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+      return false
+    }
+  }
+
+  type Todo = {id: string; text: string; done: boolean}
+  type Aufgabe = {id: string; text: string; assignee_id?: string; assignee_name?: string; done: boolean}
+  type CoDozent = {user_id: string; name: string}
 
   async function addTodo() {
-    if (!newTodoText.trim() || !terminDetailPage) return
-    const updated = [...dozentTodos, { id: Math.random().toString(36).slice(2, 9), text: newTodoText.trim(), done: false }]
-    setDozentTodos(updated)
-    setNewTodoText('')
-    await saveTodosToDb(terminDetailPage.id, updated)
+    const text = newTodoText.trim()
+    if (!text || !terminDetailPage || laeuft) return
+    setLaeuft('todo')
+    const ok = await terminJsonAendern<Todo[]>(terminDetailPage.id, 'dozent_todos', [], alt => [...alt, { id: Math.random().toString(36).slice(2, 9), text, done: false }])
+    setLaeuft(null)
+    if (ok) setNewTodoText('')
   }
 
   async function toggleTodo(id: string) {
     if (!terminDetailPage) return
-    const updated = dozentTodos.map(t => t.id === id ? { ...t, done: !t.done } : t)
-    setDozentTodos(updated)
-    await saveTodosToDb(terminDetailPage.id, updated)
+    await terminJsonAendern<Todo[]>(terminDetailPage.id, 'dozent_todos', [], alt => alt.map(t => t.id === id ? { ...t, done: !t.done } : t))
   }
 
   async function deleteTodo(id: string) {
     if (!terminDetailPage) return
-    const updated = dozentTodos.filter(t => t.id !== id)
-    setDozentTodos(updated)
-    await saveTodosToDb(terminDetailPage.id, updated)
-  }
-
-  async function saveDozentAufgabenToDb(terminId: string, aufgaben: {id: string; text: string; assignee_id?: string; assignee_name?: string; done: boolean}[]) {
-    const payload = { dozent_aufgaben: JSON.stringify(aufgaben) }
-    try { await pb.collection('ausbildungen_termine').update(terminId, payload) } catch {}
-    setTermine(prev => prev.map(t => t.id === terminId ? { ...t, ...payload } : t))
-    setTerminDetailPage(prev => prev ? { ...prev, ...payload } : prev)
+    await terminJsonAendern<Todo[]>(terminDetailPage.id, 'dozent_todos', [], alt => alt.filter(t => t.id !== id))
   }
 
   async function addDozentAufgabe() {
-    if (!newAufgabeText.trim() || !terminDetailPage) return
-    const assignee = allUsers.find(u => u.id === newAufgabeAssignee)
-    const updated = [...dozentAufgaben, { id: Math.random().toString(36).slice(2,9), text: newAufgabeText.trim(), assignee_id: newAufgabeAssignee || undefined, assignee_name: assignee?.name || undefined, done: false }]
-    setDozentAufgaben(updated)
-    setNewAufgabeText('')
-    setNewAufgabeAssignee('')
-    await saveDozentAufgabenToDb(terminDetailPage.id, updated)
+    const text = newAufgabeText.trim()
+    if (!text || !terminDetailPage || laeuft) return
+    const zustaendig = newAufgabeAssignee
+    const assignee = allUsers.find(u => u.id === zustaendig)
+    setLaeuft('aufgabe')
+    const ok = await terminJsonAendern<Aufgabe[]>(terminDetailPage.id, 'dozent_aufgaben', [], alt => [...alt,
+      { id: Math.random().toString(36).slice(2,9), text, assignee_id: zustaendig || undefined, assignee_name: assignee ? anzeigeName(assignee) : undefined, done: false }])
+    setLaeuft(null)
+    if (ok) { setNewAufgabeText(''); setNewAufgabeAssignee('') }
   }
 
   async function toggleDozentAufgabe(id: string) {
     if (!terminDetailPage) return
-    const updated = dozentAufgaben.map(a => a.id === id ? { ...a, done: !a.done } : a)
-    setDozentAufgaben(updated)
-    await saveDozentAufgabenToDb(terminDetailPage.id, updated)
+    await terminJsonAendern<Aufgabe[]>(terminDetailPage.id, 'dozent_aufgaben', [], alt => alt.map(a => a.id === id ? { ...a, done: !a.done } : a))
   }
 
   async function deleteDozentAufgabe(id: string) {
     if (!terminDetailPage) return
-    const updated = dozentAufgaben.filter(a => a.id !== id)
-    setDozentAufgaben(updated)
-    await saveDozentAufgabenToDb(terminDetailPage.id, updated)
-  }
-
-  async function saveCoDozenten(terminId: string, coDoz: {user_id: string; name: string}[]) {
-    const payload = { co_dozenten: JSON.stringify(coDoz) }
-    try { await pb.collection('ausbildungen_termine').update(terminId, payload) } catch {}
-    setTermine(prev => prev.map(t => t.id === terminId ? { ...t, ...payload } : t))
-    setTerminDetailPage(prev => prev ? { ...prev, ...payload } : prev)
+    await terminJsonAendern<Aufgabe[]>(terminDetailPage.id, 'dozent_aufgaben', [], alt => alt.filter(a => a.id !== id))
   }
 
   async function addCoDozent(userId: string, name: string) {
-    if (!terminDetailPage || coDozenten.some(c => c.user_id === userId)) return
-    const updated = [...coDozenten, { user_id: userId, name }]
-    setCoDozenten(updated)
-    await saveCoDozenten(terminDetailPage.id, updated)
+    if (!terminDetailPage) return
+    await terminJsonAendern<CoDozent[]>(terminDetailPage.id, 'co_dozenten', [], alt => alt.some(c => c.user_id === userId) ? alt : [...alt, { user_id: userId, name }])
   }
 
   async function removeCoDozent(userId: string) {
     if (!terminDetailPage) return
-    const updated = coDozenten.filter(c => c.user_id !== userId)
-    setCoDozenten(updated)
-    await saveCoDozenten(terminDetailPage.id, updated)
+    await terminJsonAendern<CoDozent[]>(terminDetailPage.id, 'co_dozenten', [], alt => alt.filter(c => c.user_id !== userId))
   }
 
-  async function setAnwesenheitStatus(ttId: string, current: string | undefined, value: 'da' | 'krank' | 'entschuldigt' | 'fehlend') {
-    const newValue = current === value ? '' : value
-    try {
-      await pb.collection('ausbildungen_termine_user').update(ttId, { anwesenheit_status: newValue, anwesend: newValue === 'da' })
-      setTerminTeilnehmer(prev => prev.map(tt => tt.id === ttId ? { ...tt, anwesenheit_status: newValue as any, anwesend: newValue === 'da' } : tt))
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+  /** Einen Datensatz aus der Antwort des Servers in die geladene Liste übernehmen */
+  function datensatzUebernehmen(sammlung: Schreibschritt['sammlung'], rec: Record<string, unknown>) {
+    if (sammlung === 'ausbildungen_termine_user') {
+      setTerminTeilnehmer(prev => prev.map(tt => tt.id === rec.id ? { ...tt, ...(rec as unknown as TerminTeilnehmer) } : tt))
+    } else {
+      setEinladungen(prev => prev.map(e => e.id === rec.id ? { ...e, ...(rec as unknown as LinkDaten) } : e))
+    }
   }
 
-  async function setEinladungAnwesenheitStatus(einladungId: string, current: string, value: 'da' | 'krank' | 'entschuldigt' | 'fehlend') {
-    const newValue = current === value ? '' : value
-    try {
-      await pb.collection('ausbildungen_einladungen').update(einladungId, { anwesenheit_status: newValue })
-      setEinladungen(prev => prev.map(e => e.id === einladungId ? { ...e, anwesenheit_status: newValue as any } : e))
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+  /**
+   * Schritte aus dem Rechenkern (anwesenheitSetzen, zuordnenPlan) nacheinander schreiben und lokal übernehmen.
+   * Scheitert einer, bleibt es bei den schon geschriebenen (jeder Teil für sich ergibt eine richtige Anzeige).
+   */
+  async function schritteSchreiben(schritte: Schreibschritt[]): Promise<boolean> {
+    for (const s of schritte) {
+      try {
+        const rec = await pb.collection(s.sammlung).update(s.id, s.daten, { requestKey: null })
+        datensatzUebernehmen(s.sammlung, rec)
+      } catch (e) {
+        showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+        return false
+      }
+    }
+    return true
   }
 
-  // Link-Rückmeldung manuell einem Teilnehmer zuordnen (z.B. bei falsch/unvollständig
-  // geschriebenem Namen) — danach zählt die Rückmeldung für diesen Teilnehmer
-  async function assignEinladung(einladungId: string, teilnehmerId: string) {
-    try {
-      await pb.collection('ausbildungen_einladungen').update(einladungId, { teilnehmer_id: teilnehmerId })
-      setEinladungen(prev => prev.map(e => e.id === einladungId ? { ...e, teilnehmer_id: teilnehmerId } : e))
-      showMessage('Rückmeldung zugeordnet', 'success')
-    } catch(e: any) { showMessage('Fehler beim Zuordnen: ' + e.message + ' — existiert das Feld "teilnehmer_id" in der Collection ausbildungen_einladungen?', 'error') }
+  /** Knopf der Anwesenheit (Da, Krank, Entschuldigt, Fehlend): geht vom gespeicherten Wert aus, nie vom abgeleiteten */
+  async function anwesenheitKnopf(r: PersonRueckmeldung | LinkRueckmeldung, wert: Anwesenheit) {
+    const schluessel = 'anw-' + ('personId' in r ? r.personId : r.link.id)
+    if (laeuft === schluessel) return
+    setLaeuft(schluessel)
+    try { await schritteSchreiben(anwesenheitSetzen(r, wert)) } finally { setLaeuft(null) }
   }
 
-  async function removeEinladung(einladungId: string) {
-    if (!confirm('Link-Rückmeldung wirklich entfernen?')) return
-    try {
-      await pb.collection('ausbildungen_einladungen').delete(einladungId)
-      setEinladungen(prev => prev.filter(e => e.id !== einladungId))
-      showMessage('Rückmeldung entfernt', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+  // Link-Rückmeldung von Hand einer Person zuordnen (z. B. bei falsch geschriebenem Namen); eine gesetzte
+  // Anwesenheit zieht an den Eintrag der Person um (zuordnenPlan)
+  async function assignEinladung(r: LinkRueckmeldung, personId: string, termin: TerminRueckmeldungen | undefined) {
+    const eintrag = personAmTermin(termin, personId)?.eintrag ?? null
+    if (await schritteSchreiben(zuordnenPlan(r.link, personId, eintrag))) showMessage('Rückmeldung zugeordnet', 'success')
   }
 
-  async function toggleRSVP(ttId: string, currentStatus: string) {
-    const newStatus = currentStatus === 'zugesagt' ? 'eingeladen' : 'zugesagt'
-    try {
-      await pb.collection('ausbildungen_termine_user').update(ttId, { status: newStatus })
-      setTerminTeilnehmer(prev => prev.map(tt => tt.id === ttId ? { ...tt, status: newStatus as any } : tt))
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+  async function removeEinladung(r: LinkRueckmeldung) {
+    const n = r.links.length
+    if (!confirm(n > 1 ? `Alle ${n} Rückmeldungen von „${r.name}“ über den Link entfernen?` : `Rückmeldung von „${r.name}“ über den Link entfernen?`)) return
+    for (const l of r.links) {
+      try {
+        await pb.collection('ausbildungen_einladungen').delete(l.id, { requestKey: null })
+        setEinladungen(prev => prev.filter(e => e.id !== l.id))
+      } catch (e) {
+        showMessage('Nicht entfernt: ' + pbFehlerText(e), 'error')
+        return
+      }
+    }
+    showMessage('Rückmeldung entfernt', 'success')
   }
+
+  /**
+   * Knopf „Zusagen“ / „Zugesagt“: Ziel aus dem angezeigten Wert (zusageZiel), mit Zeitpunkt der Rückmeldung
+   * (status_am), danach den Datensatz aus der Antwort übernehmen.
+   */
+  async function zusageKnopf(p: PersonRueckmeldung) {
+    if (!p.eintrag) return
+    const schluessel = 'zusage-' + p.eintrag.id
+    if (laeuft === schluessel) return
+    setLaeuft(schluessel)
+    try {
+      const rec = await pb.collection('ausbildungen_termine_user').update(p.eintrag.id, zusageSetzen(zusageZiel(p.zusage), Date.now()), { requestKey: null })
+      datensatzUebernehmen('ausbildungen_termine_user', rec)
+    } catch (e) { showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error') }
+    finally { setLaeuft(null) }
+  }
+
+  /** Zu- oder Absage von Hand setzen (altes Fenster „Weitere Angaben“) */
+  async function zusageSetzenKnopf(ttId: string, ziel: 'zugesagt' | 'abgesagt' | 'eingeladen') {
+    try {
+      const rec = await pb.collection('ausbildungen_termine_user').update(ttId, zusageSetzen(ziel, Date.now()), { requestKey: null })
+      datensatzUebernehmen('ausbildungen_termine_user', rec)
+    } catch (e) { showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error') }
+  }
+
+
+  type DateiLink = {id: string; name: string; file: string}
 
   async function uploadDozentFile(file: File) {
     if (!terminDetailPage) return
     setUploadingDozentFile(true)
     try {
       const fd = new FormData()
-      fd.append('+dateien', file)
-      const updated = await pb.collection('ausbildungen_termine').update(terminDetailPage.id, fd)
-      setTermine(prev => prev.map(t => t.id === terminDetailPage.id ? { ...t, dateien: updated.dateien } : t))
-      setTerminDetailPage(prev => prev ? { ...prev, dateien: updated.dateien } : prev)
-      showMessage('Datei hochgeladen', 'success')
-    } catch(e: any) {
-      showMessage('Fehler: ' + e.message, 'error')
+      fd.append('dateien+', file)
+      if (await terminFeldSpeichern(terminDetailPage.id, fd)) showMessage('Datei hochgeladen', 'success')
     } finally { setUploadingDozentFile(false) }
   }
 
@@ -1130,13 +1297,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setUploadingTNFile(true)
     try {
       const fd = new FormData()
-      fd.append('+anhang', file)
-      const updated = await pb.collection('ausbildungen_termine').update(terminDetailPage.id, fd)
-      setTermine(prev => prev.map(t => t.id === terminDetailPage.id ? { ...t, anhang: updated.anhang } : t))
-      setTerminDetailPage(prev => prev ? { ...prev, anhang: updated.anhang } : prev)
-      showMessage('Datei hochgeladen', 'success')
-    } catch(e: any) {
-      showMessage('Fehler: ' + e.message, 'error')
+      fd.append('anhang+', file)
+      if (await terminFeldSpeichern(terminDetailPage.id, fd)) showMessage('Datei hochgeladen', 'success')
     } finally { setUploadingTNFile(false) }
   }
 
@@ -1146,151 +1308,124 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setFilePickerSearch('')
     try {
       const items = await pb.collection('files').getFullList({
-        filter: `organization_id = "${user.organization_id}" && is_folder = false`,
-        sort: 'name'
+        filter: pb.filter('organization_id = {:org} && is_folder = false', { org: user.organization_id }),
+        sort: 'name',
+        requestKey: null,
       })
       setFilePickerItems(items as any[])
-    } catch { /* silent */ } finally { setFilePickerLoading(false) }
+    } catch (e) {
+      setFilePickerItems([])
+      showMessage('Bibliothek nicht geladen: ' + pbFehlerText(e), 'error')
+    } finally { setFilePickerLoading(false) }
   }
 
-  async function linkDozentFile(item: {id: string; name: string; file: string}) {
+  async function linkDozentFile(item: DateiLink) {
     if (!terminDetailPage) return
-    if (dateienLinks.some(l => l.id === item.id)) { setShowFilePicker(false); return }
-    const updated = [...dateienLinks, { id: item.id, name: item.name, file: item.file }]
-    setDateienLinks(updated)
     setShowFilePicker(false)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { dateien_links: JSON.stringify(updated) })
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    await terminJsonAendern<DateiLink[]>(terminDetailPage.id, 'dateien_links', [], alt => alt.some(l => l.id === item.id) ? alt : [...alt, { id: item.id, name: item.name, file: item.file }])
   }
 
   async function unlinkDozentFile(id: string) {
     if (!terminDetailPage) return
-    const updated = dateienLinks.filter(l => l.id !== id)
-    setDateienLinks(updated)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { dateien_links: JSON.stringify(updated) })
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    await terminJsonAendern<DateiLink[]>(terminDetailPage.id, 'dateien_links', [], alt => alt.filter(l => l.id !== id))
   }
 
-  async function linkTNFile(item: {id: string; name: string; file: string}) {
+  async function linkTNFile(item: DateiLink) {
     if (!terminDetailPage) return
-    if (anhangLinks.some(l => l.id === item.id)) { setShowFilePicker(false); return }
-    const updated = [...anhangLinks, { id: item.id, name: item.name, file: item.file }]
-    setAnhangLinks(updated)
     setShowFilePicker(false)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { anhang_links: JSON.stringify(updated) })
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    await terminJsonAendern<DateiLink[]>(terminDetailPage.id, 'anhang_links', [], alt => alt.some(l => l.id === item.id) ? alt : [...alt, { id: item.id, name: item.name, file: item.file }])
   }
 
   async function unlinkTNFile(id: string) {
     if (!terminDetailPage) return
-    const updated = anhangLinks.filter(l => l.id !== id)
-    setAnhangLinks(updated)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { anhang_links: JSON.stringify(updated) })
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    await terminJsonAendern<DateiLink[]>(terminDetailPage.id, 'anhang_links', [], alt => alt.filter(l => l.id !== id))
   }
 
   async function removeDozentFile(file: string) {
     if (!terminDetailPage) return
-    try {
-      const fd = new FormData()
-      fd.append('dateien-', file)
-      const updated = await pb.collection('ausbildungen_termine').update(terminDetailPage.id, fd)
-      setTermine(prev => prev.map(t => t.id === terminDetailPage.id ? { ...t, dateien: updated.dateien } : t))
-      setTerminDetailPage(prev => prev ? { ...prev, dateien: updated.dateien } : prev)
-      if (dateienNames[file]) {
-        const updatedNames = { ...dateienNames }
-        delete updatedNames[file]
-        setDateienNames(updatedNames)
-        await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { dateien_names: JSON.stringify(updatedNames) })
-      }
-      showMessage('Datei gelöscht', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    const fd = new FormData()
+    fd.append('dateien-', file)
+    if (!(await terminFeldSpeichern(terminDetailPage.id, fd))) return
+    if (dateienNames[file]) await terminJsonAendern<Record<string, string>>(terminDetailPage.id, 'dateien_names', {}, alt => { const n = { ...alt }; delete n[file]; return n })
+    showMessage('Datei gelöscht', 'success')
   }
 
   async function removeTNFile(file: string) {
     if (!terminDetailPage) return
-    try {
-      const fd = new FormData()
-      fd.append('anhang-', file)
-      const updated = await pb.collection('ausbildungen_termine').update(terminDetailPage.id, fd)
-      setTermine(prev => prev.map(t => t.id === terminDetailPage.id ? { ...t, anhang: updated.anhang } : t))
-      setTerminDetailPage(prev => prev ? { ...prev, anhang: updated.anhang } : prev)
-      if (anhangNames[file]) {
-        const updatedNames = { ...anhangNames }
-        delete updatedNames[file]
-        setAnhangNames(updatedNames)
-        await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { anhang_names: JSON.stringify(updatedNames) })
-      }
-      showMessage('Datei gelöscht', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    const fd = new FormData()
+    fd.append('anhang-', file)
+    if (!(await terminFeldSpeichern(terminDetailPage.id, fd))) return
+    if (anhangNames[file]) await terminJsonAendern<Record<string, string>>(terminDetailPage.id, 'anhang_names', {}, alt => { const n = { ...alt }; delete n[file]; return n })
+    showMessage('Datei gelöscht', 'success')
   }
 
   async function renameDozentFile(file: string, newName: string) {
     if (!terminDetailPage) return
-    const updated = { ...dateienNames, [file]: newName }
-    setDateienNames(updated)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { dateien_names: JSON.stringify(updated) })
-      showMessage('Datei umbenannt', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    if (await terminJsonAendern<Record<string, string>>(terminDetailPage.id, 'dateien_names', {}, alt => ({ ...alt, [file]: newName }))) showMessage('Datei umbenannt', 'success')
   }
 
   async function renameTNFile(file: string, newName: string) {
     if (!terminDetailPage) return
-    const updated = { ...anhangNames, [file]: newName }
-    setAnhangNames(updated)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { anhang_names: JSON.stringify(updated) })
-      showMessage('Datei umbenannt', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    if (await terminJsonAendern<Record<string, string>>(terminDetailPage.id, 'anhang_names', {}, alt => ({ ...alt, [file]: newName }))) showMessage('Datei umbenannt', 'success')
   }
 
   async function renameDozentLink(id: string, newName: string) {
     if (!terminDetailPage) return
-    const updated = dateienLinks.map(l => l.id === id ? { ...l, name: newName } : l)
-    setDateienLinks(updated)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { dateien_links: JSON.stringify(updated) })
-      showMessage('Datei umbenannt', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    if (await terminJsonAendern<DateiLink[]>(terminDetailPage.id, 'dateien_links', [], alt => alt.map(l => l.id === id ? { ...l, name: newName } : l))) showMessage('Datei umbenannt', 'success')
   }
 
   async function renameTNLink(id: string, newName: string) {
     if (!terminDetailPage) return
-    const updated = anhangLinks.map(l => l.id === id ? { ...l, name: newName } : l)
-    setAnhangLinks(updated)
-    try {
-      await pb.collection('ausbildungen_termine').update(terminDetailPage.id, { anhang_links: JSON.stringify(updated) })
-      showMessage('Datei umbenannt', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    if (await terminJsonAendern<DateiLink[]>(terminDetailPage.id, 'anhang_links', [], alt => alt.map(l => l.id === id ? { ...l, name: newName } : l))) showMessage('Datei umbenannt', 'success')
   }
+
+  /** Adresse einer Datei aus der Bibliothek (Sammlung files) mit kurzlebigem Datei-Schlüssel, nie dem Anmelde-Token */
+  function bibliothekUrl(link: DateiLink): string {
+    return pb.files.getURL({ collectionName: 'files', id: link.id }, link.file, dateiToken ? { token: dateiToken } : undefined)
+  }
+
 
   async function loadPraesentationen() {
     if (!user?.organization_id) return
     setPraesentationenLoading(true)
     try {
       const records = await pb.collection('ausbildungen_praesentationen').getFullList({
-        filter: `organization_id = "${user.organization_id}"`,
+        filter: pb.filter('organization_id = {:org}', { org: user.organization_id }),
         sort: '-created',
-        requestKey: `loadPraes-${Date.now()}`
+        requestKey: null,
       })
       setPraesentationen(records as any)
-    } catch { /* collection may not exist yet */ }
+    } catch (e) {
+      // Fehlt die Sammlung am Server, gibt es eben keine; jeder andere Fehler wird gemeldet
+      if (!fehltSammlung(e)) showMessage('Präsentationen nicht geladen: ' + pbFehlerText(e), 'error')
+    }
     finally { setPraesentationenLoading(false) }
   }
 
   function makePraesSlide(layout: PraesentationSlide['layout'] = 'title'): PraesentationSlide {
-    return { id: Math.random().toString(36).slice(2,9), layout, bg: '#600812', pattern: null, title: '', body: '', textColor: '#ffffff', imageFile: null, imagePreview: null, imageExistingUrl: null }
+    return { id: Math.random().toString(36).slice(2,9), layout, bg: '#600812', pattern: null, title: '', body: '', textColor: '#ffffff', imageFile: null, imagePreview: null, imageExistingUrl: null, imageDatei: null }
+  }
+
+  /** Dateien eines Felds als Liste (PocketBase liefert bei einer Datei auch einen Text) */
+  function dateiListe(roh: string | string[] | undefined | null): string[] {
+    return Array.isArray(roh) ? roh : (roh ? [roh] : [])
+  }
+
+  /** Vergleichbarer Stand des Editors (ohne Datei-Objekte; ein neu gewähltes Bild zählt als Änderung) */
+  function praesStandVon(titel: string, terminId: string, slides: PraesentationSlide[]): string {
+    return JSON.stringify({ titel, terminId, slides: slides.map(s => ({ ...s, imageFile: s.imageFile ? `neu:${s.imageFile.name}:${s.imageFile.size}` : null, imagePreview: s.imageFile ? null : s.imagePreview })) })
+  }
+
+  function praesGeaendert(): boolean {
+    return praesStandVon(praesentationTitel, praesentationTerminId, praesentationSlides) !== praesStand
   }
 
   function openNewPraesentation() {
+    const erste = [makePraesSlide('title')]
+    setPraesStand(praesStandVon('', '', erste))
     setPraesentationTitel('')
     setPraesentationTerminId('')
-    setPraesentationSlides([makePraesSlide('title')])
+    setPraesentationSlides(erste)
     setCurrentSlideIdx(0)
     setEditingPraesentation(null)
     setShowPraesentationEditor(true)
@@ -1301,16 +1436,18 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     try {
       const parsed = JSON.parse(p.inhalt)
       if (Array.isArray(parsed?.slides)) {
-        const bildArr: string[] = Array.isArray(p.bilder) ? p.bilder as string[] : (p.bilder ? [p.bilder as string] : [])
+        const bildArr = dateiListe(p.bilder)
         slides = parsed.slides.map((s: any) => {
-          const imgUrl = s.imageIdx !== undefined && bildArr[s.imageIdx]
-            ? `https://api.responda.systems/api/files/${p.collectionId}/${p.id}/${bildArr[s.imageIdx]}`
-            : s.imageExistingUrl || null
-          return { ...s, imageFile: null, imagePreview: imgUrl, imageExistingUrl: imgUrl }
+          // Gespeichertes Bild: Dateiname (neu) oder Platz im Feld bilder (älter); sonst eine frühere Adresse
+          const datei: string | null = typeof s.imageDatei === 'string' && bildArr.includes(s.imageDatei) ? s.imageDatei
+            : (s.imageIdx !== undefined && bildArr[s.imageIdx] ? bildArr[s.imageIdx] : null)
+          const imgUrl = datei ? pb.files.getURL(p, datei) : (sichereAdresse(s.imageExistingUrl) || null)
+          return { ...s, imageIdx: undefined, imageFile: null, imagePreview: imgUrl, imageExistingUrl: datei ? null : imgUrl, imageDatei: datei }
         })
       }
     } catch {}
     if (slides.length === 0) slides = [makePraesSlide()]
+    setPraesStand(praesStandVon(p.titel, p.termin_id || '', slides))
     setPraesentationTitel(p.titel)
     setPraesentationTerminId(p.termin_id || '')
     setPraesentationSlides(slides)
@@ -1319,37 +1456,60 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setShowPraesentationEditor(true)
   }
 
+  /**
+   * Präsentation speichern. Durchsicht 03.12.2026: Beim Bearbeiten ersetzte ein neues Bild alle bisherigen
+   * (Feld „bilder“ ohne „+“), und nach dem Speichern lud jedes weitere Speichern dieselben Bilder erneut hoch.
+   * Jetzt: neue Bilder mit „bilder+“ anhängen, ihr Platz ist die Zahl der vorhandenen plus i; danach steht
+   * an jeder Folie der Dateiname aus der Antwort des Servers.
+   */
   async function savePraesentation() {
-    if (!praesentationTitel.trim() || !user?.organization_id) return
+    if (!praesentationTitel.trim() || !user?.organization_id || savingPraesentation) return
     setSavingPraesentation(true)
     try {
+      const vorhanden = editingPraesentation ? dateiListe(editingPraesentation.bilder).length : 0
       const imageFiles: File[] = []
+      const neuAn = new Map<string, number>()
       const slidesData = praesentationSlides.map(s => {
+        const basis = { id: s.id, layout: s.layout, bg: s.bg, pattern: s.pattern, title: s.title, body: s.body, textColor: s.textColor }
         if (s.imageFile) {
-          const idx = imageFiles.length
+          neuAn.set(s.id, imageFiles.length)
+          const idx = vorhanden + imageFiles.length
           imageFiles.push(s.imageFile)
-          return { id: s.id, layout: s.layout, bg: s.bg, pattern: s.pattern, title: s.title, body: s.body, textColor: s.textColor, imageIdx: idx }
+          return { ...basis, imageIdx: idx }
         }
-        return { id: s.id, layout: s.layout, bg: s.bg, pattern: s.pattern, title: s.title, body: s.body, textColor: s.textColor, imageExistingUrl: s.imageExistingUrl || undefined }
+        if (s.imageDatei) return { ...basis, imageDatei: s.imageDatei }
+        return { ...basis, imageExistingUrl: s.imageExistingUrl || undefined }
       })
       const fd = new FormData()
       fd.append('titel', praesentationTitel.trim())
-      if (praesentationTerminId) fd.append('termin_id', praesentationTerminId)
+      // Immer senden, auch leer: sonst ließ sich die Verknüpfung mit einem Termin nie lösen
+      fd.append('termin_id', praesentationTerminId || '')
       fd.append('inhalt', JSON.stringify({ v: 1, slides: slidesData }))
       fd.append('organization_id', user.organization_id)
-      if (user.id) fd.append('created_by', user.id)
-      imageFiles.forEach(f => fd.append('bilder', f))
+      imageFiles.forEach(f => fd.append(editingPraesentation ? 'bilder+' : 'bilder', f))
       let result: any
       if (editingPraesentation) {
-        result = await pb.collection('ausbildungen_praesentationen').update(editingPraesentation.id, fd)
+        result = await pb.collection('ausbildungen_praesentationen').update(editingPraesentation.id, fd, { requestKey: null })
         setPraesentationen(prev => prev.map(p => p.id === editingPraesentation.id ? result : p))
       } else {
-        result = await pb.collection('ausbildungen_praesentationen').create(fd)
+        // Der Ersteller nur beim Anlegen (Bearbeiten durch andere überschrieb ihn)
+        if (user.id) fd.append('created_by', user.id)
+        result = await pb.collection('ausbildungen_praesentationen').create(fd, { requestKey: null })
         setPraesentationen(prev => [result, ...prev])
       }
+      // Hochgeladene Bilder nicht noch einmal hochladen: an der Folie steht jetzt der Dateiname
+      const namen = dateiListe(result?.bilder)
+      const gespeichert = praesentationSlides.map(s => {
+        const k = neuAn.get(s.id)
+        if (k === undefined || !s.imageFile) return s
+        const datei = namen[vorhanden + k]
+        return datei ? { ...s, imageFile: null, imageDatei: datei, imageExistingUrl: null } : s
+      })
+      setPraesentationSlides(gespeichert)
+      setPraesStand(praesStandVon(praesentationTitel, praesentationTerminId, gespeichert))
       setEditingPraesentation(result)
       showMessage('Gespeichert', 'success')
-    } catch(e: any) { showMessage('Fehler: ' + e.message, 'error') }
+    } catch(e) { showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error') }
     finally { setSavingPraesentation(false) }
   }
 
@@ -1395,24 +1555,28 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
       const res = await pb.send('/ki/generate-buch', {
         method: 'POST',
         body: { thema, seiten: 4 },
+        requestKey: null,
       }) as { success?: boolean; error?: string; buch?: { titel: string; tags: string[]; seiten: { blocks: ({ type: 'text'; text: string } | { type: 'quiz'; frage: string; antworten: string[]; richtige: number })[] }[] } }
       if (!res?.success || !res.buch) { showMessage('KI-Entwurf fehlgeschlagen: ' + (res?.error || 'Unbekannt'), 'error'); return }
-      const pages: EditorPage[] = res.buch.seiten.map(s => ({
+      const pages: EditorPage[] = (res.buch.seiten || []).map(s => ({
         id: uid(),
-        blocks: s.blocks.map(b => b.type === 'text'
-          ? { ...makeBlock('text'), text: b.text }
-          : { ...makeBlock('quiz'), quizFrage: b.frage, quizAntworten: [b.antworten[0] || '', b.antworten[1] || '', b.antworten[2] || '', b.antworten[3] || ''] as [string, string, string, string], quizRichtige: b.richtige }),
+        blocks: (s.blocks || []).map(b => {
+          // Absätze und Aufzählungen als HTML, Text maskiert (html.ts); Quiz in die Felder des Editors (quiz.ts)
+          if (b.type === 'text') return { ...makeBlock('text'), text: textAlsHtml(b.text) }
+          const q = quizInFelder({ frage: b.frage, antworten: b.antworten, richtige: b.richtige })
+          return { ...makeBlock('quiz'), quizFrage: q.frage, quizAntworten: q.felder, quizRichtige: q.markiert }
+        }),
       }))
-      setBookPages(pages)
+      setBookPages(pages.length ? pages : [makePage()])
       setBookPageIdx(0)
       setBeitragForm(prev => ({
         ...prev,
         titel: res.buch!.titel || prev.titel,
-        tags: res.buch!.tags.length ? res.buch!.tags.join(', ') : prev.tags,
+        tags: Array.isArray(res.buch!.tags) && res.buch!.tags.length ? res.buch!.tags.join(', ') : prev.tags,
       }))
-      showMessage('✅ KI-Entwurf erstellt — bitte fachlich prüfen und anpassen!', 'success')
+      showMessage('KI-Entwurf erstellt. Bitte fachlich prüfen und anpassen.', 'success')
     } catch (e: any) {
-      showMessage('KI nicht erreichbar: ' + (e?.message || e), 'error')
+      showMessage('KI nicht erreichbar: ' + pbFehlerText(e), 'error')
     } finally {
       setGeneratingBook(false)
     }
@@ -1429,31 +1593,55 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setPdfFiles([])
   }
 
+  /**
+   * Lernbuch speichern. Durchsicht 03.12.2026:
+   * - Text nur bereinigt speichern (htmlBereinigen, Erlaubnisliste ohne Attribute).
+   * - Beim Bearbeiten neue Bilder und Dateien anhängen („bild+“, „dateien+“), sonst ersetzte PocketBase alle
+   *   bisherigen. Ein neues Bild bekommt den Platz „vorhandene + i“; gespeicherte Bilder stehen mit ihrem
+   *   Dateinamen im Inhalt und werden nie erneut hochgeladen.
+   * - Quizfragen über quiz.ts: die markierte richtige Antwort verrutscht nicht mehr, wenn ein Feld leer bleibt.
+   */
   async function saveBeitrag() {
-    if (!beitragForm.titel.trim()) return
+    if (!beitragForm.titel.trim() || savingBeitrag) return
+    const bisher = editingBeitragId ? beitraege.find(b => b.id === editingBeitragId) : null
+    const vorhandeneBilder = bisher ? dateiListe(bisher.bild) : []
+    const imageFiles: File[] = []
+    let quizFehler = ''
+    let videoFehler = ''
+    const pagesData = bookPages.map((page, seite) => ({
+      id: page.id,
+      blocks: page.blocks.flatMap((block): Record<string, unknown>[] => {
+        if (block.type === 'bild') {
+          if (block.imageFile) {
+            const idx = vorhandeneBilder.length + imageFiles.length
+            imageFiles.push(block.imageFile)
+            return [{ id: block.id, type: 'bild', bildIdx: idx }]
+          }
+          if (block.bildDatei) return [{ id: block.id, type: 'bild', bildDatei: block.bildDatei }]
+          if (block.bildAdresse) return [{ id: block.id, type: 'bild', bildExistingUrl: block.bildAdresse }]
+          return [{ id: block.id, type: 'bild' }]
+        }
+        if (block.type === 'text') return [{ id: block.id, type: 'text', text: htmlBereinigen(block.text) }]
+        if (block.type === 'video') {
+          // Nur YouTube, Vimeo oder http(s) (video.ts); nie javascript: o. ä.
+          const v = videoAdresseSpeichern(block.videoUrl)
+          if (v.ok === false) { if (!videoFehler) videoFehler = `${seite === 0 ? 'Titelseite' : `Seite ${seite + 1}`}: ${v.text}`; return [] }
+          return [{ id: block.id, type: 'video', videoUrl: v.wert }]
+        }
+        if (block.type === 'quiz') {
+          // Ein ganz leerer Quiz-Block fällt weg; ein angefangener muss stimmen
+          if (!block.quizFrage.trim() && block.quizAntworten.every(a => !a.trim())) return []
+          const q = quizAusFeldern(block.quizFrage, block.quizAntworten, block.quizRichtige)
+          if (q.ok === false) { if (!quizFehler) quizFehler = `${seite === 0 ? 'Titelseite' : `Seite ${seite + 1}`}: ${q.text}`; return [] }
+          return [{ id: block.id, type: 'quiz', quizFrage: q.frage, quizAntworten: q.antworten, quizRichtige: q.richtige }]
+        }
+        return [{ id: block.id, type: block.type }]
+      }),
+    }))
+    if (quizFehler) { showMessage('Quiz: ' + quizFehler, 'error'); return }
+    if (videoFehler) { showMessage('Video: ' + videoFehler, 'error'); return }
     setSavingBeitrag(true)
     try {
-      const imageFiles: File[] = []
-      const pagesData = bookPages.map(page => ({
-        id: page.id,
-        blocks: page.blocks.map(block => {
-          if (block.type === 'bild') {
-            if (block.imageFile) {
-              const idx = imageFiles.length
-              imageFiles.push(block.imageFile)
-              return { id: block.id, type: 'bild' as const, bildIdx: idx }
-            }
-            if (block.imagePreview && !block.imageFile) {
-              return { id: block.id, type: 'bild' as const, bildExistingUrl: block.imagePreview }
-            }
-            return { id: block.id, type: 'bild' as const }
-          }
-          if (block.type === 'text') return { id: block.id, type: 'text' as const, text: block.text }
-          if (block.type === 'video') return { id: block.id, type: 'video' as const, videoUrl: block.videoUrl }
-          if (block.type === 'quiz') return { id: block.id, type: 'quiz' as const, quizFrage: block.quizFrage, quizAntworten: block.quizAntworten, quizRichtige: block.quizRichtige }
-          return { id: block.id, type: block.type as any }
-        })
-      }))
       const tags = beitragForm.tags.split(',').map(t => t.trim()).filter(Boolean)
       const fd = new FormData()
       fd.append('typ', 'text')
@@ -1467,20 +1655,20 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         fd.append('erstellt_von_id', user?.id || '')
         fd.append('erstellt_von_name', user?.name || '')
       }
-      imageFiles.forEach(f => fd.append('bild', f))
-      pdfFiles.forEach(f => fd.append('dateien', f))
+      // Beim Bearbeiten anhängen, nie ersetzen
+      imageFiles.forEach(f => fd.append(editingBeitragId ? 'bild+' : 'bild', f))
+      pdfFiles.forEach(f => fd.append(editingBeitragId ? 'dateien+' : 'dateien', f))
       if (editingBeitragId) {
-        await pb.collection('lernbar_beitraege').update(editingBeitragId, fd)
+        await pb.collection('lernbar_beitraege').update(editingBeitragId, fd, { requestKey: null })
         showMessage('Beitrag aktualisiert', 'success')
       } else {
-        await pb.collection('lernbar_beitraege').create(fd)
+        await pb.collection('lernbar_beitraege').create(fd, { requestKey: null })
         showMessage('Beitrag erstellt', 'success')
       }
       resetBeitragForm()
       await loadBeitraege()
     } catch(e: any) {
-      const detail = e?.response?.data ? Object.entries(e.response.data).map(([k,v]: any) => `${k}: ${v?.message || JSON.stringify(v)}`).join('; ') : ''
-      showMessage(`Fehler (${e?.status || '?'}): ${e.message}${detail ? ' — ' + detail : ''}`, 'error')
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
       console.error('saveBeitrag error', e?.status, e?.response)
     } finally { setSavingBeitrag(false) }
   }
@@ -1498,29 +1686,34 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         if (parsed.color) bookColor = parsed.color
         if (parsed.pattern) bookPattern = parsed.pattern
         if (parsed.cover_block_id) coverBlockId = parsed.cover_block_id
-        const bildArr = Array.isArray(b.bild) ? b.bild : (b.bild ? [b.bild] : [])
+        const bildArr = dateiListe(b.bild)
         pages = parsed.pages.map((p: any) => ({
           id: p.id || uid(),
           blocks: (p.blocks || []).map((blk: any): EditorBlock => {
             if (blk.type === 'bild') {
-              let imgUrl: string | null = null
-              if (blk.bildIdx !== undefined && bildArr[blk.bildIdx]) imgUrl = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bildArr[blk.bildIdx]}`
-              else if (blk.bildExistingUrl) imgUrl = blk.bildExistingUrl
-              return { id: blk.id || uid(), type: 'bild', text: '', imageFile: null, imagePreview: imgUrl, videoUrl: '', quizFrage: '', quizAntworten: ['', '', '', ''], quizRichtige: 0 }
+              // Gespeichertes Bild: über den Dateinamen (neu) oder den Platz (älter); nicht erneut hochladen
+              const datei: string | null = typeof blk.bildDatei === 'string' && bildArr.includes(blk.bildDatei) ? blk.bildDatei
+                : (blk.bildIdx !== undefined && bildArr[blk.bildIdx] ? bildArr[blk.bildIdx] : null)
+              const adresse = datei ? null : sichereAdresse(blk.bildExistingUrl)
+              return { ...makeBlock('bild'), id: blk.id || uid(), imagePreview: datei ? pb.files.getURL(b, datei) : adresse, bildDatei: datei || undefined, bildAdresse: adresse || undefined }
             }
-            if (blk.type === 'video') return { id: blk.id || uid(), type: 'video', text: '', imageFile: null, imagePreview: null, videoUrl: blk.videoUrl || '', quizFrage: '', quizAntworten: ['', '', '', ''], quizRichtige: 0 }
-            if (blk.type === 'quiz') return { id: blk.id || uid(), type: 'quiz', text: '', imageFile: null, imagePreview: null, videoUrl: '', quizFrage: blk.quizFrage || '', quizAntworten: (blk.quizAntworten?.length === 4 ? blk.quizAntworten : ['', '', '', '']) as [string,string,string,string], quizRichtige: blk.quizRichtige ?? 0 }
-            return { id: blk.id || uid(), type: 'text', text: blk.text || '', imageFile: null, imagePreview: null, videoUrl: '', quizFrage: '', quizAntworten: ['', '', '', ''], quizRichtige: 0 }
+            if (blk.type === 'video') return { ...makeBlock('video'), id: blk.id || uid(), videoUrl: blk.videoUrl || '' }
+            if (blk.type === 'quiz') {
+              // Gekürzte Antwortlisten bleiben erhalten (quizInFelder statt „genau vier, sonst leer“)
+              const q = quizInFelder(blk)
+              return { ...makeBlock('quiz'), id: blk.id || uid(), quizFrage: q.frage, quizAntworten: q.felder, quizRichtige: q.markiert }
+            }
+            return { ...makeBlock('text'), id: blk.id || uid(), text: htmlBereinigen(blk.text || '') }
           })
         }))
       }
     } catch {}
     if (pages.length === 0) {
       const block = makeBlock(b.typ)
-      if (b.typ === 'text') block.text = b.inhalt || ''
-      if (b.typ === 'bild') { const bf = Array.isArray(b.bild) ? b.bild[0] : b.bild; if (bf) block.imagePreview = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bf}` }
+      if (b.typ === 'text') block.text = textAlsHtml(b.inhalt || '')
+      if (b.typ === 'bild') { const bf = dateiListe(b.bild)[0]; if (bf) { block.imagePreview = pb.files.getURL(b, bf); block.bildDatei = bf } }
       if (b.typ === 'video') block.videoUrl = b.video_url || ''
-      if (b.typ === 'quiz') { const qd = b.quiz_daten; block.quizFrage = qd?.frage || ''; block.quizAntworten = ([...(qd?.antworten || []),'','',''].slice(0,4)) as [string,string,string,string]; block.quizRichtige = qd?.richtige ?? 0 }
+      if (b.typ === 'quiz') { const q = quizInFelder(b.quiz_daten); block.quizFrage = q.frage; block.quizAntworten = q.felder; block.quizRichtige = q.markiert }
       pages = [{ id: uid(), blocks: [block] }]
     }
     setBeitragForm({ titel: b.titel, tags: tagsStr, gepinnt: b.gepinnt, color: bookColor, pattern: bookPattern, coverBlockId })
@@ -1528,89 +1721,64 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setBookPageIdx(0)
     setBookDir(1)
     setShowBlockPicker(false)
+    setPdfFiles([])
     setShowBeitragModal(true)
   }
 
   async function deleteBeitrag(id: string) {
     if (!confirm('Beitrag wirklich löschen?')) return
     try {
-      await pb.collection('lernbar_beitraege').delete(id)
+      await pb.collection('lernbar_beitraege').delete(id, { requestKey: null })
       setBeitraege(prev => prev.filter(b => b.id !== id))
       showMessage('Beitrag gelöscht', 'success')
-    } catch(e: any) {
-      showMessage('Fehler: ' + e.message, 'error')
-    }
-  }
-
-  async function generateAIImage(blockId: string) {
-    if (!beitragForm.titel.trim()) { showMessage('Bitte zuerst einen Titel eingeben', 'error'); return }
-    setAiImageTargetBlock(blockId)
-    setGeneratingAIImage(true)
-    try {
-      const prompt = encodeURIComponent(`${beitragForm.titel} Rettungsdienst Notfallmedizin training illustration`.trim())
-      const url = `https://image.pollinations.ai/prompt/${prompt}?width=1024&height=768&nologo=true&seed=${Date.now()}`
-      const response = await fetch(url)
-      if (!response.ok) throw new Error('Bildgenerierung fehlgeschlagen')
-      const blob = await response.blob()
-      const file = new File([blob], 'ki-bild.jpg', { type: 'image/jpeg' })
-      setBookPages(prev => prev.map(p => ({ ...p, blocks: p.blocks.map(b => b.id === blockId ? { ...b, imageFile: file, imagePreview: URL.createObjectURL(blob) } : b) })))
-    } catch(e: any) {
-      showMessage('KI-Bild Fehler: ' + e.message, 'error')
-    } finally {
-      setGeneratingAIImage(false)
-      setAiImageTargetBlock(null)
+    } catch(e) {
+      showMessage('Nicht gelöscht: ' + pbFehlerText(e), 'error')
     }
   }
 
   async function loadAllUsers() {
+    if (!user?.organization_id) return
+    // Wirft bei einem Fehler: loadData meldet ihn (die Teilnehmerliste hängt daran)
+    const users = await pb.collection('users').getFullList({
+      filter: pb.filter('organization_id = {:org}', { org: user.organization_id }),
+      sort: 'name',
+      requestKey: null,
+    })
+    setAllUsers(users)
+  }
+
+  /**
+   * Gibt es zu dieser E-Mail schon ein Konto der Organisation? Gesucht beim Verlassen des Felds (nicht bei jedem
+   * Tastendruck), im Kontakt-Feld der geladenen Konten und beim Server über die Anmeldeadresse (sieht nur, wer
+   * die Benutzerverwaltung hat; sonst ist sie verborgen). Filter immer mit pb.filter.
+   */
+  async function vorhandenesKonto(email: string): Promise<any | null> {
+    const e = email.trim().toLocaleLowerCase('de-DE')
+    if (!e || !e.includes('@')) return null
+    const lokal = allUsers.find(u => (u.contact_email || '').trim().toLocaleLowerCase('de-DE') === e || (typeof u.email === 'string' && u.email.toLocaleLowerCase('de-DE') === e))
+    if (lokal) return lokal
     try {
-      const users = await pb.collection('users').getFullList({
-        filter: `organization_id = "${user?.organization_id}"`
+      const gefunden = await pb.collection('users').getFullList({
+        filter: pb.filter('organization_id = {:org} && (email = {:e} || contact_email = {:e})', { org: user?.organization_id || '', e: email.trim() }),
+        requestKey: null,
       })
-      setAllUsers(users)
-    } catch(e) {
-      console.error('Fehler beim Laden der User:', e)
-    }
+      return gefunden[0] ?? null
+    } catch { return null }
   }
 
   async function checkExistingUser(email: string) {
-    if (!email || !email.includes('@')) {
-      setExistingUserDetected(null)
-      return
-    }
-
-    try {
-      // Suche in BEIDEN Email-Feldern: auth email UND contact_email
-      const existingUsers = await pb.collection('users').getFullList({
-        filter: `organization_id = "${user?.organization_id}" && (email = "${email}" || contact_email = "${email}")`
-      })
-
-      if (existingUsers.length > 0) {
-        const existing = existingUsers[0]
-        setExistingUserDetected(existing)
-        setTeilnehmerForm(prev => ({
-          ...prev,
-          vorname: existing.name?.split(' ')[0] || prev.vorname,
-          nachname: existing.name?.split(' ').slice(1).join(' ') || prev.nachname,
-          telefon: existing.phone || prev.telefon,
-          whatsapp: existing.whatsapp || prev.whatsapp,
-          ausbildung_typ: existing.ausbildung_typ || prev.ausbildung_typ,
-          notizen: existing.notizen || prev.notizen,
-          lernbar_zugang_aktiv: existing.permissions?.lernbar || prev.lernbar_zugang_aktiv
-        }))
-      } else {
-        setExistingUserDetected(null)
-      }
-    } catch(e) {
-      console.error('Fehler beim Prüfen:', e)
-      setExistingUserDetected(null)
-    }
+    if (teilnehmerForm.id) return
+    setExistingUserDetected(await vorhandenesKonto(email))
   }
 
   function showMessage(text: string, type: 'success' | 'error') {
+    // Ein Timer: eine spätere Meldung wird nicht von der Uhr einer früheren weggenommen.
+    // Fehler bleiben stehen, bis man sie schließt.
+    if (meldungTimer.current) { clearTimeout(meldungTimer.current); meldungTimer.current = null }
     setMessage({ text, type })
-    setTimeout(() => setMessage(null), 3000)
+    if (type === 'success') meldungTimer.current = setTimeout(() => setMessage(null), 3500)
   }
+
 
   // Aktive Termine (nicht abgeschlossen) im Hauptbereich, abgeschlossene ins Archiv
   const filteredTermine = termine.filter(t => t.status !== 'abgeschlossen')
@@ -1623,7 +1791,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   function openAddTermin() {
     setTerminForm({
       name: '', description: '', start_datetime: '', end_datetime: '',
-      location: '', dozent: '', dozent_id: '', max_teilnehmer: 20, status: 'geplant',
+      location: '', dozent: '', dozent_id: '', max_teilnehmer: '20', status: 'geplant',
       konzept_id: '', notizen: ''
     })
     setKonzeptSuggestions([])
@@ -1635,12 +1803,13 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
       id: termin.id,
       name: termin.name,
       description: termin.description,
-      start_datetime: formatDateForInput(termin.start_datetime),
-      end_datetime: formatDateForInput(termin.end_datetime),
+      // Ortszeit des Geräts, nicht UTC (zeit.ts): Speichern ohne Änderung verschiebt nichts mehr
+      start_datetime: fuerEingabe(termin.start_datetime),
+      end_datetime: fuerEingabe(termin.end_datetime),
       location: termin.location,
       dozent: termin.dozent,
       dozent_id: termin.dozent_id || '',
-      max_teilnehmer: termin.max_teilnehmer,
+      max_teilnehmer: termin.max_teilnehmer > 0 ? String(termin.max_teilnehmer) : '',
       status: termin.status,
       konzept_id: termin.konzept_id || '',
       notizen: termin.notizen || ''
@@ -1663,69 +1832,72 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   }
 
   async function saveTermin() {
-    if (!terminForm.name || !terminForm.start_datetime) {
-      alert('Bitte Name und Startdatum eingeben')
+    if (laeuft === 'termin') return
+    if (!terminForm.name.trim() || !terminForm.start_datetime) {
+      showMessage('Bitte Name und Beginn eingeben.', 'error')
       return
     }
+    const alt = terminForm.id ? termine.find(t => t.id === terminForm.id) : undefined
+    // Ortszeit → UTC; steht noch der gespeicherte Wert im Feld, bleibt der Zeitpunkt (ausEingabe)
+    const beginn = ausEingabe(terminForm.start_datetime, alt?.start_datetime)
+    const ende = ausEingabe(terminForm.end_datetime, alt?.end_datetime)
+    if (beginn === null || beginn === '' || ende === null) { showMessage('Datum ungültig. Bitte Beginn und Ende prüfen.', 'error'); return }
+    if (ende && Date.parse(ende) <= Date.parse(beginn)) { showMessage('Das Ende liegt vor dem Beginn.', 'error'); return }
+    // Leer heißt ohne Grenze (0); sonst eine ganze Zahl ab 1 (nie NaN)
+    const maxText = terminForm.max_teilnehmer.trim()
+    const max = maxText === '' ? 0 : Number(maxText)
+    if (!Number.isInteger(max) || max < 0 || max > 10000) { showMessage('Max. Teilnehmer: bitte eine ganze Zahl eingeben oder leer lassen.', 'error'); return }
 
-    // Convert datetime-local values ("2026-04-14T14:00") to full ISO strings
-    // PocketBase requires a complete datetime format
-    function toISOSafe(val: string): string {
-      if (!val) return ''
-      const d = new Date(val)
-      return isNaN(d.getTime()) ? val : d.toISOString()
+    const { id: _id, ...rest } = terminForm
+    const data = {
+      ...rest,
+      name: terminForm.name.trim(),
+      start_datetime: beginn,
+      end_datetime: ende,
+      max_teilnehmer: max,
+      organization_id: user?.organization_id
     }
-
+    setLaeuft('termin')
     try {
-      const { id: _id, ...rest } = terminForm
-      const data = {
-        ...rest,
-        start_datetime: toISOSafe(terminForm.start_datetime),
-        end_datetime: terminForm.end_datetime ? toISOSafe(terminForm.end_datetime) : '',
-        organization_id: user?.organization_id
-      }
-
       if (terminForm.id) {
-        await pb.collection('ausbildungen_termine').update(terminForm.id, data)
+        const rec = await pb.collection('ausbildungen_termine').update<Termin>(terminForm.id, data, { requestKey: null })
+        terminUebernehmen(rec)
         showMessage('Termin aktualisiert', 'success')
       } else {
-        await pb.collection('ausbildungen_termine').create(data)
+        const rec = await pb.collection('ausbildungen_termine').create<Termin>(data, { requestKey: null })
+        setTermine(prev => [rec, ...prev])
         showMessage('Termin erstellt', 'success')
       }
-
       setShowAddTerminModal(false)
-      await loadTermine()
-    } catch(e: any) {
-      alert('Fehler beim Speichern: ' + (e?.data ? JSON.stringify(e.data) : e.message))
-    }
+    } catch(e) {
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+    } finally { setLaeuft(null) }
   }
 
   async function saveTerminField(terminId: string, fields: Partial<Termin>) {
-    try {
-      await pb.collection('ausbildungen_termine').update(terminId, fields)
-      await loadTermine()
-      // selectedTermin aktualisieren
-      setSelectedTermin(prev => prev ? { ...prev, ...fields } : prev)
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
-    }
+    await terminFeldSpeichern(terminId, fields as Record<string, unknown>)
   }
 
   function generateEinladungsText(termin: Termin): string {
     const datum = fmtDateTime(termin.start_datetime)
     const lines = [
-      `📚 Einladung: ${termin.name}`,
-      `📅 ${datum}`,
-      termin.location ? `📍 ${termin.location}` : '',
-      termin.dozent ? `👤 Dozent: ${termin.dozent}` : '',
+      `Einladung: ${termin.name}`,
+      `Wann: ${datum} Uhr`,
+      termin.location ? `Wo: ${termin.location}` : '',
+      termin.dozent ? `Dozent: ${termin.dozent}` : '',
       termin.description ? `\n${termin.description}` : '',
     ].filter(Boolean)
     return lines.join('\n')
   }
 
   async function generateEinladungsToken(termin: Termin): Promise<string | null> {
+    if (laeuft === 'einladung') return null
+    setLaeuft('einladung')
     try {
-      const token = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
+      // Nicht zu erraten: Wer den Schlüssel kennt, sieht die Einladung ohne Anmeldung (scripts/ausbildungen-regeln.py)
+      const zufall = new Uint8Array(18)
+      crypto.getRandomValues(zufall)
+      const token = Array.from(zufall, (b) => b.toString(16).padStart(2, '0')).join('')
       await pb.collection('ausbildungen_einladungs_tokens').create({
         token,
         termin_id: termin.id,
@@ -1734,47 +1906,44 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         termin_end_datum: termin.end_datetime || '',
         termin_ort: termin.location || '',
         termin_beschreibung: termin.description || '',
-        organization_id: termin.organization_id
-      }, { requestKey: `token-${Date.now()}` })
-      await pb.collection('ausbildungen_termine').update(termin.id, { einladung_token: token }, { requestKey: `termin-token-${Date.now()}` })
-      setSelectedTermin(prev => prev ? { ...prev, einladung_token: token } : prev)
-      setTerminDetailPage(prev => prev && prev.id === termin.id ? { ...prev, einladung_token: token } : prev)
-      setTermine(prev => prev.map(t => t.id === termin.id ? { ...t, einladung_token: token } : t))
-      showMessage('Einladungslink erstellt!', 'success')
+        // Das Feld heißt in PocketBase organizations_id; organization_id verwarf es still (Owner, 23.11.2026)
+        organizations_id: termin.organization_id,
+      }, { requestKey: null })
+      // Gültig ist nur der Schlüssel am Termin (pb_hooks/einladung.pb.js): Damit gilt der alte Link nicht mehr
+      if (!(await terminFeldSpeichern(termin.id, { einladung_token: token }))) return null
+      showMessage('Einladungslink erstellt', 'success')
       return token
-    } catch (e: any) {
-      showMessage('Fehler: ' + e.message, 'error')
+    } catch (e) {
+      showMessage('Einladungslink nicht erstellt: ' + pbFehlerText(e), 'error')
       return null
+    } finally { setLaeuft(null) }
+  }
+
+  /** Link in die Zwischenablage; „kopiert“ nur, wenn es geklappt hat */
+  async function linkKopieren(text: string, was = 'Link') {
+    try {
+      await navigator.clipboard.writeText(text)
+      showMessage(`${was} kopiert`, 'success')
+    } catch {
+      showMessage(`${was} ließ sich nicht kopieren. Bitte von Hand markieren und kopieren.`, 'error')
     }
   }
 
   async function deleteTermin(id: string, name: string) {
     if (!confirm(`Termin "${name}" wirklich löschen?`)) return
-
     try {
-      await pb.collection('ausbildungen_termine').delete(id)
+      await pb.collection('ausbildungen_termine').delete(id, { requestKey: null })
       showMessage('Termin gelöscht', 'success')
+      if (terminDetailPage?.id === id) setTerminDetailPage(null)
       await loadData()
-    } catch(e: any) {
-      alert('Fehler beim Löschen: ' + e.message)
+    } catch(e) {
+      showMessage('Nicht gelöscht: ' + pbFehlerText(e), 'error')
     }
   }
 
-  async function loadEinladungenForTermin(terminId: string) {
-    try {
-      const res = await pb.collection('ausbildungen_einladungen').getFullList({
-        filter: `termin_id = "${terminId}"`,
-        requestKey: `einladungen-${terminId}-${Date.now()}`
-      })
-      setEinladungen(res as any)
-    } catch (e: any) {
-      setEinladungen([])
-      showMessage('Fehler beim Laden der Rückmeldungen: ' + (e?.message || e), 'error')
-    }
-  }
-
+  /** Das alte Fenster mit Dokumenten, Modulen, Konzept, Notizen und Einladung (bis zum neuen Design) */
   function viewTerminDetail(termin: Termin) {
-    setSelectedTermin(termin)
+    setSelectedTermin(termine.find(t => t.id === termin.id) || termin)
     setCurrentTerminTab('uebersicht')
     setShowTerminDetailModal(true)
     loadEinladungenForTermin(termin.id)
@@ -1787,6 +1956,12 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   }
 
   // TEILNEHMER FUNCTIONS
+  // Owner, 03.12.2026 (Entscheidung 1): Mitglieder behalten ihre Rolle und werden nur als Teilnahme eingetragen;
+  // ein Teilnehmer-Konto entsteht nur für Personen ohne Konto. role, permissions und zusatzrollen eines
+  // Mitgliedskontos ändern die Ausbildungen nie (teilnahme.ts).
+
+  const darfBenutzerVerwalten = hatRecht(user, 'unitarii')
+
   function openAddTeilnehmer() {
     setTeilnehmerForm({
       vorname: '',
@@ -1803,12 +1978,15 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   }
 
   function openEditTeilnehmer(teilnehmer: Teilnehmer) {
-    setOriginalEmail(teilnehmer.email)
+    if (teilnehmer.art === 'mitglied') {
+      showMessage(`${teilnehmer.vorname} ${teilnehmer.nachname} ist Mitglied der Organisation. Name, Kontakt und Zugang pflegt die Benutzerverwaltung.`, 'error')
+      return
+    }
     setTeilnehmerForm({
       id: teilnehmer.id,
       vorname: teilnehmer.vorname,
       nachname: teilnehmer.nachname,
-      email: teilnehmer.email,
+      email: teilnehmer.contact_email || teilnehmer.email,
       telefon: teilnehmer.telefon,
       whatsapp: teilnehmer.whatsapp,
       ausbildung_typ: teilnehmer.ausbildung_typ,
@@ -1819,263 +1997,288 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setShowAddTeilnehmerModal(true)
   }
 
-  async function saveTeilnehmer() {
-  if (!teilnehmerForm.vorname || !teilnehmerForm.nachname) {
-    alert('Bitte Vor- und Nachname eingeben')
-    return
-  }
+  const OHNE_EMAIL_LERNBAR = 'Für den Lernbar-Zugang bitte eine E-Mail-Adresse eintragen: Darüber legt die Person ihr Passwort selbst fest.'
 
-  if (teilnehmerForm.lernbar_zugang_aktiv && !teilnehmerForm.email) {
-    alert('Email erforderlich für Lernbar-Zugang')
-    return
-  }
-
-  try {
-    const fullName = `${teilnehmerForm.vorname} ${teilnehmerForm.nachname}`
-    
-    const permissions = {
-      ausbildungen_manage: false,
-      chat: false,
-      dashboard: false,
-      dateien: false,
-      dokumente: false,
-      einsaetze: false,
-      lager: false,
-      lernbar: teilnehmerForm.lernbar_zugang_aktiv,
-      patienten: false,
-      produktausgabe: false,
-      qr: false,
-      users_manage: false
+  /**
+   * Ein bestehendes Teilnehmer-Konto ändern (auch nur den Lernbar-Zugang). Nie bei Mitgliedern. Gibt die
+   * Meldung zurück oder null bei einem Fehler (dann ist die Meldung schon gezeigt).
+   */
+  async function teilnehmerKontoSpeichern(konto: Konto, form: TeilnehmerFormular): Promise<string | null> {
+    const plan = teilnehmerKontoAenderung(konto, form)
+    if (plan.ok === false) { showMessage(plan.text, 'error'); return null }
+    // Die Anmeldeadresse sieht nur, wer die Benutzerverwaltung hat (sonst verborgen)
+    const anmeldungBekannt = typeof konto.email === 'string' && konto.email !== ''
+    const lernbarNeu = form.lernbar_zugang_aktiv && konto.permissions?.lernbar !== true
+    if (form.lernbar_zugang_aktiv && !emailGueltig(form.email) && (!anmeldungBekannt || konto.email!.endsWith('@kein-email.intern'))) {
+      showMessage(OHNE_EMAIL_LERNBAR, 'error'); return null
     }
-
-    const randomPassword = Math.random().toString(36).slice(-10) + Math.random().toString(36).toUpperCase().slice(-6) + '!'
-    // Auth-Email: immer Platzhalter (wird für PocketBase-Auth verwendet, nicht änderbar via API)
-    const placeholderEmail = `${teilnehmerForm.vorname.toLowerCase()}.${teilnehmerForm.nachname.toLowerCase()}.${Math.random().toString(36).slice(-6)}@kein-email.intern`
-
-    const userData = {
-      name: fullName,
-      email: placeholderEmail,           // PocketBase Auth-Email (Platzhalter)
-      contact_email: teilnehmerForm.email || '', // Echte Email (normales Feld, frei änderbar)
-      phone: teilnehmerForm.telefon || '',
-      whatsapp: teilnehmerForm.whatsapp || '',
-      ausbildung_typ: teilnehmerForm.ausbildung_typ || '',
-      notizen: teilnehmerForm.notizen || '',
-      role: 'teilnehmer',
-      permissions: permissions,
-      emailVisibility: false,
-      verified: false,
-      organization_id: user?.organization_id,
-      password: randomPassword,
-      passwordConfirm: randomPassword
-    }
-
-    if (teilnehmerForm.id) {
-      // UPDATE bestehender Teilnehmer
-      // contact_email ist ein normales Text-Feld → kann direkt aktualisiert werden
-      const updateData = {
-        name: fullName,
-        contact_email: teilnehmerForm.email || '',
-        phone: teilnehmerForm.telefon || '',
-        whatsapp: teilnehmerForm.whatsapp || '',
-        ausbildung_typ: teilnehmerForm.ausbildung_typ || '',
-        notizen: teilnehmerForm.notizen || '',
-        permissions: permissions
-      }
-
-      await pb.collection('users').update(teilnehmerForm.id, updateData)
-      showMessage('Teilnehmer aktualisiert', 'success')
-
-      const oldTeilnehmer = teilnehmer.find(t => t.id === teilnehmerForm.id)
-      const kontaktEmail = teilnehmerForm.email || ''
-      if (teilnehmerForm.lernbar_zugang_aktiv && !oldTeilnehmer?.lernbar_zugang_aktiv && kontaktEmail) {
-        try {
-          // Password-Reset an die contact_email senden
-          // (PocketBase requestPasswordReset braucht die auth-email, daher über admins-Umweg nicht möglich)
-          // Stattdessen: Info-Meldung
-          showMessage('Lernbar aktiviert – bitte Password-Reset in PocketBase Admin auslösen', 'success')
-        } catch(e: any) {
-          console.error('Password Reset Fehler:', e)
-        }
-      }
-    } else {
-      // CREATE: Prüfe ob User bereits existiert (in auth-email ODER contact_email)
-      let existingUser: any = null
-
-      if (teilnehmerForm.email) {
-        try {
-          const found = await pb.collection('users').getFullList({
-            filter: `organization_id = "${user?.organization_id}" && (email = "${teilnehmerForm.email}" || contact_email = "${teilnehmerForm.email}")`
-          })
-          if (found.length > 0) existingUser = found[0]
-        } catch(e) {
-          // ignorieren
-        }
-      }
-
-      if (existingUser) {
-        // BESTEHENDEN USER ALS TEILNEHMER VERKNÜPFEN
-        // Kein neuer Login — nur Teilnehmer-Rolle + ggf. Lernbar-Zugang hinzufügen
-        const mergedPermissions = {
-          ...existingUser.permissions,
-          lernbar: teilnehmerForm.lernbar_zugang_aktiv || existingUser.permissions?.lernbar || false
-        }
-        await pb.collection('users').update(existingUser.id, {
-          role: 'teilnehmer',
-          contact_email: teilnehmerForm.email || existingUser.contact_email || '',
-          phone: teilnehmerForm.telefon || existingUser.phone || '',
-          whatsapp: teilnehmerForm.whatsapp || existingUser.whatsapp || '',
-          ausbildung_typ: teilnehmerForm.ausbildung_typ || existingUser.ausbildung_typ || '',
-          notizen: teilnehmerForm.notizen || existingUser.notizen || '',
-          permissions: mergedPermissions
-        })
-        showMessage('Bestehender User als Teilnehmer verknüpft', 'success')
-      } else {
-        // NEUEN USER MIT PLATZHALTER-EMAIL ERSTELLEN
-        await pb.collection('users').create(userData)
-        if (teilnehmerForm.lernbar_zugang_aktiv && teilnehmerForm.email) {
-          try {
-            await pb.collection('users').requestPasswordReset(teilnehmerForm.email)
-            showMessage('Neuer Teilnehmer erstellt – Passwort-Email gesendet', 'success')
-          } catch {
-            showMessage('Neuer Teilnehmer erstellt', 'success')
-          }
-        } else {
-          showMessage('Neuer Teilnehmer erstellt', 'success')
-        }
-      }
-    }
-
-    setShowAddTeilnehmerModal(false)
-    setExistingUserDetected(null)
-    await loadTeilnehmer()
-  } catch(e: any) {
-    console.error('Kompletter Fehler:', e)
-    console.error('Response Data:', e.response)
-    console.error('Error Data:', e.data)
-    alert('Fehler beim Speichern: ' + JSON.stringify(e.data || e.message))
-  }
-}
-  async function deleteTeilnehmer(id: string, name: string) {
-    if (!confirm(`Teilnehmer "${name}" wirklich löschen?`)) return
-
+    const daten: Record<string, unknown> = { ...plan.daten }
+    // Wie die Benutzerverwaltung: Bisher ohne eigene Adresse, jetzt eine echte → als Anmeldeadresse nachtragen
+    // (nur mit Benutzerverwaltung) und die Willkommens-E-Mail mit „Passwort festlegen“ schicken
+    const nachtragen = plan.anmeldeAdresseNachtragen && anmeldungBekannt && darfBenutzerVerwalten
+    if (nachtragen) daten.email = form.email.trim()
     try {
-      await pb.collection('users').delete(id)
-      showMessage('Teilnehmer gelöscht', 'success')
-      await loadData()
-    } catch(e: any) {
-      alert('Fehler beim Löschen: ' + e.message)
+      await pb.collection('users').update(konto.id, daten, { requestKey: null })
+    } catch (e) {
+      const t = pbFehlerText(e, { email: 'Die E-Mail-Adresse', contact_email: 'Die E-Mail-Adresse', name: 'Der Name' })
+      showMessage('Nicht gespeichert: ' + (/not_unique/.test(JSON.stringify((e as any)?.response?.data?.email ?? '')) ? 'Diese E-Mail-Adresse hat schon ein Konto, eventuell in einer anderen Organisation.' : t), 'error')
+      return null
     }
+    if (nachtragen) {
+      const w = await willkommenSenden(konto.id)
+      return w.ok ? `Gespeichert. ${w.text}` : `Gespeichert, aber die Willkommens-E-Mail ging nicht raus: ${w.text}`
+    }
+    if (lernbarNeu && plan.anmeldeAdresseNachtragen) {
+      return anmeldungBekannt
+        ? 'Gespeichert. Lernbar ist frei, aber die Person meldet sich noch ohne eigene E-Mail an: Die Leitung trägt die E-Mail in der Benutzerverwaltung als Anmeldeadresse nach, dann kommt der Link zum Passwort.'
+        : 'Gespeichert. Lernbar ist frei. Ob die Person schon eine Anmeldeadresse und ein Passwort hat, sieht die Leitung in der Benutzerverwaltung.'
+    }
+    if (lernbarNeu) return 'Gespeichert. Lernbar ist frei.'
+    if (konto.permissions?.lernbar === true && !form.lernbar_zugang_aktiv) return 'Gespeichert. Lernbar ist gesperrt.'
+    return 'Teilnehmer gespeichert'
   }
 
-  async function toggleLernbarZugang(teilnehmer: Teilnehmer) {
-    const newStatus = !teilnehmer.lernbar_zugang_aktiv
-    
-    if (newStatus && !teilnehmer.email) {
-      alert('Email erforderlich für Lernbar-Zugang')
+  async function saveTeilnehmer() {
+    if (laeuft === 'teilnehmer') return
+    const form: TeilnehmerFormular = {
+      ...teilnehmerForm,
+      vorname: teilnehmerForm.vorname.trim(),
+      nachname: teilnehmerForm.nachname.trim(),
+      email: teilnehmerForm.email.trim(),
+    }
+    if (!form.vorname && !form.nachname) { showMessage('Bitte Vor- oder Nachnamen eingeben.', 'error'); return }
+    if (form.email && !emailGueltig(form.email)) { showMessage('Die E-Mail-Adresse ist ungültig.', 'error'); return }
+    setLaeuft('teilnehmer')
+    try {
+      if (teilnehmerForm.id) {
+        const konto = allUsers.find(u => u.id === teilnehmerForm.id) as Konto | undefined
+        if (!konto) { showMessage('Das Konto ist nicht geladen. Bitte die Seite neu laden.', 'error'); return }
+        const text = await teilnehmerKontoSpeichern(konto, form)
+        if (text === null) return
+        showMessage(text, text.includes('ging nicht raus') ? 'error' : 'success')
+      } else {
+        if (form.lernbar_zugang_aktiv && !form.email) { showMessage(OHNE_EMAIL_LERNBAR, 'error'); return }
+        // Gibt es die Person schon (frisch gesucht)? Mitglieder nie umstellen, Teilnehmer-Konten nicht doppelt anlegen
+        const vorhanden = form.email ? await vorhandenesKonto(form.email) : null
+        if (vorhanden) {
+          setExistingUserDetected(vorhanden)
+          showMessage(istTeilnehmerKonto(vorhanden)
+            ? `${anzeigeName(vorhanden)} hat schon ein Teilnehmer-Konto. Bitte dort bearbeiten.`
+            : `${anzeigeName(vorhanden)} ist Mitglied der Organisation und braucht kein eigenes Konto: direkt zu Terminen und Modulen hinzufügen.`, 'error')
+          return
+        }
+        const plan = teilnehmerKontoNeu(form, user!.organization_id!)
+        if (plan.ok === false) { showMessage(plan.text, 'error'); return }
+        try {
+          await pb.collection('users').create(plan.daten, { requestKey: null })
+        } catch (e) {
+          const emailVergeben = /not_unique/.test(JSON.stringify((e as any)?.response?.data?.email ?? ''))
+          showMessage(emailVergeben
+            ? 'Diese E-Mail-Adresse hat schon ein Konto, eventuell in einer anderen Organisation. Ist die Person Mitglied, direkt zu Terminen hinzufügen.'
+            : 'Nicht angelegt: ' + pbFehlerText(e, { email: 'Die E-Mail-Adresse', contact_email: 'Die E-Mail-Adresse', name: 'Der Name' }), 'error')
+          return
+        }
+        // Mit echter Anmeldeadresse schickt der Server (pb_hooks/willkommen.pb.js) die Willkommens-E-Mail
+        // mit „Passwort festlegen“; die App sieht nicht, ob sie ankommt
+        showMessage(plan.anmeldeAdresseEcht
+          ? `Teilnehmer angelegt. Der Server schickt die Willkommens-E-Mail mit „Passwort festlegen“ an ${form.email}. Kommt sie nicht an, liegt sie vielleicht im Spam-Ordner; sonst auf der Anmeldeseite „Passwort vergessen“ nutzen.`
+          : 'Teilnehmer angelegt', 'success')
+      }
+      setShowAddTeilnehmerModal(false)
+      setExistingUserDetected(null)
+      await loadAllUsers().catch(e => showMessage('Liste nicht neu geladen: ' + pbFehlerText(e), 'error'))
+    } finally { setLaeuft(null) }
+  }
+
+  /** Link zum Passwort-Festlegen an die Anmeldeadresse (wie die Benutzerverwaltung); nur wenn sie bekannt und echt ist */
+  async function passwortLinkSenden(t: Teilnehmer) {
+    const adresse = typeof t.konto.email === 'string' ? t.konto.email : ''
+    if (!adresse || adresse.endsWith('@kein-email.intern')) return
+    if (laeuft === 'link') return
+    setLaeuft('link')
+    try {
+      await pb.collection('users').requestPasswordReset(adresse, { requestKey: null })
+      showMessage(`Link an ${adresse} gesendet`, 'success')
+    } catch (e) { showMessage('Nicht gesendet: ' + pbFehlerText(e), 'error') }
+    finally { setLaeuft(null) }
+  }
+
+  /**
+   * „Entfernen“ in der Teilnehmerliste (teilnahme.ts, entfernenArt): ein eigenes Teilnehmer-Konto löschen, bei
+   * Mitgliedern nur die Teilnahmen (Einträge an Terminen und Lernfortschritte), nie das Konto.
+   */
+  async function deleteTeilnehmer(t: Teilnehmer) {
+    const name = `${t.vorname} ${t.nachname}`.trim() || 'Diese Person'
+    if (entfernenArt(t.konto) === 'konto_loeschen') {
+      if (!confirm(`Teilnehmer-Konto „${name}“ wirklich löschen?`)) return
+      try {
+        await pb.collection('users').delete(t.id, { requestKey: null })
+        showMessage('Teilnehmer gelöscht', 'success')
+        await loadData()
+      } catch(e) {
+        showMessage('Nicht gelöscht: ' + pbFehlerText(e), 'error')
+      }
       return
     }
-
+    if (laeuft === 'entfernen') return
+    setLaeuft('entfernen')
     try {
-      const permissions = {
-        ausbildungen_manage: false,
-        chat: false,
-        dashboard: false,
-        dateien: false,
-        dokumente: false,
-        einsaetze: false,
-        lager: false,
-        lernbar: newStatus,
-        patienten: false,
-        produktausgabe: false,
-        qr: false,
-        users_manage: false
+      // Frisch vom Server, nicht aus der geladenen Liste
+      const eintraege = await eigeneListe<{ id: string; teilnehmer_id?: string }>('ausbildungen_termine_user', 'organization_id = {:org} && teilnehmer_id = {:id}',
+        { fields: 'id,termin_id,teilnehmer_id', requestKey: null },
+        async () => { const ids = await eigeneIds('ausbildungen_termine'); return (r) => ids.has((r as unknown as { termin_id: string }).termin_id) && (r as unknown as { teilnehmer_id: string }).teilnehmer_id === t.id },
+        { id: t.id })
+      const fortschritte = await eigeneListe<{ id: string; teilnehmer_id?: string }>('ausbildungen_module_progress', 'modul_id.organization_id = {:org} && teilnehmer_id = {:id}',
+        { fields: 'id,modul_id,teilnehmer_id', requestKey: null },
+        async () => { const ids = await eigeneIds('ausbildungen_module'); return (r) => ids.has((r as unknown as { modul_id: string }).modul_id) && (r as unknown as { teilnehmer_id: string }).teilnehmer_id === t.id },
+        { id: t.id })
+      // Von Hand zugeordnete Rückmeldungen über den Link: sonst stünde die Person weiter am Termin, in der Liste und im
+      // Jahresplan. Die Antworten bleiben (ohne Person), nur die Zuordnung geht weg.
+      let zugeordnet: { id: string; teilnehmer_id?: string }[] = []
+      try {
+        zugeordnet = await eigeneListe<{ id: string; teilnehmer_id?: string }>('ausbildungen_einladungen', 'organization_id = {:org} && teilnehmer_id = {:id}',
+          { fields: 'id,termin_id,teilnehmer_id', requestKey: null },
+          async () => { const ids = await eigeneIds('ausbildungen_termine'); return (r) => ids.has((r as unknown as { termin_id: string }).termin_id) && (r as unknown as { teilnehmer_id: string }).teilnehmer_id === t.id },
+          { id: t.id })
+      } catch (e) { if (!fehltSammlung(e)) throw e }
+      const plan = teilnahmenEntfernenPlan(t.id, eintraege, fortschritte, zugeordnet)
+      if (!confirm(teilnahmenEntfernenFrage(name, plan))) return
+      let fehler: unknown = null
+      for (const schritt of plan) {
+        try {
+          if (schritt.art === 'loeschen') await pb.collection(schritt.sammlung).delete(schritt.id, { requestKey: null })
+          else await pb.collection(schritt.sammlung).update(schritt.id, schritt.daten, { requestKey: null })
+        } catch (x) { fehler = fehler ?? x }
       }
-
-      await pb.collection('users').update(teilnehmer.id, { permissions })
-      showMessage(newStatus ? 'Lernbar aktiviert' : 'Lernbar deaktiviert', 'success')
-      await loadTeilnehmer()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
-    }
+      if (fehler) showMessage('Nicht alles entfernt: ' + pbFehlerText(fehler), 'error')
+      else showMessage('Teilnahmen entfernt, das Konto bleibt', 'success')
+      await loadData()
+    } catch (e) {
+      showMessage('Nicht entfernt: ' + pbFehlerText(e), 'error')
+    } finally { setLaeuft(null) }
   }
+
+  async function toggleLernbarZugang(t: Teilnehmer) {
+    if (t.art !== 'teilnehmer') {
+      showMessage('Den Zugang von Mitgliedern regelt die Benutzerverwaltung.', 'error')
+      return
+    }
+    if (laeuft === 'teilnehmer') return
+    setLaeuft('teilnehmer')
+    try {
+      const form: TeilnehmerFormular = {
+        vorname: t.vorname, nachname: t.nachname, email: t.contact_email || t.email, telefon: t.telefon, whatsapp: t.whatsapp,
+        ausbildung_typ: t.ausbildung_typ, notizen: t.notizen, lernbar_zugang_aktiv: !t.lernbar_zugang_aktiv,
+      }
+      const text = await teilnehmerKontoSpeichern(t.konto, form)
+      if (text === null) return
+      showMessage(text, text.includes('ging nicht raus') ? 'error' : 'success')
+      await loadAllUsers().catch(e => showMessage('Liste nicht neu geladen: ' + pbFehlerText(e), 'error'))
+    } finally { setLaeuft(null) }
+  }
+
 
   // TERMIN-TEILNEHMER FUNCTIONS
+  /** Personen, die sich zu einem Termin bzw. Modul hinzufügen lassen: Mitglieder und Teilnehmer-Konten (teilnahme.ts) */
+  function waehlbarFuer(schonDa: Iterable<string>): WaehlbarePerson[] {
+    return waehlbarePersonen(allUsers as Konto[], { organisationId: user?.organization_id || '', ohne: schonDa })
+  }
+
+  function teilnahmeDaten(terminId: string, teilnehmerId: string) {
+    return {
+      termin_id: terminId,
+      teilnehmer_id: teilnehmerId,
+      status: 'eingeladen',
+      eingeladen_am: new Date().toISOString(),
+      eingeladen_via: 'email',
+      anwesend: false,
+      notizen: '',
+      organization_id: user?.organization_id,
+    }
+  }
+
+  /** Wer ist am Termin schon eingetragen? Frisch vom Server, damit nichts doppelt entsteht */
+  async function eingetrageneAmTermin(terminId: string): Promise<Set<string>> {
+    const l = await pb.collection('ausbildungen_termine_user').getFullList<{ teilnehmer_id: string }>({
+      filter: pb.filter('termin_id = {:id}', { id: terminId }), fields: 'id,teilnehmer_id', requestKey: null,
+    })
+    return new Set(l.map(x => x.teilnehmer_id))
+  }
+
   async function addTeilnehmerToTermin(terminId: string, teilnehmerId: string) {
+    if (!teilnehmerId || laeuft === 'zuweisen') return
+    setLaeuft('zuweisen')
     try {
-      await pb.collection('ausbildungen_termine_user').create({
-        termin_id: terminId,
-        teilnehmer_id: teilnehmerId,
-        status: 'eingeladen',
-        eingeladen_am: new Date().toISOString(),
-        eingeladen_via: 'email',
-        anwesend: false,
-        notizen: '',
-        organization_id: user?.organization_id
-      })
-      showMessage('Teilnehmer hinzugefügt', 'success')
-      await loadTerminTeilnehmer()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message + '\nStatus: ' + e.status + '\nDetails: ' + JSON.stringify(e.data))
-    }
-  }
-
-  async function addAlleTeilnehmerToTermin(terminId: string) {
-    const bereitsZugewiesen = terminTeilnehmer
-      .filter(tt => tt.termin_id === terminId)
-      .map(tt => tt.teilnehmer_id)
-    const fehlende = teilnehmer.filter(t => !bereitsZugewiesen.includes(t.id))
-    if (fehlende.length === 0) {
-      showMessage('Alle Teilnehmer bereits zugewiesen', 'success')
-      return
-    }
-    try {
-      for (const t of fehlende) {
-        await pb.collection('ausbildungen_termine_user').create({
-          termin_id: terminId,
-          teilnehmer_id: t.id,
-          status: 'eingeladen',
-          eingeladen_am: new Date().toISOString(),
-          eingeladen_via: 'email',
-          anwesend: false,
-          notizen: '',
-          organization_id: user?.organization_id
-        }, { requestKey: `termin-teilnehmer-${terminId}-${t.id}` })
+      if ((await eingetrageneAmTermin(terminId)).has(teilnehmerId)) {
+        showMessage(`${nameVon(teilnehmerId)} ist schon eingetragen`, 'success')
+      } else {
+        const rec = await pb.collection('ausbildungen_termine_user').create<TerminTeilnehmer>(teilnahmeDaten(terminId, teilnehmerId), { requestKey: null })
+        setTerminTeilnehmer(prev => [...prev, rec])
+        showMessage(`${nameVon(teilnehmerId)} hinzugefügt`, 'success')
       }
-      showMessage(`${fehlende.length} Teilnehmer hinzugefügt`, 'success')
-      await loadTerminTeilnehmer()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+    } catch(e) {
+      showMessage('Nicht hinzugefügt: ' + pbFehlerText(e), 'error')
+    } finally {
+      setLaeuft(null)
+      await loadTerminTeilnehmer().catch(() => { /* Anzeige bleibt beim letzten Stand */ })
     }
   }
 
-  async function removeTeilnehmerFromTermin(terminTeilnehmerId: string) {
-    if (!confirm('Teilnehmer wirklich entfernen?')) return
-    
+  /**
+   * „Alle hinzufügen“: alle aktiven Teilnehmer-Konten, die noch fehlen (wie bisher; Mitglieder einzeln, damit
+   * nicht die ganze Organisation eingetragen wird). Vorher frisch prüfen, wer schon eingetragen ist; der Knopf ist
+   * während des Laufs gesperrt (Durchsicht: nach Teilfehler oder Doppeltipp entstanden Doppelte).
+   */
+  async function addAlleTeilnehmerToTermin(terminId: string) {
+    if (laeuft === 'zuweisen') return
+    if (nichtGeladen('Teilnahmen', 'Personen')) { showMessage('Erst neu laden: Die Liste der Eingetragenen fehlt.', 'error'); return }
+    setLaeuft('zuweisen')
+    let neu = 0
     try {
-      await pb.collection('ausbildungen_termine_user').delete(terminTeilnehmerId)
-      showMessage('Teilnehmer entfernt', 'success')
-      await loadTerminTeilnehmer()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+      const schon = await eingetrageneAmTermin(terminId)
+      const fehlende = waehlbarFuer(schon).filter(p => p.art === 'teilnehmer')
+      if (fehlende.length === 0) { showMessage('Alle sind schon eingetragen', 'success'); return }
+      for (const p of fehlende) {
+        await pb.collection('ausbildungen_termine_user').create(teilnahmeDaten(terminId, p.id), { requestKey: null })
+        neu++
+      }
+      showMessage(`${neu} hinzugefügt`, 'success')
+    } catch(e) {
+      showMessage(`${neu ? `${neu} hinzugefügt, dann ` : ''}abgebrochen: ` + pbFehlerText(e), 'error')
+    } finally {
+      setLaeuft(null)
+      await loadTerminTeilnehmer().catch(() => { /* Anzeige bleibt beim letzten Stand */ })
     }
   }
 
-  async function updateTeilnehmerStatus(terminTeilnehmerId: string, status: string) {
+  async function removeTeilnehmerFromTermin(terminTeilnehmerId: string, name?: string) {
+    if (!confirm(`${name ? `„${name}“` : 'Diese Person'} wirklich vom Termin entfernen? Zu- oder Absage und Anwesenheit gehen dabei verloren.`)) return
     try {
-      await pb.collection('ausbildungen_termine_user').update(terminTeilnehmerId, { status })
-      await loadTerminTeilnehmer()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+      await pb.collection('ausbildungen_termine_user').delete(terminTeilnehmerId, { requestKey: null })
+      setTerminTeilnehmer(prev => prev.filter(tt => tt.id !== terminTeilnehmerId))
+      showMessage('Vom Termin entfernt', 'success')
+    } catch(e) {
+      showMessage('Nicht entfernt: ' + pbFehlerText(e), 'error')
     }
   }
 
   // DOKUMENT FUNCTIONS
+  /** Fenster „Dokument hochladen“ öffnen oder schließen: immer mit leerem Formular (Durchsicht F7) */
+  function uploadFensterOeffnen(offen: boolean) {
+    setUploadFile(null)
+    setUploadBeschreibung('')
+    setUploadTyp('teilnehmer')
+    setUploadFeldKey(k => k + 1)
+    setShowUploadDokumentModal(offen)
+  }
+
   async function uploadDokument() {
     if (!selectedTermin || !uploadFile) {
-      alert('Bitte Datei auswählen')
+      showMessage('Bitte eine Datei auswählen.', 'error')
       return
     }
-
+    if (laeuft === 'dokument') return
+    setLaeuft('dokument')
     try {
       const formData = new FormData()
       formData.append('termin_id', selectedTermin.id)
@@ -2085,31 +2288,38 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
       formData.append('beschreibung', uploadBeschreibung)
       formData.append('organization_id', user?.organization_id || '')
 
-      await pb.collection('ausbildungen_dokumente').create(formData)
+      const rec = await pb.collection('ausbildungen_dokumente').create<Dokument>(formData, { requestKey: null })
+      setDokumente(prev => [rec, ...prev])
       showMessage('Dokument hochgeladen', 'success')
-      setShowUploadDokumentModal(false)
-      setUploadFile(null)
-      setUploadBeschreibung('')
-      await loadDokumente()
-    } catch(e: any) {
-      alert('Fehler beim Upload: ' + e.message)
-    }
+      uploadFensterOeffnen(false)
+    } catch(e) {
+      showMessage('Nicht hochgeladen: ' + pbFehlerText(e), 'error')
+    } finally { setLaeuft(null) }
   }
 
   async function deleteDokument(id: string, name: string) {
     if (!confirm(`Dokument "${name}" wirklich löschen?`)) return
-
     try {
-      await pb.collection('ausbildungen_dokumente').delete(id)
+      await pb.collection('ausbildungen_dokumente').delete(id, { requestKey: null })
+      setDokumente(prev => prev.filter(d => d.id !== id))
       showMessage('Dokument gelöscht', 'success')
-      await loadDokumente()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+    } catch(e) {
+      showMessage('Nicht gelöscht: ' + pbFehlerText(e), 'error')
     }
   }
 
+
   // MODUL FUNCTIONS
+  /** Entwurf im Fragen-Editor leeren (sonst landete er beim nächsten Modul in dessen Quiz, Durchsicht F18) */
+  function quizEntwurfLeeren() {
+    setEditingQuizBlock(null)
+    setNewQuizFrage('')
+    setNewQuizAntworten(['', '', '', ''])
+    setNewQuizRichtige(0)
+  }
+
   function openAddModul() {
+    quizEntwurfLeeren()
     setModulForm({
       name: '',
       beschreibung: '',
@@ -2120,39 +2330,51 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setShowAddModulModal(true)
   }
 
+  /** Blöcke nach ihrer Reihenfolge, wie die Lernbar sie abspielt */
+  function bloeckeGeordnet(inhalte: ModulInhalt[] | null | undefined): ModulInhalt[] {
+    const l = Array.isArray(inhalte) ? inhalte : jsonLesen<ModulInhalt[]>(inhalte, [])
+    return l.map((b, i) => ({ b, i })).sort((x, y) => (Number(x.b.reihenfolge) - Number(y.b.reihenfolge)) || (x.i - y.i)).map(x => x.b)
+  }
+
   async function saveModul() {
-    if (!modulForm.name) {
-      alert('Bitte Name eingeben')
+    if (!modulForm.name.trim()) {
+      showMessage('Bitte einen Namen eingeben.', 'error')
       return
     }
-
+    if (laeuft === 'modul') return
+    setLaeuft('modul')
     try {
       const data = {
         ...modulForm,
+        name: modulForm.name.trim(),
+        // Reihenfolge = Platz in der Liste (Durchsicht F5: Verwaltung und Lernbar zeigten eine andere Reihenfolge)
+        inhalte: modulForm.inhalte.map((b, i) => ({ ...b, reihenfolge: i })),
         organization_id: user?.organization_id
       }
-
       if (modulForm.id) {
-        await pb.collection('ausbildungen_module').update(modulForm.id, data)
+        const rec = await pb.collection('ausbildungen_module').update<Modul>(modulForm.id, data, { requestKey: null })
+        setModule(prev => prev.map(m => m.id === rec.id ? rec : m))
+        setSelectedModul(prev => prev && prev.id === rec.id ? rec : prev)
         showMessage('Modul aktualisiert', 'success')
       } else {
-        await pb.collection('ausbildungen_module').create(data)
+        const rec = await pb.collection('ausbildungen_module').create<Modul>(data, { requestKey: null })
+        setModule(prev => [...prev, rec])
         showMessage('Modul erstellt', 'success')
       }
-
+      quizEntwurfLeeren()
       setShowAddModulModal(false)
-      await loadModule()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
-    }
+    } catch(e) {
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+    } finally { setLaeuft(null) }
   }
 
   function openEditModul(m: Modul) {
+    quizEntwurfLeeren()
     setModulForm({
       id: m.id,
       name: m.name,
       beschreibung: m.beschreibung,
-      inhalte: m.inhalte ? [...m.inhalte] : [],
+      inhalte: bloeckeGeordnet(m.inhalte),
       dauer_minuten: m.dauer_minuten,
       min_pass_percent: m.min_pass_percent ?? 80
     })
@@ -2162,11 +2384,11 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   async function deleteModul(id: string, name: string) {
     if (!confirm(`Modul "${name}" wirklich löschen?`)) return
     try {
-      await pb.collection('ausbildungen_module').delete(id)
+      await pb.collection('ausbildungen_module').delete(id, { requestKey: null })
+      setModule(prev => prev.filter(m => m.id !== id))
       showMessage('Modul gelöscht', 'success')
-      await loadModule()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+    } catch(e) {
+      showMessage('Nicht gelöscht: ' + pbFehlerText(e), 'error')
     }
   }
 
@@ -2177,63 +2399,74 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setShowModulDetailModal(true)
   }
 
+  function fortschrittDaten(modulId: string, teilnehmerId: string) {
+    return { modul_id: modulId, teilnehmer_id: teilnehmerId, fortschritt_prozent: 0, notizen: '', organization_id: user?.organization_id }
+  }
+
+  /** Wem ist das Modul schon zugewiesen? Frisch vom Server, damit nichts doppelt entsteht */
+  async function zugewieseneImModul(modulId: string): Promise<Set<string>> {
+    const l = await pb.collection('ausbildungen_module_progress').getFullList<{ teilnehmer_id: string }>({
+      filter: pb.filter('modul_id = {:id}', { id: modulId }), fields: 'id,teilnehmer_id', requestKey: null,
+    })
+    return new Set(l.map(x => x.teilnehmer_id))
+  }
+
   async function assignTeilnehmerToModul(modulId: string, teilnehmerId: string) {
-    if (!teilnehmerId) return
-    const already = modulProgress.some(p => p.modul_id === modulId && p.teilnehmer_id === teilnehmerId)
-    if (already) { showMessage('Bereits zugewiesen', 'success'); return }
+    if (!teilnehmerId || laeuft === 'modul-zuweisen') return
+    setLaeuft('modul-zuweisen')
     try {
-      await pb.collection('ausbildungen_module_progress').create({
-        modul_id: modulId,
-        teilnehmer_id: teilnehmerId,
-        fortschritt_prozent: 0,
-        notizen: '',
-        organization_id: user?.organization_id
-      }, { requestKey: `modul-progress-${modulId}-${teilnehmerId}` })
-      await loadModulProgress()
-      showMessage('Teilnehmer hinzugefügt', 'success')
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
-    }
+      if ((await zugewieseneImModul(modulId)).has(teilnehmerId)) { showMessage('Schon zugewiesen', 'success'); return }
+      const rec = await pb.collection('ausbildungen_module_progress').create<ModulProgress>(fortschrittDaten(modulId, teilnehmerId), { requestKey: null })
+      setModulProgress(prev => [...prev, rec])
+      showMessage(`${nameVon(teilnehmerId)} hinzugefügt`, 'success')
+    } catch(e) {
+      showMessage('Nicht hinzugefügt: ' + pbFehlerText(e), 'error')
+    } finally { setLaeuft(null) }
   }
 
   async function assignAllTeilnehmerToModul(modulId: string) {
-    const unassigned = teilnehmer.filter(t => !modulProgress.some(p => p.modul_id === modulId && p.teilnehmer_id === t.id))
-    if (unassigned.length === 0) { showMessage('Alle bereits zugewiesen', 'success'); return }
+    if (laeuft === 'modul-zuweisen') return
+    if (nichtGeladen('Lernfortschritte', 'Personen')) { showMessage('Erst neu laden: Die Liste der Zugewiesenen fehlt.', 'error'); return }
+    setLaeuft('modul-zuweisen')
+    let neu = 0
     try {
-      for (const t of unassigned) {
-        await pb.collection('ausbildungen_module_progress').create({
-          modul_id: modulId,
-          teilnehmer_id: t.id,
-          fortschritt_prozent: 0,
-          notizen: '',
-          organization_id: user?.organization_id
-        }, { requestKey: `assign-${modulId}-${t.id}` })
+      const schon = await zugewieseneImModul(modulId)
+      // Wie beim Termin: alle aktiven Teilnehmer-Konten, Mitglieder einzeln
+      const fehlende = waehlbarFuer(schon).filter(p => p.art === 'teilnehmer')
+      if (fehlende.length === 0) { showMessage('Alle sind schon zugewiesen', 'success'); return }
+      for (const p of fehlende) {
+        await pb.collection('ausbildungen_module_progress').create(fortschrittDaten(modulId, p.id), { requestKey: null })
+        neu++
       }
-      await loadModulProgress()
-      showMessage(`${unassigned.length} Teilnehmer hinzugefügt`, 'success')
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+      showMessage(`${neu} hinzugefügt`, 'success')
+    } catch(e) {
+      showMessage(`${neu ? `${neu} hinzugefügt, dann ` : ''}abgebrochen: ` + pbFehlerText(e), 'error')
+    } finally {
+      setLaeuft(null)
+      await loadModulProgress().catch(() => { /* Anzeige bleibt beim letzten Stand */ })
     }
   }
 
-  async function removeModulTeilnehmer(progressId: string) {
+  async function removeModulTeilnehmer(p: ModulProgress) {
+    const name = nameVon(p.teilnehmer_id)
+    if (!confirm(`„${name}“ aus dem Modul entfernen? Der Lernfortschritt${p.abgeschlossen_am ? ' und der Abschluss' : ''} gehen dabei verloren.`)) return
     try {
-      await pb.collection('ausbildungen_module_progress').delete(progressId)
-      await loadModulProgress()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+      await pb.collection('ausbildungen_module_progress').delete(p.id, { requestKey: null })
+      setModulProgress(prev => prev.filter(x => x.id !== p.id))
+    } catch(e) {
+      showMessage('Nicht entfernt: ' + pbFehlerText(e), 'error')
     }
   }
 
   async function toggleModulAbgeschlossen(progressId: string, currentlyDone: boolean) {
     try {
-      await pb.collection('ausbildungen_module_progress').update(progressId, {
+      const rec = await pb.collection('ausbildungen_module_progress').update<ModulProgress>(progressId, {
         abgeschlossen_am: currentlyDone ? null : new Date().toISOString(),
         fortschritt_prozent: currentlyDone ? 0 : 100
-      })
-      await loadModulProgress()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+      }, { requestKey: null })
+      setModulProgress(prev => prev.map(p => p.id === rec.id ? rec : p))
+    } catch(e) {
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
     }
   }
 
@@ -2261,30 +2494,33 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     })
   }
 
+  /**
+   * Fragen eines Quiz-Blocks, gelesen wie in der Lernbar (quiz.ts): leere Antworten fallen weg, die Markierung
+   * wandert mit; zeigt sie auf keine ausgefüllte Antwort, ist keine markiert (-1), und das sieht man hier.
+   */
   function parseQuizInhalt(raw: any): { fragen: QuizFrage[] } {
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-      if (parsed && Array.isArray(parsed.fragen)) return parsed
+      if (parsed && Array.isArray(parsed.fragen)) {
+        return { fragen: parsed.fragen.map((f: unknown) => { const q = quizLesen(f); return { frage: q.frage, antworten: q.antworten, richtige: q.richtige ?? -1 } }) }
+      }
     } catch {}
     return { fragen: [] }
   }
 
+  /** Quizfrage aus den Feldern übernehmen (quiz.ts): die markierte Antwort verrutscht nicht, wenn ein Feld leer bleibt */
   function addQuizFrage(inhaltIdx: number) {
-    if (!newQuizFrage.trim()) return
-    const answers = newQuizAntworten.filter(a => a.trim())
-    if (answers.length < 2) { alert('Mindestens 2 Antworten angeben'); return }
+    const q = quizAusFeldern(newQuizFrage, newQuizAntworten, newQuizRichtige)
+    if (q.ok === false) { showMessage(q.text, 'error'); return }
     setModulForm(prev => {
       const inhalte = [...prev.inhalte]
       const block = inhalte[inhaltIdx]
       const quizData = parseQuizInhalt(block.inhalt)
-      quizData.fragen = [...quizData.fragen, { frage: newQuizFrage, antworten: answers, richtige: newQuizRichtige }]
+      quizData.fragen = [...quizData.fragen, { frage: q.frage, antworten: q.antworten, richtige: q.richtige }]
       inhalte[inhaltIdx] = { ...block, inhalt: JSON.stringify(quizData) }
       return { ...prev, inhalte }
     })
-    setNewQuizFrage('')
-    setNewQuizAntworten(['', '', '', ''])
-    setNewQuizRichtige(0)
-    setEditingQuizBlock(null)
+    quizEntwurfLeeren()
   }
 
   function removeQuizFrage(inhaltIdx: number, frageIdx: number) {
@@ -2300,22 +2536,39 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
 
   async function assignModulToTermin(modulId: string, terminId: string, pflicht: boolean, frist: string) {
     try {
-      await pb.collection('ausbildungen_module_termine').create({
+      const rec = await pb.collection('ausbildungen_module_termine').create<ModulTermin>({
         modul_id: modulId,
         termin_id: terminId,
         pflicht: pflicht,
         frist_datum: frist,
         organization_id: user?.organization_id
-      })
+      }, { requestKey: null })
+      setModulTermine(prev => [rec, ...prev])
       showMessage('Modul zugewiesen', 'success')
-      await loadModulTermine()
-    } catch(e: any) {
-      alert('Fehler: ' + e.message)
+    } catch(e) {
+      showMessage('Nicht zugewiesen: ' + pbFehlerText(e), 'error')
+    }
+  }
+
+  async function removeModulVomTermin(mt: ModulTermin, name: string) {
+    if (!confirm(`„${name}“ vom Termin entfernen?`)) return
+    try {
+      await pb.collection('ausbildungen_module_termine').delete(mt.id, { requestKey: null })
+      setModulTermine(prev => prev.filter(x => x.id !== mt.id))
+      showMessage('Modul vom Termin entfernt', 'success')
+    } catch (e) {
+      showMessage('Nicht entfernt: ' + pbFehlerText(e), 'error')
     }
   }
 
   // KONZEPT FUNCTIONS
+  /** Eingabefelder für Lernziele, Handlungen, Können und Links leeren (Durchsicht F10) */
+  function konzeptEingabenLeeren() {
+    setNewLernziel(''); setNewHandlung(''); setNewKoennen(''); setNewLinkTitel(''); setNewLinkUrl('')
+  }
+
   function openAddKonzept() {
+    konzeptEingabenLeeren()
     setKonzeptForm({
       name: '',
       beschreibung: '',
@@ -2330,6 +2583,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   }
 
   function openEditKonzept(konzept: Ausbildungskonzept) {
+    konzeptEingabenLeeren()
     setKonzeptForm({
       id: konzept.id,
       name: konzept.name,
@@ -2345,41 +2599,55 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
   }
 
   async function saveKonzept() {
-    if (!konzeptForm.name) {
-      alert('Bitte Name eingeben')
+    if (!konzeptForm.name.trim()) {
+      showMessage('Bitte einen Namen eingeben.', 'error')
       return
     }
-
+    // Noch nicht mit „+“ übernommene Eingaben mitnehmen, statt sie still zu verlieren
+    const mit = (liste: string[], neu: string) => neu.trim() ? [...liste, neu.trim()] : liste
+    let links = konzeptForm.wissensanhang_links
+    if (newLinkTitel.trim() || newLinkUrl.trim()) {
+      const url = sichereAdresse(newLinkUrl)
+      if (!newLinkTitel.trim() || !url) { showMessage('Der Link im Wissensanhang ist unvollständig oder keine gültige Adresse (nur http/https).', 'error'); return }
+      links = [...links, { titel: newLinkTitel.trim(), url }]
+    }
+    if (laeuft === 'konzept') return
+    setLaeuft('konzept')
     try {
       const data = {
         ...konzeptForm,
+        name: konzeptForm.name.trim(),
+        lernziele: mit(konzeptForm.lernziele, newLernziel),
+        handlungen: mit(konzeptForm.handlungen, newHandlung),
+        koennen: mit(konzeptForm.koennen, newKoennen),
+        wissensanhang_links: links,
         organization_id: user?.organization_id
       }
-
       if (konzeptForm.id) {
-        await pb.collection('ausbildungen_konzepte').update(konzeptForm.id, data)
+        const rec = await pb.collection('ausbildungen_konzepte').update<Ausbildungskonzept>(konzeptForm.id, data, { requestKey: null })
+        setKonzepte(prev => prev.map(k => k.id === rec.id ? rec : k))
+        setSelectedKonzept(prev => prev && prev.id === rec.id ? rec : prev)
         showMessage('Konzept aktualisiert', 'success')
       } else {
-        await pb.collection('ausbildungen_konzepte').create(data)
+        const rec = await pb.collection('ausbildungen_konzepte').create<Ausbildungskonzept>(data, { requestKey: null })
+        setKonzepte(prev => [rec, ...prev])
         showMessage('Konzept erstellt', 'success')
       }
-
+      konzeptEingabenLeeren()
       setShowAddKonzeptModal(false)
-      await loadKonzepte()
-    } catch(e: any) {
-      alert('Fehler beim Speichern: ' + e.message)
-    }
+    } catch(e) {
+      showMessage('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+    } finally { setLaeuft(null) }
   }
 
   async function deleteKonzept(id: string, name: string) {
     if (!confirm(`Konzept "${name}" wirklich löschen?`)) return
-
     try {
-      await pb.collection('ausbildungen_konzepte').delete(id)
+      await pb.collection('ausbildungen_konzepte').delete(id, { requestKey: null })
+      setKonzepte(prev => prev.filter(k => k.id !== id))
       showMessage('Konzept gelöscht', 'success')
-      await loadKonzepte()
-    } catch(e: any) {
-      alert('Fehler beim Löschen: ' + e.message)
+    } catch(e) {
+      showMessage('Nicht gelöscht: ' + pbFehlerText(e), 'error')
     }
   }
 
@@ -2411,11 +2679,14 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setKonzeptForm({ ...konzeptForm, [field]: updated })
   }
 
+  /** Link für den Wissensanhang: nur http(s), fehlendes Schema wird https:// (html.ts, sichereAdresse) */
   function addWissensLink() {
     if (!newLinkTitel.trim() || !newLinkUrl.trim()) return
+    const url = sichereAdresse(newLinkUrl)
+    if (!url) { showMessage('Keine gültige Adresse. Erlaubt sind Links mit http:// oder https://.', 'error'); return }
     setKonzeptForm({
       ...konzeptForm,
-      wissensanhang_links: [...konzeptForm.wissensanhang_links, {titel: newLinkTitel.trim(), url: newLinkUrl.trim()}]
+      wissensanhang_links: [...konzeptForm.wissensanhang_links, {titel: newLinkTitel.trim(), url}]
     })
     setNewLinkTitel('')
     setNewLinkUrl('')
@@ -2426,74 +2697,21 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     setKonzeptForm({ ...konzeptForm, wissensanhang_links: updated })
   }
 
+
   // HELPER FUNCTIONS
+  /** Eingetragene oder zugeordnete Personen am Termin (für „x / max TN“), aus rueckmeldung.ts */
   function getTerminTeilnehmerCount(terminId: string): number {
-    return terminTeilnehmer.filter(tt => tt.termin_id === terminId).length
+    return rueckmeldungen.get(terminId)?.zaehler.personen ?? 0
+  }
+
+  /** „x / max TN“; ohne Grenze (0) nur die Zahl */
+  function tnText(terminId: string, max: number): string {
+    const n = getTerminTeilnehmerCount(terminId)
+    return max > 0 ? `${n} / ${max}` : String(n)
   }
 
   function getTeilnehmerName(teilnehmerId: string): string {
-    const tn = teilnehmer.find(x => x.id === teilnehmerId)
-    if (tn) return `${tn.vorname} ${tn.nachname}`
-    const u = allUsers.find((u: any) => u.id === teilnehmerId)
-    if (u) return u.name || u.email || 'Unbekannt'
-    return 'Unbekannt'
-  }
-
-  function normName(s: string | undefined | null): string {
-    return (s || '').trim().toLowerCase().replace(/\s+/g, ' ')
-  }
-
-  // Rückmeldungen eines Termins, dedupliziert pro Person: gleicher Name (oder gleiche
-  // manuelle Zuordnung) → nur die NEUESTE Antwort zählt. So gewinnt bei "erst zugesagt,
-  // dann abgesagt" (oder umgekehrt) immer die letzte Rückmeldung.
-  function einladungenFuerTermin(terminId: string) {
-    const map = new Map<string, (typeof einladungen)[number]>()
-    for (const e of einladungen) {
-      if (e.termin_id !== terminId) continue
-      const key = e.teilnehmer_id ? 'tid:' + e.teilnehmer_id : 'name:' + normName(e.name)
-      const prev = map.get(key)
-      if (!prev || (e.updated || '') >= (prev.updated || '')) map.set(key, e)
-    }
-    return [...map.values()]
-  }
-
-  // Per-Link beantwortete Rückmeldung für denselben Teilnehmer finden:
-  // zuerst über die manuelle Zuordnung (teilnehmer_id), sonst per Namensabgleich
-  function getLinkedEinladung(teilnehmerId: string, name: string, terminId: string) {
-    const list = einladungenFuerTermin(terminId)
-    const byId = list.find(e => e.teilnehmer_id && e.teilnehmer_id === teilnehmerId)
-    if (byId) return byId
-    const key = normName(name)
-    if (!key) return undefined
-    return list.find(e => normName(e.name) === key)
-  }
-
-  // Effektiver RSVP-Status: die jeweils NEUERE Angabe gewinnt — sagt eine zugesagte
-  // Person später per Link ab (oder umgekehrt), zählt die Link-Rückmeldung
-  function getEffektivStatus(tt: TerminTeilnehmer): 'eingeladen' | 'zugesagt' | 'abgesagt' | 'entschuldigt' {
-    const linked = getLinkedEinladung(tt.teilnehmer_id, getTeilnehmerName(tt.teilnehmer_id), tt.termin_id)
-    const linkStatus = linked?.status === 'zusagen' ? 'zugesagt' : linked?.status === 'absagen' ? 'abgesagt' : undefined
-    if (!linkStatus) return tt.status
-    if (tt.status === 'eingeladen') return linkStatus
-    // Beide haben einen Status → Zeitstempel entscheidet
-    if ((linked?.updated || '') >= (tt.updated || '')) return linkStatus
-    return tt.status
-  }
-
-  // Wer abgesagt/sich entschuldigt hat, gilt ohne expliziten Anwesenheits-Status automatisch als "entschuldigt"
-  function getAnwesenheitStatus(tt: TerminTeilnehmer): 'da' | 'krank' | 'entschuldigt' | 'fehlend' | '' {
-    if (tt.anwesenheit_status) return tt.anwesenheit_status
-    const eff = getEffektivStatus(tt)
-    if (eff === 'abgesagt' || eff === 'entschuldigt') return 'entschuldigt'
-    const linked = getLinkedEinladung(tt.teilnehmer_id, getTeilnehmerName(tt.teilnehmer_id), tt.termin_id)
-    if (linked?.anwesenheit_status) return linked.anwesenheit_status
-    return ''
-  }
-
-  function getEinladungAnwesenheitStatus(e: { status: string, anwesenheit_status?: 'da' | 'krank' | 'entschuldigt' | 'fehlend' | '' }): 'da' | 'krank' | 'entschuldigt' | 'fehlend' | '' {
-    if (e.anwesenheit_status) return e.anwesenheit_status
-    if (e.status === 'absagen') return 'entschuldigt'
-    return ''
+    return nameVon(teilnehmerId)
   }
 
   function getTerminDokumenteCount(terminId: string): number {
@@ -2504,10 +2722,12 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
     return modulTermine.filter(mt => mt.termin_id === terminId).length
   }
 
+  // Jahresplan (Owner, 03.12.2026, Entscheidung 2; quote.ts): gezählt werden nur begonnene, nicht abgesagte
+  // Termine, zu denen die Person eingetragen ist; krank und entschuldigt fallen heraus, nur „fehlend“ senkt die Quote
   const aktuellesJahr = new Date().getFullYear()
-  const jahresTermine = termine
-    .filter(t => parseDate(t.start_datetime).getFullYear() === aktuellesJahr)
-    .sort((a, b) => parseDate(a.start_datetime).getTime() - parseDate(b.start_datetime).getTime())
+  const jahr = jahresQuote({ termine, eintraege: terminTeilnehmer, links: einladungen, nameVon, jetzt: Date.now(), jahr: aktuellesJahr, rueckmeldungen })
+  const jahresTermine = jahr.termine as Termin[]
+
 
   const anwesenheitsfarben: {[k: string]: {bg: string, label: string, color: string}} = {
     da:           {bg: 'var(--lbf-ok-grund-2)', label: 'Da', color: 'var(--lbf-ok-text)'},
@@ -2635,17 +2855,33 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         </div>
       </div>
 
-      {/* ── TOAST ── */}
+      {/* ── TOAST ── Fehler bleiben stehen, bis man sie schließt; lange Meldungen brechen um */}
       {message && (
-        <div style={{
-          position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
-          padding: '12px 20px', borderRadius: 12, fontWeight: 600, fontSize: 14,
-          boxShadow: '0 4px 20px rgba(0,0,0,0.12)', whiteSpace: 'nowrap', zIndex: 9999,
+        <div role={message.type === 'error' ? 'alert' : 'status'} style={{
+          position: 'fixed', bottom: 'calc(env(safe-area-inset-bottom) + 24px)', left: '50%', transform: 'translateX(-50%)',
+          width: 'max-content', maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box',
+          padding: '12px 14px 12px 20px', borderRadius: 12, fontWeight: 600, fontSize: 14, lineHeight: 1.4,
+          boxShadow: '0 4px 20px rgba(0,0,0,0.12)', whiteSpace: 'normal', zIndex: 9999,
+          display: 'flex', alignItems: 'flex-start', gap: 10,
           ...(message.type === 'success'
             ? { background: 'var(--lbf-ok-grund)', border: '1px solid #bbf7d0', color: 'var(--lbf-ok-text)' }
             : { background: 'var(--lbf-fehler-grund-3)', border: '1px solid rgba(var(--lbf-rot-rgb),0.2)', color: 'var(--lbf-akzent)' })
         }}>
-          {message.text}
+          <span style={{ flex: 1 }}>{message.text}</span>
+          <button onClick={() => setMessage(null)} aria-label="Meldung schließen"
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, lineHeight: 0, flexShrink: 0, marginTop: 2 }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      )}
+
+      {/* ── LADEFEHLER ── nie „keine Daten“ zeigen, wenn das Laden scheiterte */}
+      {ladeFehler && !loading && (
+        <div role="alert" style={{ maxWidth: 900, margin: '12px auto 0', padding: '0 max(16px, env(safe-area-inset-left))' }}>
+          <div style={{ background: 'var(--lbf-fehler-grund-3)', border: '1px solid rgba(var(--lbf-rot-rgb),0.2)', color: 'var(--lbf-akzent)', borderRadius: 12, padding: '12px 14px', fontSize: 13, lineHeight: 1.5 }}>
+            <b>Nicht alles geladen:</b> {ladeFehler.teile.join(', ')}. {ladeFehler.grund}{' '}
+            <button onClick={() => loadData()} style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Erneut laden</button>
+          </div>
         </div>
       )}
 
@@ -2657,6 +2893,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         {viewMode === 'termine' && (
           loading ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Lade Termine...</div>
+          ) : nichtGeladen('Termine') ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Termine nicht geladen.</div>
           ) : filteredTermine.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>
               <div style={{ fontWeight: 700, marginBottom: 8, color: 'var(--lbf-text)', fontStyle: 'normal' }}>Keine Termine</div>
@@ -2727,7 +2965,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     </div>
                     {/* Bottom stats strip */}
                     <div style={{ borderTop: '0.5px solid rgba(138,122,104,0.15)', background: 'rgba(138,122,104,0.06)', padding: '8px 14px', display: 'flex', gap: 14, fontSize: 12, fontWeight: 600 }}>
-                      <span style={{ color: tnColor }}>{teilnehmerCount}/{termin.max_teilnehmer} TN</span>
+                      <span style={{ color: tnColor }}>{tnText(termin.id, termin.max_teilnehmer)} TN</span>
                       {dokumenteCount > 0 && <span style={{ color: 'var(--warm-gray)' }}>{dokumenteCount} Dok.</span>}
                       {moduleCount > 0 && <span style={{ color: 'var(--warm-gray)' }}>{moduleCount} Mod.</span>}
                     </div>
@@ -2770,6 +3008,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         {viewMode === 'teilnehmer' && (
           loading ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Lade Teilnehmer...</div>
+          ) : nichtGeladen('Personen') ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Teilnehmer nicht geladen.</div>
           ) : filteredTeilnehmer.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>
               <div style={{ fontWeight: 700, marginBottom: 8, color: 'var(--lbf-text)', fontStyle: 'normal' }}>Keine Teilnehmer</div>
@@ -2797,19 +3037,20 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="5" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="19" r="2.2"/></svg>
                   </button>
                   <div id={`menu-${t.id}`} className="card-menu-dropdown" style={{ top: 42, right: 10 }}>
-                    <button className="menu-item" onClick={(e) => { e.stopPropagation(); openEditTeilnehmer(t) }}>Bearbeiten</button>
-                    <button className="menu-item" onClick={(e) => { e.stopPropagation(); toggleLernbarZugang(t) }}>{t.lernbar_zugang_aktiv ? 'Lernbar deaktivieren' : 'Lernbar aktivieren'}</button>
-                    <button className="menu-item danger" onClick={(e) => { e.stopPropagation(); deleteTeilnehmer(t.id, `${t.vorname} ${t.nachname}`) }}>Löschen</button>
+                    {/* Mitglieder: Name, Kontakt und Zugang pflegt die Benutzerverwaltung; hier nur die Teilnahme (Entscheidung 1) */}
+                    {t.art === 'teilnehmer' && <button className="menu-item" onClick={(e) => { e.stopPropagation(); openEditTeilnehmer(t) }}>Bearbeiten</button>}
+                    {t.art === 'teilnehmer' && <button className="menu-item" disabled={laeuft === 'teilnehmer'} onClick={(e) => { e.stopPropagation(); toggleLernbarZugang(t) }}>{t.lernbar_zugang_aktiv ? 'Lernbar deaktivieren' : 'Lernbar aktivieren'}</button>}
+                    <button className="menu-item danger" onClick={(e) => { e.stopPropagation(); deleteTeilnehmer(t) }}>{t.art === 'teilnehmer' ? 'Löschen' : 'Teilnahmen entfernen'}</button>
                   </div>
 
-                  <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 4 }}>{t.ausbildung_typ || 'Teilnehmer'}</div>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 4 }}>{t.art === 'mitglied' ? 'Mitglied' : (t.ausbildung_typ || 'Teilnehmer')}</div>
                   <div style={{ fontStyle: 'italic', fontWeight: 700, fontSize: 17, color: 'var(--lbf-text)', marginBottom: 4, paddingRight: 32 }}>{t.vorname} {t.nachname}</div>
                   <div style={{ fontStyle: 'italic', fontSize: 12, color: 'var(--warm-gray)', marginBottom: 8 }}>
                     {t.email && <div>{t.email}</div>}
                     {t.telefon && <div>{t.telefon}</div>}
                   </div>
 
-                  {t.lernbar_zugang_aktiv && (
+                  {t.art === 'teilnehmer' && t.lernbar_zugang_aktiv && (
                     <div style={{ marginTop: 8 }}>
                       <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.08em', background: 'rgba(var(--lbf-rot-rgb),0.07)', borderRadius: 5, padding: '3px 8px' }}>
                         Lernbar aktiv
@@ -2826,6 +3067,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         {viewMode === 'module' && (
           loading ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Lade Module...</div>
+          ) : nichtGeladen('Module') ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Module nicht geladen.</div>
           ) : filteredModule.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>
               <div style={{ fontWeight: 700, marginBottom: 8, color: 'var(--lbf-text)', fontStyle: 'normal' }}>Keine Module</div>
@@ -2878,6 +3121,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         {viewMode === 'konzepte' && (
           loading ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Lade Konzepte...</div>
+          ) : nichtGeladen('Konzepte') ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Konzepte nicht geladen.</div>
           ) : filteredKonzepte.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>
               <div style={{ fontWeight: 700, marginBottom: 8, color: 'var(--lbf-text)', fontStyle: 'normal' }}>Keine Konzepte</div>
@@ -2931,12 +3176,22 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
           <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Jahresplan</div>
           <div style={{ fontStyle: 'italic', fontWeight: 700, fontSize: 17, color: 'var(--lbf-text)', marginBottom: 4 }}>Jahresübersicht {aktuellesJahr}</div>
           <p style={{color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: '12px', marginBottom: '24px'}}>
-            Anwesenheit aller Teilnehmer bei allen Terminen im Jahr {aktuellesJahr}
+            Gezählt werden begonnene, nicht abgesagte Termine im Jahr {aktuellesJahr}, zu denen die Person eingetragen ist.
+            Krank und entschuldigt zählen nicht mit, nur „Fehlend“ senkt die Quote. Erreicht ab {ERREICHT_AB} %.
           </p>
 
-          {teilnehmer.length === 0 || jahresTermine.length === 0 ? (
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Lade…</div>
+          ) : nichtGeladen('Termine', 'Teilnahmen', 'Rückmeldungen', 'Personen') ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Nicht vollständig geladen, daher keine Auswertung.</div>
+          ) : jahr.personen.length === 0 || jahresTermine.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Keine Daten vorhanden</div>
-          ) : (
+          ) : (() => {
+            const personInfo = (id: string) => {
+              const tn = teilnehmer.find(x => x.id === id)
+              return { name: nameVon(id), typ: tn ? (tn.art === 'mitglied' ? 'Mitglied' : tn.ausbildung_typ) : '' }
+            }
+            return (
             <div>
               <div>
                 {/* Matrix-Tabelle */}
@@ -2950,7 +3205,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                         {jahresTermine.map(t => (
                           <th key={t.id} style={{padding: '10px 8px', background: 'var(--warm-bg)', borderBottom: '2px solid rgba(var(--lbf-rot-rgb),0.1)', textAlign: 'center', minWidth: '80px', fontWeight: 600, color: 'var(--lbf-text)'}}>
                             <div>{fmtDayMonth(t.start_datetime)}</div>
-                            <div style={{fontWeight: 400, color: 'var(--warm-gray)', fontSize: '11px', maxWidth: '80px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{t.name}</div>
+                            <div style={{fontWeight: 400, color: 'var(--warm-gray)', fontSize: '11px', maxWidth: '80px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{t.status === 'abgesagt' ? 'Abgesagt' : t.name}</div>
                           </th>
                         ))}
                         <th style={{padding: '10px 12px', background: 'var(--warm-bg)', borderBottom: '2px solid rgba(var(--lbf-rot-rgb),0.1)', textAlign: 'center', minWidth: '80px', color: 'var(--lbf-text)'}}>
@@ -2959,35 +3214,38 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       </tr>
                     </thead>
                     <tbody>
-                      {teilnehmer.map((t, idx) => {
-                        let daCount = 0
+                      {jahr.personen.map((q, idx) => {
+                        const info = personInfo(q.personId)
                         return (
-                          <tr key={t.id} style={{background: idx % 2 === 0 ? 'var(--lbf-card)' : 'var(--warm-bg)'}}>
+                          <tr key={q.personId} style={{background: idx % 2 === 0 ? 'var(--lbf-card)' : 'var(--warm-bg)'}}>
                             <td style={{padding: '10px 12px', fontWeight: 600, borderBottom: '1px solid rgba(var(--lbf-rot-rgb),0.06)', position: 'sticky', left: 0, background: idx % 2 === 0 ? 'var(--lbf-card)' : 'var(--warm-bg)', zIndex: 1, color: 'var(--lbf-text)'}}>
-                              {t.vorname} {t.nachname}
-                              {t.ausbildung_typ && <div style={{fontSize: '11px', color: 'var(--warm-gray)', fontWeight: 400}}>{t.ausbildung_typ}</div>}
+                              {info.name}
+                              {info.typ && <div style={{fontSize: '11px', color: 'var(--warm-gray)', fontWeight: 400}}>{info.typ}</div>}
                             </td>
-                            {jahresTermine.map(termin => {
-                              const tt = terminTeilnehmer.find(tt => tt.termin_id === termin.id && tt.teilnehmer_id === t.id)
-                              const anw = tt ? getAnwesenheitStatus(tt) : ''
-                              if (anw === 'da') daCount++
-                              const cfg = anw ? anwesenheitsfarben[anw] : null
+                            {q.zellen.map(z => {
+                              const cfg = z.art === 'zaehlt' && z.anwesenheit ? anwesenheitsfarben[z.anwesenheit] : null
+                              const blass = z.anwesenheitQuelle === 'abgeleitet'
+                              const titel = z.art === 'nicht_eingetragen' ? 'Nicht eingetragen'
+                                : z.art === 'abgesagt' ? 'Termin abgesagt, zählt nicht'
+                                : z.art === 'noch_nicht' ? 'Termin hat noch nicht begonnen'
+                                : !z.anwesenheit ? 'Keine Anwesenheit eingetragen, zählt nicht'
+                                : blass ? 'Aus der Absage abgeleitet' : undefined
                               return (
-                                <td key={termin.id} style={{padding: '10px 8px', textAlign: 'center', borderBottom: '1px solid rgba(var(--lbf-rot-rgb),0.06)'}}>
+                                <td key={z.terminId} title={titel} style={{padding: '10px 8px', textAlign: 'center', borderBottom: '1px solid rgba(var(--lbf-rot-rgb),0.06)'}}>
                                   {cfg ? (
-                                    <span style={{display: 'inline-block', padding: '2px 8px', borderRadius: '4px', background: cfg.bg, color: cfg.color, fontWeight: 700, fontSize: '11px'}}>
+                                    <span style={{display: 'inline-block', padding: '2px 8px', borderRadius: '4px', background: blass ? 'transparent' : cfg.bg, border: blass ? `1px dashed ${cfg.color}` : '1px solid transparent', color: cfg.color, fontWeight: 700, fontSize: '11px', opacity: blass ? 0.75 : 1}}>
                                       {cfg.label}
                                     </span>
                                   ) : (
-                                    tt ? <span style={{color: 'var(--warm-gray)', fontSize: '11px'}}>–</span>
+                                    z.eingetragen ? <span style={{color: 'var(--warm-gray)', fontSize: '11px'}}>–</span>
                                        : <span style={{color: 'var(--lbf-input-border)', fontSize: '11px'}}>·</span>
                                   )}
                                 </td>
                               )
                             })}
                             <td style={{padding: '10px 12px', textAlign: 'center', borderBottom: '1px solid rgba(var(--lbf-rot-rgb),0.06)', fontWeight: 700}}>
-                              <span style={{color: daCount > 0 ? '#16a34a' : 'var(--warm-gray)'}}>
-                                {daCount}/{jahresTermine.length}
+                              <span style={{color: q.erreicht ? '#16a34a' : 'var(--warm-gray)'}}>
+                                {q.basis > 0 ? `${q.da}/${q.basis}` : '–'}
                               </span>
                             </td>
                           </tr>
@@ -3000,34 +3258,31 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 {/* Gesamtauswertung */}
                 <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 12 }}>Gesamtauswertung</div>
                 <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px'}}>
-                  {teilnehmer.map(t => {
-                    const ttList = terminTeilnehmer.filter(tt => tt.teilnehmer_id === t.id && jahresTermine.some(jt => jt.id === tt.termin_id))
-                    const da = ttList.filter(tt => getAnwesenheitStatus(tt) === 'da').length
-                    const krank = ttList.filter(tt => getAnwesenheitStatus(tt) === 'krank').length
-                    const entschuldigt = ttList.filter(tt => getAnwesenheitStatus(tt) === 'entschuldigt').length
-                    const fehlend = ttList.filter(tt => getAnwesenheitStatus(tt) === 'fehlend').length
-                    const prozent = jahresTermine.length > 0 ? Math.round((da / jahresTermine.length) * 100) : 0
-                    const erreicht = prozent >= 80
+                  {jahr.personen.map(q => {
+                    const info = personInfo(q.personId)
+                    const prozent = q.prozent
+                    const erreicht = q.erreicht
                     return (
-                      <div key={t.id} style={{background: 'var(--lbf-card)', border: `1.5px solid ${erreicht ? '#16a34a' : 'rgba(var(--lbf-rot-rgb),0.1)'}`, borderRadius: '12px', padding: '16px', boxShadow: 'var(--lbf-shadow)'}}>
-                        <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px'}}>
+                      <div key={q.personId} style={{background: 'var(--lbf-card)', border: `1.5px solid ${erreicht ? '#16a34a' : 'rgba(var(--lbf-rot-rgb),0.1)'}`, borderRadius: '12px', padding: '16px', boxShadow: 'var(--lbf-shadow)'}}>
+                        <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px', gap: 8}}>
                           <div>
-                            <div style={{fontStyle: 'italic', fontWeight: 700, fontSize: 15, color: 'var(--lbf-text)'}}>{t.vorname} {t.nachname}</div>
-                            {t.ausbildung_typ && <div style={{fontStyle: 'italic', fontSize: '12px', color: 'var(--warm-gray)'}}>{t.ausbildung_typ}</div>}
+                            <div style={{fontStyle: 'italic', fontWeight: 700, fontSize: 15, color: 'var(--lbf-text)'}}>{info.name}</div>
+                            {info.typ && <div style={{fontStyle: 'italic', fontSize: '12px', color: 'var(--warm-gray)'}}>{info.typ}</div>}
                           </div>
-                          <span style={{padding: '4px 10px', borderRadius: '6px', background: erreicht ? 'var(--lbf-ok-grund-2)' : 'var(--lbf-fehler-grund)', color: erreicht ? 'var(--lbf-ok-text)' : 'var(--lbf-fehler-text)', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em'}}>
-                            {erreicht ? 'Erreicht' : 'Nicht erreicht'}
+                          <span style={{padding: '4px 10px', borderRadius: '6px', background: prozent === null ? 'rgba(var(--lbf-grau-rgb),0.1)' : erreicht ? 'var(--lbf-ok-grund-2)' : 'var(--lbf-fehler-grund)', color: prozent === null ? 'var(--warm-gray)' : erreicht ? 'var(--lbf-ok-text)' : 'var(--lbf-fehler-text)', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', flexShrink: 0}}>
+                            {prozent === null ? 'Noch offen' : erreicht ? 'Erreicht' : 'Nicht erreicht'}
                           </span>
                         </div>
                         <div style={{background: 'rgba(var(--lbf-rot-rgb),0.06)', borderRadius: '6px', height: '6px', marginBottom: '8px'}}>
-                          <div style={{background: prozent >= 80 ? '#16a34a' : prozent >= 50 ? '#d97706' : 'var(--lbf-akzent)', borderRadius: '6px', height: '6px', width: `${Math.min(prozent, 100)}%`, transition: 'width 0.3s'}} />
+                          <div style={{background: erreicht ? '#16a34a' : (prozent ?? 0) >= 50 ? '#d97706' : 'var(--lbf-akzent)', borderRadius: '6px', height: '6px', width: `${Math.min(prozent ?? 0, 100)}%`, transition: 'width 0.3s'}} />
                         </div>
                         <div style={{fontStyle: 'italic', fontSize: '12px', color: 'var(--warm-gray)', display: 'flex', gap: '12px', flexWrap: 'wrap'}}>
-                          <span style={{color: '#16a34a'}}><b>{da}</b> Da</span>
-                          <span style={{color: '#d97706'}}><b>{krank}</b> Krank</span>
-                          <span style={{color: '#2563eb'}}><b>{entschuldigt}</b> Entsch.</span>
-                          <span style={{color: '#dc2626'}}><b>{fehlend}</b> Fehlend</span>
-                          <span style={{marginLeft: 'auto', fontWeight: 700, color: 'var(--lbf-akzent)'}}>{prozent}%</span>
+                          <span style={{color: '#16a34a'}}><b>{q.da}</b> Da</span>
+                          <span style={{color: '#d97706'}}><b>{q.krank}</b> Krank</span>
+                          <span style={{color: '#2563eb'}}><b>{q.entschuldigt}</b> Entsch.</span>
+                          <span style={{color: '#dc2626'}}><b>{q.fehlend}</b> Fehlend</span>
+                          {q.offen > 0 && <span><b>{q.offen}</b> ohne Eintrag</span>}
+                          <span style={{marginLeft: 'auto', fontWeight: 700, color: 'var(--lbf-akzent)'}}>{prozent === null ? '–' : `${prozent} %`}</span>
                         </div>
                       </div>
                     )
@@ -3035,7 +3290,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 </div>
               </div>
             </div>
-          )}
+            )
+          })()}
         </div>
       )}
 
@@ -3046,7 +3302,11 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
           <p style={{fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: '12px', marginBottom: '24px'}}>
             Abgeschlossene Termine — nach Jahr sortiert
           </p>
-          {archivTermine.length === 0 ? (
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Lade…</div>
+          ) : nichtGeladen('Termine') ? (
+            <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Termine nicht geladen.</div>
+          ) : archivTermine.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>Noch keine abgeschlossenen Termine</div>
           ) : (() => {
             const Jahre = ([...new Set(
@@ -3073,7 +3333,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                           return (
                             <div
                               key={termin.id}
-                              onClick={() => viewTerminDetail(termin)}
+                              onClick={() => openTerminDetailPage(termin)}
                               style={{
                                 background: 'var(--lbf-card)', borderRadius: 12, boxShadow: 'var(--lbf-shadow)',
                                 borderLeft: '3px solid rgba(var(--lbf-grau-rgb),0.4)', overflow: 'hidden',
@@ -3124,6 +3384,11 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
 
           {beitraegeLoading ? (
             <div style={{ textAlign: 'center', padding: '48px 0', color: 'var(--warm-gray)', fontStyle: 'italic' }}>Lade...</div>
+          ) : beitraegeFehler ? (
+            <div role="alert" style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--lbf-akzent)', fontSize: 14 }}>
+              Beiträge nicht geladen: {beitraegeFehler}{' '}
+              <button onClick={() => loadBeitraege()} style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14 }}>Erneut laden</button>
+            </div>
           ) : beitraege.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '64px 20px', color: 'var(--warm-gray)', fontStyle: 'italic', fontSize: 15 }}>
               <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--lbf-text)' }}>Noch keine Lernbeiträge</div>
@@ -3153,14 +3418,16 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     outer: for (const page of bInhaltC.pages as any[]) {
                       for (const blk of (page.blocks || []) as any[]) {
                         if (blk.id === bInhaltC.cover_block_id && blk.type === 'bild') {
-                          if (blk.bildIdx !== undefined && bildArrC[blk.bildIdx]) bildUrlC = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bildArrC[blk.bildIdx]}`
-                          else if (blk.bildExistingUrl) bildUrlC = blk.bildExistingUrl
+                          // Gespeichertes Bild über den Dateinamen (neu) oder den Platz (älter)
+                          if (typeof blk.bildDatei === 'string' && bildArrC.includes(blk.bildDatei)) bildUrlC = pb.files.getURL(b, blk.bildDatei)
+                          else if (blk.bildIdx !== undefined && bildArrC[blk.bildIdx]) bildUrlC = pb.files.getURL(b, bildArrC[blk.bildIdx])
+                          else if (blk.bildExistingUrl) bildUrlC = sichereAdresse(blk.bildExistingUrl)
                           break outer
                         }
                       }
                     }
                   }
-                  if (!bildUrlC && bildArrC[0]) bildUrlC = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bildArrC[0]}`
+                  if (!bildUrlC && bildArrC[0]) bildUrlC = pb.files.getURL(b, bildArrC[0])
                   const tags: string[] = (() => { try { const t = b.tags; return Array.isArray(t) ? t : JSON.parse(t as any) } catch { return [] } })()
                   return (
                     <div key={b.id}>
@@ -3221,8 +3488,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 const slideCount = parsed?.slides?.length || 0
                 const bildArr: string[] = Array.isArray(p.bilder) ? p.bilder as string[] : (p.bilder ? [p.bilder as string] : [])
                 let coverImg: string | null = null
-                if (firstSlide?.imageIdx !== undefined && bildArr[firstSlide.imageIdx]) coverImg = `https://api.responda.systems/api/files/${p.collectionId}/${p.id}/${bildArr[firstSlide.imageIdx]}`
-                else if (firstSlide?.imageExistingUrl) coverImg = firstSlide.imageExistingUrl
+                if (typeof firstSlide?.imageDatei === 'string' && bildArr.includes(firstSlide.imageDatei)) coverImg = pb.files.getURL(p, firstSlide.imageDatei)
+                else if (firstSlide?.imageIdx !== undefined && bildArr[firstSlide.imageIdx]) coverImg = pb.files.getURL(p, bildArr[firstSlide.imageIdx])
+                else if (firstSlide?.imageExistingUrl) coverImg = sichereAdresse(firstSlide.imageExistingUrl)
                 const patBg = firstSlide?.pattern ? getPatternBg(firstSlide.pattern) : null
                 return (
                   <div key={p.id} style={{ borderRadius: 12, overflow: 'hidden', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', background: 'var(--lbf-card)' }}>
@@ -3260,29 +3528,24 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
           video: { bg: 'linear-gradient(165deg,#065f46 0%,#022c22 100%)', spine: 'rgba(0,0,0,0.3)' },
           quiz: { bg: 'linear-gradient(165deg,#1e3a8a 0%,#0f172a 100%)', spine: 'rgba(0,0,0,0.3)' },
         }
-        const dozentDateien: string[] = (() => { const d = t.dateien; return Array.isArray(d) ? d : (d ? [d as string] : []) })()
-        const tnDateien: string[] = (() => { const d = t.anhang; return Array.isArray(d) ? d : (d ? [d as string] : []) })()
-        const forThisTermin = terminTeilnehmer.filter(tt => tt.termin_id === t.id)
-        // Link-Rückmeldungen: dedupliziert (neueste Antwort pro Person zählt)
-        const terminEinladungenDedup = einladungenFuerTermin(t.id)
-        // Personen, die nur per Einladungslink reagiert haben (kein Unitas-Eintrag und
-        // weder per Name noch per manueller Zuordnung einem Teilnehmer zugeordnet)
-        const ttIds = new Set(forThisTermin.map(tt => tt.teilnehmer_id))
-        const ttNamesLower = new Set(forThisTermin.map(tt => normName(getTeilnehmerName(tt.teilnehmer_id))))
-        const linkOnlyEinladungen = terminEinladungenDedup.filter(e =>
-          !(e.teilnehmer_id && ttIds.has(e.teilnehmer_id)) && !ttNamesLower.has(normName(e.name)))
-        const anwesendCount = forThisTermin.filter(tt => getAnwesenheitStatus(tt) === 'da').length + linkOnlyEinladungen.filter(e => getEinladungAnwesenheitStatus(e) === 'da').length
-        const zugesagtCount = forThisTermin.filter(tt => getEffektivStatus(tt) === 'zugesagt').length + linkOnlyEinladungen.filter(e => e.status === 'zusagen').length
-        const isHauptdozent = t.dozent_id === user?.id || (!t.dozent_id && t.dozent?.trim().toLowerCase() === (user?.name || '').trim().toLowerCase())
-        const isAnyCoDozent = coDozenten.some(cd => cd.user_id === user?.id)
-        const isDozent = isHauptdozent || isAnyCoDozent
+        const dozentDateien: string[] = dateiListe(t.dateien)
+        const tnDateien: string[] = dateiListe(t.anhang)
+        // Zu- und Absagen, Anwesenheit und Rückmeldungen über den Link aus einer Rechnung (rueckmeldung.ts):
+        // Kacheln, Liste und Knöpfe zeigen dasselbe
+        const r = rueckmeldungen.get(t.id) ?? rueckmeldungenFuerTermin(t.id, terminTeilnehmer, einladungen, nameVon)
+        const personenAmTermin = r.personen
+        const nurLink = r.nurLink
+        const zaehler = r.zaehler
         const dozentTeam = [
           ...(t.dozent ? [{ user_id: t.dozent_id || '', name: t.dozent, isHaupt: true }] : []),
           ...coDozenten.map(cd => ({ ...cd, isHaupt: false }))
         ]
-        const availableUsersForCoDozent = allUsers.filter(u =>
+        // Co-Dozent: nur aktive Konten der Organisation, die die Ausbildungen verwalten dürfen (rechte.ts)
+        const availableUsersForCoDozent = dozentenAuswahl(allUsers, user?.organization_id).filter(u =>
           u.id !== t.dozent_id && !coDozenten.some(cd => cd.user_id === u.id)
         )
+        /** Adresse einer Datei am Termin; mit kurzlebigem Datei-Schlüssel, nie dem Anmelde-Token */
+        const terminDateiUrl = (file: string) => pb.files.getURL(t, file, dateiToken ? { token: dateiToken } : undefined)
 
         const dDetail = parseDate(t.start_datetime)
         const detailWeekday = isNaN(dDetail.getTime()) ? '' : dDetail.toLocaleDateString('de-DE', { weekday: 'short' }).toUpperCase()
@@ -3305,9 +3568,12 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
             {/* Header */}
             <div style={{ background: 'var(--lbf-card)', borderBottom: '0.5px solid var(--lbf-border)', paddingTop: 'calc(env(safe-area-inset-top) + 8px)', paddingBottom: 14, paddingLeft: 'max(16px, env(safe-area-inset-left))', paddingRight: 'max(16px, env(safe-area-inset-right))', flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
-                <button onClick={() => setTerminDetailPage(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 2px', color: 'var(--lbf-akzent)', marginLeft: -2, flexShrink: 0 }}>
+                <button onClick={() => setTerminDetailPage(null)} aria-label="Zurück" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 2px', color: 'var(--lbf-akzent)', marginLeft: -2, flexShrink: 0 }}>
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="15 18 9 12 15 6"/></svg>
                 </button>
+                {/* Bis zum neuen Design: Dokumente, Module, Konzept, Notizen im bisherigen Fenster (auch im Archiv) */}
+                <button onClick={() => openEditTermin(t)} style={{ marginLeft: 8, background: 'none', border: 'none', cursor: 'pointer', padding: '4px 6px', color: 'var(--lbf-akzent)', fontSize: 12, fontWeight: 700, fontFamily: 'inherit' }}>Bearbeiten</button>
+                <button onClick={() => viewTerminDetail(t)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 6px', color: 'var(--lbf-akzent)', fontSize: 12, fontWeight: 700, fontFamily: 'inherit' }}>Weitere Angaben</button>
                 <span style={{ marginLeft: 'auto', padding: '3px 9px', borderRadius: 99, background: detailStatusBg, color: detailStatusColor, fontWeight: 700, fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.06em', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   {t.status === 'laufend' && <span style={{ width: 6, height: 6, borderRadius: '50%', background: detailStatusColor, animation: 'pulseDot 1.4s ease-in-out infinite' }} />}
                   {detailStatusLabel}
@@ -3339,56 +3605,41 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                   {/* Teilnehmer & Einladung */}
                   {(() => {
                     const einladungsText = generateEinladungsText(t)
-                    const unitasRSVPs = terminTeilnehmer.filter(tt => tt.termin_id === t.id)
-                    // Rückmeldungen: Unitas-Teilnehmer über getEffektivStatus (neueste Angabe
-                    // gewinnt, Link-Antworten & Zuordnungen eingerechnet) + reine Link-Antworten
-                    const rsvpMap = new Map<string, { display: string, status: 'zugesagt' | 'abgesagt' | 'ausstehend' }>()
-                    unitasRSVPs.forEach(tt => {
-                      const display = getTeilnehmerName(tt.teilnehmer_id).trim()
-                      if (!display || display === 'Unbekannt') return
-                      const eff = getEffektivStatus(tt)
-                      const status = eff === 'zugesagt' ? 'zugesagt'
-                        : (eff === 'abgesagt' || eff === 'entschuldigt') ? 'abgesagt'
-                        : 'ausstehend'
-                      rsvpMap.set(normName(display), { display, status })
-                    })
-                    const ttIdsInfo = new Set(unitasRSVPs.map(tt => tt.teilnehmer_id))
-                    einladungenFuerTermin(t.id)
-                      .filter(e => !(e.teilnehmer_id && ttIdsInfo.has(e.teilnehmer_id)) && !rsvpMap.has(normName(e.name)))
-                      .forEach(e => {
-                        const display = (e.name || '').trim()
-                        if (!display) return
-                        rsvpMap.set(normName(display), { display, status: e.status === 'zusagen' ? 'zugesagt' : 'abgesagt' })
-                      })
-                    const alleRueckmeldungen = [...rsvpMap.values()]
-                    const zusagen = alleRueckmeldungen.filter(r => r.status === 'zugesagt').map(r => r.display)
-                    const absagen = alleRueckmeldungen.filter(r => r.status === 'abgesagt').map(r => r.display)
-                    const ausstehend = alleRueckmeldungen.filter(r => r.status === 'ausstehend').map(r => r.display)
+                    // Rückmeldungen aus derselben Rechnung wie die Anwesenheit (neueste Angabe zählt, Link eingerechnet)
+                    const zusagen: string[] = [], absagen: string[] = [], ausstehend: string[] = []
+                    for (const p of personenAmTermin) {
+                      const n = nameVon(p.personId)
+                      if (p.zusage === 'zugesagt') zusagen.push(n)
+                      else if (p.zusage === 'abgesagt' || p.zusage === 'entschuldigt') absagen.push(n)
+                      else ausstehend.push(n)
+                    }
+                    for (const l of nurLink) (l.zusage === 'zugesagt' ? zusagen : absagen).push(l.name || 'Ohne Namen')
                     const rueckmeldungenGesamt = zusagen.length + absagen.length + ausstehend.length
                     return (
                       <div style={{ background: 'var(--lbf-card)', borderRadius: 12, padding: '14px 16px', marginBottom: 14, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', borderLeft: '3px solid var(--lbf-akzent)' }}>
                         <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Teilnehmer &amp; Einladung</div>
                         <div style={{ fontSize: 14, color: 'var(--lbf-text)', marginBottom: 14 }}>
-                          <span style={{ fontWeight: 700 }}>{getTerminTeilnehmerCount(t.id)}</span> / {t.max_teilnehmer} Teilnehmer
+                          <span style={{ fontWeight: 700 }}>{tnText(t.id, t.max_teilnehmer)}</span> Teilnehmer
                         </div>
 
                         {/* Einladungslink */}
                         {t.einladung_token ? (() => {
                           const invUrl = `${window.location.origin}/einladung/${t.einladung_token}`
-                          const invText = `${einladungsText}\n\nHier anmelden / absagen: ${invUrl}`
+                          const invText = `${einladungsText}\n\nHier zusagen oder absagen: ${invUrl}`
                           return (
                             <div style={{ marginBottom: 14 }}>
                               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                                 <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--warm-gray)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Einladungslink</div>
                                 <button
-                                  onClick={() => { if (confirm('Neuen Link generieren? Der alte Link funktioniert dann nicht mehr.')) generateEinladungsToken(t) }}
+                                  disabled={laeuft === 'einladung'}
+                                  onClick={() => { if (confirm('Neuen Link erzeugen? Der bisherige Link gilt dann nicht mehr.')) generateEinladungsToken(t) }}
                                   style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--warm-gray)', fontFamily: 'inherit', padding: 0, textDecoration: 'underline' }}
-                                >Neu generieren</button>
+                                >Neu erzeugen</button>
                               </div>
                               <div style={{ display: 'flex', gap: 8, alignItems: 'center', background: 'var(--warm-bg)', border: '1px solid var(--lbf-border)', borderRadius: 8, padding: '8px 12px' }}>
                                 <span style={{ flex: 1, fontSize: 12, color: 'var(--lbf-text)', wordBreak: 'break-all' }}>{invUrl}</span>
                                 <button
-                                  onClick={() => { navigator.clipboard.writeText(invUrl); showMessage('Link kopiert!', 'success') }}
+                                  onClick={() => linkKopieren(invUrl)}
                                   style={{ flexShrink: 0, padding: '4px 10px', borderRadius: 6, background: 'var(--lbf-akzent-grund)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}
                                 >Kopieren</button>
                               </div>
@@ -3408,11 +3659,12 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                           )
                         })() : (
                           <button
+                            disabled={laeuft === 'einladung'}
                             onClick={() => generateEinladungsToken(t)}
-                            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, background: 'var(--lbf-akzent-grund)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', marginBottom: rueckmeldungenGesamt > 0 ? 14 : 0 }}
+                            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, background: 'var(--lbf-akzent-grund)', border: 'none', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', marginBottom: rueckmeldungenGesamt > 0 ? 14 : 0, opacity: laeuft === 'einladung' ? 0.6 : 1 }}
                           >
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                            Einladungslink erstellen
+                            {laeuft === 'einladung' ? 'Wird erstellt…' : 'Einladungslink erstellen'}
                           </button>
                         )}
 
@@ -3472,7 +3724,10 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                   {/* Infos für Teilnehmer */}
                   <div style={{ background: 'var(--lbf-card)', borderRadius: 12, padding: '14px 16px', marginBottom: 14, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', borderLeft: '3px solid #16a34a' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <div style={{ fontSize: 9, fontWeight: 700, color: '#16a34a', textTransform: 'uppercase', letterSpacing: '0.14em' }}>Infos für Teilnehmer</div>
+                      <div>
+                        <div style={{ fontSize: 9, fontWeight: 700, color: '#16a34a', textTransform: 'uppercase', letterSpacing: '0.14em' }}>Infos für Teilnehmer</div>
+                        <div style={{ fontSize: 11, fontStyle: 'italic', color: 'var(--warm-gray)', marginTop: 2 }}>Sehen die Teilnehmenden in der Lernbar.</div>
+                      </div>
                       <button onClick={() => { setEditingTNInfo(!editingTNInfo); setTNInfoText(t.teilnehmer_info || '') }}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--warm-gray)', fontSize: 11, fontWeight: 600, padding: '2px 4px', fontFamily: 'inherit' }}>
                         {editingTNInfo ? 'Abbrechen' : 'Bearbeiten'}
@@ -3482,14 +3737,15 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       <>
                         <textarea value={tnInfoText} onChange={e => setTNInfoText(e.target.value)} rows={4}
                           style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(var(--lbf-rot-rgb),0.15)', background: 'var(--warm-bg)', fontSize: 14, color: 'var(--lbf-text)', outline: 'none', fontFamily: 'inherit', lineHeight: 1.65, resize: 'vertical', boxSizing: 'border-box' }} />
-                        <button onClick={async () => {
-                          try { await pb.collection('ausbildungen_termine').update(t.id, { teilnehmer_info: tnInfoText }) } catch {}
-                          setTermine(prev => prev.map(x => x.id === t.id ? { ...x, teilnehmer_info: tnInfoText } : x))
-                          setTerminDetailPage(prev => prev ? { ...prev, teilnehmer_info: tnInfoText } : prev)
-                          setEditingTNInfo(false)
-                          showMessage('Gespeichert', 'success')
-                        }} style={{ marginTop: 8, padding: '8px 20px', borderRadius: 8, border: 'none', background: 'var(--lbf-akzent-grund)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
-                          Speichern
+                        {/* „Gespeichert“ nur nach Erfolg; die Antwort des Servers gilt (terminFeldSpeichern) */}
+                        <button disabled={laeuft === 'tninfo'} onClick={async () => {
+                          if (laeuft) return
+                          setLaeuft('tninfo')
+                          const ok = await terminFeldSpeichern(t.id, { teilnehmer_info: tnInfoText })
+                          setLaeuft(null)
+                          if (ok) { setEditingTNInfo(false); showMessage('Gespeichert', 'success') }
+                        }} style={{ marginTop: 8, padding: '8px 20px', borderRadius: 8, border: 'none', background: 'var(--lbf-akzent-grund)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', opacity: laeuft === 'tninfo' ? 0.6 : 1 }}>
+                          {laeuft === 'tninfo' ? 'Wird gespeichert…' : 'Speichern'}
                         </button>
                       </>
                     ) : (
@@ -3502,7 +3758,10 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                   {/* Lernkonzept / Infos für Dozenten */}
                   <div style={{ background: 'var(--lbf-card)', borderRadius: 12, padding: '14px 16px', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', borderLeft: '3px solid var(--lbf-akzent)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                      <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em' }}>Lernkonzept / Dozenten-Info</div>
+                      <div>
+                        <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em' }}>Lernkonzept / Dozenten-Info</div>
+                        <div style={{ fontSize: 11, fontStyle: 'italic', color: 'var(--warm-gray)', marginTop: 2 }}>Für Dozenten, erscheint nicht in der Lernbar.</div>
+                      </div>
                       <button onClick={() => { setEditingLernkonzept(!editingLernkonzept); setLernkonzeptText(t.lernkonzept || '') }}
                         style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--warm-gray)', fontSize: 11, fontWeight: 600, padding: '2px 4px', fontFamily: 'inherit' }}>
                         {editingLernkonzept ? 'Abbrechen' : 'Bearbeiten'}
@@ -3512,14 +3771,14 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       <>
                         <textarea value={lernkonzeptText} onChange={e => setLernkonzeptText(e.target.value)} rows={5}
                           style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(var(--lbf-rot-rgb),0.15)', background: 'var(--warm-bg)', fontSize: 14, color: 'var(--lbf-text)', outline: 'none', fontFamily: 'inherit', lineHeight: 1.65, resize: 'vertical', boxSizing: 'border-box' }} />
-                        <button onClick={async () => {
-                          try { await pb.collection('ausbildungen_termine').update(t.id, { lernkonzept: lernkonzeptText }) } catch {}
-                          setTermine(prev => prev.map(x => x.id === t.id ? { ...x, lernkonzept: lernkonzeptText } : x))
-                          setTerminDetailPage(prev => prev ? { ...prev, lernkonzept: lernkonzeptText } : prev)
-                          setEditingLernkonzept(false)
-                          showMessage('Gespeichert', 'success')
-                        }} style={{ marginTop: 8, padding: '8px 20px', borderRadius: 8, border: 'none', background: 'var(--lbf-akzent-grund)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
-                          Speichern
+                        <button disabled={laeuft === 'lernkonzept'} onClick={async () => {
+                          if (laeuft) return
+                          setLaeuft('lernkonzept')
+                          const ok = await terminFeldSpeichern(t.id, { lernkonzept: lernkonzeptText })
+                          setLaeuft(null)
+                          if (ok) { setEditingLernkonzept(false); showMessage('Gespeichert', 'success') }
+                        }} style={{ marginTop: 8, padding: '8px 20px', borderRadius: 8, border: 'none', background: 'var(--lbf-akzent-grund)', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', opacity: laeuft === 'lernkonzept' ? 0.6 : 1 }}>
+                          {laeuft === 'lernkonzept' ? 'Wird gespeichert…' : 'Speichern'}
                         </button>
                       </>
                     ) : (
@@ -3532,17 +3791,51 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               )}
 
               {/* ── TAB: ANWESENHEIT ── */}
-              {terminDetailTab === 'anwesenheit' && (
+              {terminDetailTab === 'anwesenheit' && (() => {
+                const anwOptions: { value: Anwesenheit, label: string, color: string, bg: string }[] = [
+                  { value: 'da', label: 'Da', color: '#16a34a', bg: 'rgba(22,163,74,0.1)' },
+                  { value: 'krank', label: 'Krank', color: '#d97706', bg: 'rgba(217,119,6,0.1)' },
+                  { value: 'entschuldigt', label: 'Entschuldigt', color: 'var(--warm-gray)', bg: 'rgba(var(--lbf-grau-rgb),0.1)' },
+                  { value: 'fehlend', label: 'Fehlend', color: '#dc2626', bg: 'rgba(220,38,38,0.1)' },
+                ]
+                // Knöpfe der Anwesenheit: gesetzt kräftig, abgeleitet (aus einer Absage) blass; ein Tipp geht immer
+                // vom gespeicherten Wert aus (rueckmeldung.ts, anwesenheitSetzen)
+                const anwKnoepfe = (row: PersonRueckmeldung | LinkRueckmeldung, schluessel: string) => (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {anwOptions.map(opt => {
+                      const an = row.anwesenheit === opt.value
+                      const blass = an && row.anwesenheitQuelle === 'abgeleitet'
+                      return (
+                        <button key={opt.value} disabled={laeuft === schluessel} onClick={() => anwesenheitKnopf(row, opt.value)}
+                          title={blass ? 'Abgeleitet aus der Absage, nicht eingetragen' : undefined}
+                          style={{ padding: '5px 12px', borderRadius: 8, border: `1px ${blass ? 'dashed' : 'solid'} ${an ? opt.color : 'rgba(var(--lbf-rot-rgb),0.15)'}`, background: an && !blass ? opt.bg : 'var(--lbf-card)', color: an ? opt.color : 'var(--warm-gray)', opacity: blass ? 0.7 : 1, fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )
+                const eingetragen = personenAmTermin.filter(p => p.eintrag).map(p => p.personId)
+                const auswahl = waehlbarFuer(eingetragen)
+                const listeFehlt = nichtGeladen('Teilnahmen', 'Personen', 'Rückmeldungen')
+                const zuordnenAuswahl = waehlbarFuer([])
+                return (
                 <div>
+                  {listeFehlt && (
+                    <div style={{ background: 'var(--lbf-fehler-grund-3)', color: 'var(--lbf-akzent)', borderRadius: 10, padding: '10px 12px', fontSize: 13, marginBottom: 14 }}>
+                      Teilnahmen oder Rückmeldungen sind nicht geladen. Die Zahlen können fehlen.{' '}
+                      <button onClick={() => loadData()} style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Erneut laden</button>
+                    </div>
+                  )}
                   {/* Stats */}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 20 }}>
                     {[
-                      { label: 'Eingeladen', val: forThisTermin.length + linkOnlyEinladungen.length, color: 'var(--lbf-akzent)' },
-                      { label: 'Zugesagt', val: zugesagtCount, color: '#d97706' },
-                      { label: 'Anwesend', val: anwesendCount, color: '#16a34a' },
-                      { label: 'Krank', val: forThisTermin.filter(tt => getAnwesenheitStatus(tt) === 'krank').length + linkOnlyEinladungen.filter(e => getEinladungAnwesenheitStatus(e) === 'krank').length, color: '#d97706' },
-                      { label: 'Entschuldigt', val: forThisTermin.filter(tt => getAnwesenheitStatus(tt) === 'entschuldigt').length + linkOnlyEinladungen.filter(e => getEinladungAnwesenheitStatus(e) === 'entschuldigt').length, color: 'var(--warm-gray)' },
-                      { label: 'Fehlend', val: forThisTermin.filter(tt => getAnwesenheitStatus(tt) === 'fehlend').length + linkOnlyEinladungen.filter(e => getEinladungAnwesenheitStatus(e) === 'fehlend').length, color: '#dc2626' },
+                      { label: 'Eingeladen', val: zaehler.eingeladen, color: 'var(--lbf-akzent)' },
+                      { label: 'Zugesagt', val: zaehler.zugesagt, color: '#d97706' },
+                      { label: 'Anwesend', val: zaehler.da, color: '#16a34a' },
+                      { label: 'Krank', val: zaehler.krank, color: '#d97706' },
+                      { label: 'Entschuldigt', val: zaehler.entschuldigt, color: 'var(--warm-gray)' },
+                      { label: 'Fehlend', val: zaehler.fehlend, color: '#dc2626' },
                     ].map(s => (
                       <div key={s.label} style={{ background: 'var(--lbf-card)', borderRadius: 10, padding: '12px 10px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
                         <div style={{ fontSize: 28, fontWeight: 800, color: s.color, lineHeight: 1 }}>{s.val}</div>
@@ -3552,124 +3845,120 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                   </div>
 
                   <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 11, marginBottom: 14, textAlign: 'center' }}>
-                    {terminEinladungenDedup.length} Rückmeldung(en) über Einladungslink erhalten
-                    {linkOnlyEinladungen.length !== terminEinladungenDedup.length && ` · ${linkOnlyEinladungen.length} ohne Unitas-Konto`}
+                    {zaehler.linkAntworten} {zaehler.linkAntworten === 1 ? 'Rückmeldung' : 'Rückmeldungen'} über den Einladungslink
+                    {nurLink.length > 0 && ` · ${nurLink.length} noch keiner Person zugeordnet`}
                   </div>
 
-                  {/* Teilnehmer hinzufügen */}
+                  {/* Personen hinzufügen: Teilnehmer-Konten und Mitglieder (behalten ihre Rolle, teilnahme.ts) */}
                   <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
                     <select
                       value=""
+                      disabled={laeuft === 'zuweisen' || listeFehlt}
                       onChange={e => { if (e.target.value) addTeilnehmerToTermin(t.id, e.target.value) }}
                       style={{ flex: 1, minWidth: 180, padding: '9px 10px', borderRadius: 10, border: '0.5px solid rgba(var(--lbf-rot-rgb),0.15)', background: 'var(--lbf-input-bg)', color: 'var(--lbf-text)', fontSize: 13, fontFamily: 'inherit' }}
                     >
-                      <option value="">Teilnehmer hinzufügen…</option>
-                      {teilnehmer
-                        .filter(tn => !forThisTermin.some(tt => tt.teilnehmer_id === tn.id))
-                        .map(tn => <option key={tn.id} value={tn.id}>{tn.vorname} {tn.nachname}</option>)}
+                      <option value="">Person hinzufügen…</option>
+                      {auswahl.some(p => p.art === 'teilnehmer') && (
+                        <optgroup label="Teilnehmer">
+                          {auswahl.filter(p => p.art === 'teilnehmer').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </optgroup>
+                      )}
+                      {auswahl.some(p => p.art === 'mitglied') && (
+                        <optgroup label="Mitglieder der Organisation">
+                          {auswahl.filter(p => p.art === 'mitglied').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </optgroup>
+                      )}
                     </select>
-                    <button onClick={() => addAlleTeilnehmerToTermin(t.id)}
-                      style={{ padding: '9px 14px', borderRadius: 10, border: 'none', background: 'var(--lbf-akzent-grund)', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>
-                      Alle hinzufügen
+                    <button onClick={() => addAlleTeilnehmerToTermin(t.id)} disabled={laeuft === 'zuweisen' || listeFehlt}
+                      title="Alle Teilnehmer-Konten, die noch fehlen (Mitglieder einzeln hinzufügen)"
+                      style={{ padding: '9px 14px', borderRadius: 10, border: 'none', background: 'var(--lbf-akzent-grund)', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0, opacity: laeuft === 'zuweisen' || listeFehlt ? 0.6 : 1 }}>
+                      {laeuft === 'zuweisen' ? 'Wird eingetragen…' : 'Alle hinzufügen'}
                     </button>
                   </div>
 
-                  {forThisTermin.length === 0 && linkOnlyEinladungen.length === 0 ? (
-                    <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 13, textAlign: 'center', padding: '20px 0' }}>Keine Teilnehmer eingetragen.</div>
+                  {personenAmTermin.length === 0 && nurLink.length === 0 ? (
+                    <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 13, textAlign: 'center', padding: '20px 0' }}>{listeFehlt ? 'Nicht geladen.' : 'Niemand eingetragen.'}</div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {(() => {
-                      const anwOptions: { value: 'da' | 'krank' | 'entschuldigt' | 'fehlend', label: string, color: string, bg: string }[] = [
-                        { value: 'da', label: 'Da', color: '#16a34a', bg: 'rgba(22,163,74,0.1)' },
-                        { value: 'krank', label: 'Krank', color: '#d97706', bg: 'rgba(217,119,6,0.1)' },
-                        { value: 'entschuldigt', label: 'Entschuldigt', color: 'var(--warm-gray)', bg: 'rgba(var(--lbf-grau-rgb),0.1)' },
-                        { value: 'fehlend', label: 'Fehlend', color: '#dc2626', bg: 'rgba(220,38,38,0.1)' },
-                      ]
-                      return (<>
-                      {forThisTermin.map(tt => {
-                        const name = getTeilnehmerName(tt.teilnehmer_id)
-                        const s = getEffektivStatus(tt)
-                        const statusColor = s === 'zugesagt' ? '#16a34a' : s === 'abgesagt' ? '#dc2626' : 'var(--warm-gray)'
-                        const anw = getAnwesenheitStatus(tt)
+                      {personenAmTermin.map(p => {
+                        const name = nameVon(p.personId)
+                        const teile = namensTeile(name)
+                        const s = p.zusage
+                        const statusColor = s === 'zugesagt' ? '#16a34a' : (s === 'abgesagt' || s === 'entschuldigt') ? '#dc2626' : 'var(--warm-gray)'
+                        const zusageSchluessel = p.eintrag ? 'zusage-' + p.eintrag.id : ''
                         return (
-                          <div key={tt.id} style={{ background: 'var(--lbf-card)', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                          <div key={p.personId} style={{ background: 'var(--lbf-card)', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                               <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(var(--lbf-rot-rgb),0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lbf-akzent)', fontStyle: 'italic' }}>{name.charAt(0)}</span>
+                                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--lbf-akzent)', fontStyle: 'italic' }}>{initialen(teile.vorname, teile.nachname)}</span>
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontWeight: 700, fontStyle: 'italic', fontSize: 14, color: 'var(--lbf-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
-                                <div style={{ fontSize: 10, color: statusColor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: 1 }}>{s}</div>
+                                <div style={{ fontSize: 10, color: statusColor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: 1 }}>
+                                  {zusageText(s)}{p.zusageQuelle === 'link' ? ' · per Einladungslink' : ''}{!p.eintrag ? ' · nicht eingetragen' : ''}
+                                </div>
                               </div>
-                              {/* RSVP toggle */}
-                              <button onClick={() => toggleRSVP(tt.id, tt.status)}
-                                style={{ padding: '5px 12px', borderRadius: 8, border: `1px solid ${s === 'zugesagt' ? '#16a34a' : 'rgba(var(--lbf-rot-rgb),0.15)'}`, background: s === 'zugesagt' ? 'rgba(22,163,74,0.08)' : 'var(--lbf-card)', color: s === 'zugesagt' ? '#16a34a' : 'var(--warm-gray)', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>
-                                {s === 'zugesagt' ? 'Zugesagt' : 'Zusagen'}
-                              </button>
-                              <button onClick={() => removeTeilnehmerFromTermin(tt.id)} title="Vom Termin entfernen"
-                                style={{ background: 'none', border: 'none', color: 'var(--warm-gray)', cursor: 'pointer', padding: 4, flexShrink: 0, lineHeight: 0 }}>
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                              </button>
-                            </div>
-                            {/* Anwesenheits-Status */}
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {anwOptions.map(opt => (
-                                <button key={opt.value} onClick={() => setAnwesenheitStatus(tt.id, anw, opt.value)}
-                                  style={{ padding: '5px 12px', borderRadius: 8, border: `1px solid ${anw === opt.value ? opt.color : 'rgba(var(--lbf-rot-rgb),0.15)'}`, background: anw === opt.value ? opt.bg : 'var(--lbf-card)', color: anw === opt.value ? opt.color : 'var(--warm-gray)', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
-                                  {opt.label}
+                              {p.eintrag ? (<>
+                                {/* Zusage: Ziel aus dem angezeigten Wert (zusageZiel) */}
+                                <button onClick={() => zusageKnopf(p)} disabled={laeuft === zusageSchluessel}
+                                  style={{ padding: '5px 12px', borderRadius: 8, border: `1px solid ${s === 'zugesagt' ? '#16a34a' : 'rgba(var(--lbf-rot-rgb),0.15)'}`, background: s === 'zugesagt' ? 'rgba(22,163,74,0.08)' : 'var(--lbf-card)', color: s === 'zugesagt' ? '#16a34a' : 'var(--warm-gray)', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>
+                                  {s === 'zugesagt' ? 'Zugesagt' : 'Zusagen'}
                                 </button>
-                              ))}
+                                <button onClick={() => removeTeilnehmerFromTermin(p.eintrag!.id, name)} title="Vom Termin entfernen" aria-label={`${name} vom Termin entfernen`}
+                                  style={{ background: 'none', border: 'none', color: 'var(--warm-gray)', cursor: 'pointer', padding: 4, flexShrink: 0, lineHeight: 0 }}>
+                                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                </button>
+                              </>) : (
+                                <button onClick={() => addTeilnehmerToTermin(t.id, p.personId)} disabled={laeuft === 'zuweisen'}
+                                  title="Nur über den Link zugeordnet: am Termin eintragen"
+                                  style={{ padding: '5px 12px', borderRadius: 8, border: '1px solid rgba(var(--lbf-rot-rgb),0.15)', background: 'var(--lbf-card)', color: 'var(--lbf-akzent)', fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>
+                                  Eintragen
+                                </button>
+                              )}
                             </div>
+                            {anwKnoepfe(p, 'anw-' + p.personId)}
                           </div>
                         )
                       })}
-                      {linkOnlyEinladungen.map(e => {
-                        const s = e.status
-                        const statusColor = s === 'zusagen' ? '#16a34a' : s === 'absagen' ? '#dc2626' : 'var(--warm-gray)'
-                        const statusLabel = s === 'zusagen' ? 'zugesagt' : s === 'absagen' ? 'abgesagt' : s
-                        const anw = getEinladungAnwesenheitStatus(e)
+                      {nurLink.map(l => {
+                        const statusColor = l.zusage === 'zugesagt' ? '#16a34a' : '#dc2626'
+                        const teile = namensTeile(l.name)
+                        const amTermin = zuordnenAuswahl.filter(x => personenAmTermin.some(p => p.personId === x.id))
+                        const weitere = zuordnenAuswahl.filter(x => !personenAmTermin.some(p => p.personId === x.id))
                         return (
-                          <div key={e.id} style={{ background: 'var(--lbf-card)', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                          <div key={l.link.id} style={{ background: 'var(--lbf-card)', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                               <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(var(--lbf-rot-rgb),0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                                <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--lbf-akzent)', fontStyle: 'italic' }}>{(e.name || '?').charAt(0)}</span>
+                                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--lbf-akzent)', fontStyle: 'italic' }}>{initialen(teile.vorname, teile.nachname)}</span>
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ fontWeight: 700, fontStyle: 'italic', fontSize: 14, color: 'var(--lbf-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</div>
-                                <div style={{ fontSize: 10, color: statusColor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: 1 }}>{statusLabel} · per Einladungslink</div>
+                                <div style={{ fontWeight: 700, fontStyle: 'italic', fontSize: 14, color: 'var(--lbf-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.name || 'Ohne Namen'}</div>
+                                <div style={{ fontSize: 10, color: statusColor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginTop: 1 }}>
+                                  {zusageText(l.zusage)} · per Einladungslink{l.links.length > 1 ? ` · ${l.links.length} Antworten` : ''}
+                                </div>
                               </div>
-                              {/* Rückmeldung einem Teilnehmer zuordnen (bei falsch geschriebenem Namen) */}
-                              <select value="" onChange={ev => { if (ev.target.value) assignEinladung(e.id, ev.target.value) }}
-                                title="Diese Rückmeldung einem Teilnehmer zuordnen"
+                              {/* Rückmeldung einer Person zuordnen (bei anders geschriebenem Namen) */}
+                              <select value="" onChange={ev => { if (ev.target.value) assignEinladung(l, ev.target.value, r) }}
+                                title="Diese Rückmeldung einer Person zuordnen"
                                 style={{ maxWidth: 120, padding: '5px 6px', borderRadius: 8, border: '0.5px solid rgba(var(--lbf-rot-rgb),0.2)', background: 'var(--lbf-input-bg)', color: 'var(--lbf-akzent)', fontSize: 11, fontWeight: 700, fontFamily: 'inherit', flexShrink: 0 }}>
                                 <option value="">Zuordnen…</option>
-                                {forThisTermin.map(tt => (
-                                  <option key={tt.teilnehmer_id} value={tt.teilnehmer_id}>{getTeilnehmerName(tt.teilnehmer_id)}</option>
-                                ))}
+                                {amTermin.length > 0 && <optgroup label="Am Termin">{amTermin.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>}
+                                {weitere.length > 0 && <optgroup label="Weitere Personen">{weitere.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>}
                               </select>
-                              <button onClick={() => removeEinladung(e.id)} title="Rückmeldung entfernen"
+                              <button onClick={() => removeEinladung(l)} title="Rückmeldung entfernen" aria-label={`Rückmeldung von ${l.name || 'Ohne Namen'} entfernen`}
                                 style={{ background: 'none', border: 'none', color: 'var(--warm-gray)', cursor: 'pointer', padding: 4, flexShrink: 0, lineHeight: 0 }}>
                                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                               </button>
                             </div>
-                            {/* Anwesenheits-Status */}
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {anwOptions.map(opt => (
-                                <button key={opt.value} onClick={() => setEinladungAnwesenheitStatus(e.id, anw, opt.value)}
-                                  style={{ padding: '5px 12px', borderRadius: 8, border: `1px solid ${anw === opt.value ? opt.color : 'rgba(var(--lbf-rot-rgb),0.15)'}`, background: anw === opt.value ? opt.bg : 'var(--lbf-card)', color: anw === opt.value ? opt.color : 'var(--warm-gray)', fontSize: 11, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
-                                  {opt.label}
-                                </button>
-                              ))}
-                            </div>
+                            {anwKnoepfe(l, 'anw-' + l.link.id)}
                           </div>
                         )
                       })}
-                      </>)
-                      })()}
                     </div>
                   )}
                 </div>
-              )}
+                )
+              })()}
 
               {/* ── TAB: DATEIEN ── */}
               {terminDetailTab === 'dateien' && (
@@ -3679,24 +3968,26 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--warm-gray)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Für Teilnehmer</div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 10 }}>
                       {tnDateien.map((file, i) => {
-                        const ext = file.split('.').pop()?.toLowerCase() ?? ''
-                        const url = `https://api.responda.systems/api/files/${t.collectionId}/${t.id}/${file}`
+                        const ext = endung(file)
+                        const url = terminDateiUrl(file)
+                        const anzeige = getFileDisplayName(file, anhangNames)
                         return (
-                          <FileCard key={`tn-${i}`} name={getFileDisplayName(file, anhangNames)} ext={ext} url={url} accent="var(--warm-gray)"
+                          <FileCard key={`tn-${i}`} name={anzeige} ext={ext} url={url} accent="var(--warm-gray)"
                             onSchreibstube={EDITABLE_EXTS.includes(ext) ? () => navigate(`/office?open=${t.id}&collection=ausbildungen_termine&field=anhang&index=${i}`) : undefined}
-                            onVollbild={ext === 'pdf' ? () => setPdfViewerUrl(url) : undefined}
+                            onVollbild={ext === 'pdf' ? () => setPdfViewer({ url, titel: anzeige }) : undefined}
                             onRemove={() => removeTNFile(file)}
                             onRename={newName => renameTNFile(file, newName)}
                           />
                         )
                       })}
                       {anhangLinks.map(link => {
-                        const ext = link.name.split('.').pop()?.toLowerCase() ?? ''
-                        const url = `${pb.baseUrl}/api/files/files/${link.id}/${link.file}?token=${pb.authStore.token}`
+                        // Dateityp aus dem gespeicherten Dateinamen, nie aus dem (umbenennbaren) Anzeigenamen
+                        const ext = endung(link.file)
+                        const url = bibliothekUrl(link)
                         return (
                           <FileCard key={link.id} name={link.name} ext={ext} url={url} accent="var(--warm-gray)"
                             onSchreibstube={EDITABLE_EXTS.includes(ext) ? () => navigate(`/office?open=${link.id}`) : undefined}
-                            onVollbild={ext === 'pdf' ? () => setPdfViewerUrl(url) : undefined}
+                            onVollbild={ext === 'pdf' ? () => setPdfViewer({ url, titel: link.name }) : undefined}
                             onRemove={() => unlinkTNFile(link.id)}
                             onRename={newName => renameTNLink(link.id, newName)}
                           />
@@ -3712,24 +4003,25 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Für Dozenten</div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 10 }}>
                       {dozentDateien.map((file, i) => {
-                        const ext = file.split('.').pop()?.toLowerCase() ?? ''
-                        const url = `https://api.responda.systems/api/files/${t.collectionId}/${t.id}/${file}`
+                        const ext = endung(file)
+                        const url = terminDateiUrl(file)
+                        const anzeige = getFileDisplayName(file, dateienNames)
                         return (
-                          <FileCard key={`dz-${i}`} name={getFileDisplayName(file, dateienNames)} ext={ext} url={url} accent="var(--lbf-akzent)" accentGrund="var(--lbf-akzent-grund)"
+                          <FileCard key={`dz-${i}`} name={anzeige} ext={ext} url={url} accent="var(--lbf-akzent)" accentGrund="var(--lbf-akzent-grund)"
                             onSchreibstube={EDITABLE_EXTS.includes(ext) ? () => navigate(`/office?open=${t.id}&collection=ausbildungen_termine&field=dateien&index=${i}`) : undefined}
-                            onVollbild={ext === 'pdf' ? () => setPdfViewerUrl(url) : undefined}
+                            onVollbild={ext === 'pdf' ? () => setPdfViewer({ url, titel: anzeige }) : undefined}
                             onRemove={() => removeDozentFile(file)}
                             onRename={newName => renameDozentFile(file, newName)}
                           />
                         )
                       })}
                       {dateienLinks.map(link => {
-                        const ext = link.name.split('.').pop()?.toLowerCase() ?? ''
-                        const url = `${pb.baseUrl}/api/files/files/${link.id}/${link.file}?token=${pb.authStore.token}`
+                        const ext = endung(link.file)
+                        const url = bibliothekUrl(link)
                         return (
                           <FileCard key={link.id} name={link.name} ext={ext} url={url} accent="var(--lbf-akzent)" accentGrund="var(--lbf-akzent-grund)"
                             onSchreibstube={EDITABLE_EXTS.includes(ext) ? () => navigate(`/office?open=${link.id}`) : undefined}
-                            onVollbild={ext === 'pdf' ? () => setPdfViewerUrl(url) : undefined}
+                            onVollbild={ext === 'pdf' ? () => setPdfViewer({ url, titel: link.name }) : undefined}
                             onRemove={() => unlinkDozentFile(link.id)}
                             onRename={newName => renameDozentLink(link.id, newName)}
                           />
@@ -3770,10 +4062,10 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     {/* Invite Co-Dozent */}
                     {availableUsersForCoDozent.length > 0 && (
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <select defaultValue="" onChange={e => { if (e.target.value) { const u = allUsers.find(x => x.id === e.target.value); if (u) addCoDozent(u.id, u.name); e.target.value = '' } }}
+                        <select defaultValue="" onChange={e => { if (e.target.value) { const u = availableUsersForCoDozent.find(x => x.id === e.target.value); if (u) addCoDozent(u.id, anzeigeName(u)); e.target.value = '' } }}
                           style={{ flex: 1, padding: '9px 12px', borderRadius: 10, border: '1px solid rgba(var(--lbf-rot-rgb),0.15)', background: 'var(--lbf-input-bg)', fontSize: 13, color: 'var(--lbf-text)', outline: 'none', fontFamily: 'inherit', cursor: 'pointer' }}>
                           <option value="">+ Co-Dozent einladen …</option>
-                          {availableUsersForCoDozent.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                          {availableUsersForCoDozent.map(u => <option key={u.id} value={u.id}>{anzeigeName(u)}</option>)}
                         </select>
                       </div>
                     )}
@@ -3826,7 +4118,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
 
                   {/* Persönliche Checkliste */}
                   <div>
-                    <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 10 }}>Meine Checkliste</div>
+                    <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 2 }}>Checkliste des Termins</div>
+                    <div style={{ fontSize: 11, fontStyle: 'italic', color: 'var(--warm-gray)', marginBottom: 10 }}>Sehen und ändern alle, die die Ausbildungen verwalten.</div>
                     {dozentTodos.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
                         {dozentTodos.map(td => (
@@ -3845,7 +4138,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     <div style={{ display: 'flex', gap: 8 }}>
                       <input value={newTodoText} onChange={e => setNewTodoText(e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTodo() } }}
-                        placeholder="Persönlicher Punkt …"
+                        placeholder="Punkt für die Checkliste …"
                         style={{ flex: 1, padding: '9px 12px', borderRadius: 10, border: '1px solid rgba(var(--lbf-rot-rgb),0.15)', background: 'var(--lbf-input-bg)', fontSize: 14, color: 'var(--lbf-text)', outline: 'none', fontFamily: 'inherit' }} />
                       <button onClick={addTodo} disabled={!newTodoText.trim()}
                         style={{ padding: '9px 16px', borderRadius: 10, border: 'none', background: newTodoText.trim() ? 'var(--lbf-akzent-grund)' : 'rgba(var(--lbf-rot-rgb),0.1)', color: newTodoText.trim() ? '#fff' : 'var(--warm-gray)', fontWeight: 700, fontSize: 13, cursor: newTodoText.trim() ? 'pointer' : 'default', fontFamily: 'inherit' }}>
@@ -3925,7 +4218,6 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
         }
 
         const renderBlock = (block: EditorBlock) => {
-          const isGenThis = generatingAIImage && aiImageTargetBlock === block.id
           return (
             <div key={block.id} style={{ marginBottom: 14, position: 'relative' }}>
               <button onClick={() => removeBlock(block.id)}
@@ -3949,7 +4241,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 {block.imagePreview ? (
                   <div style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', marginRight: 26 }}>
                     <img src={block.imagePreview} alt="" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', display: 'block' }} />
-                    <button type="button" onClick={() => updateBlock(block.id, { imageFile: null, imagePreview: null })}
+                    <button type="button" onClick={() => updateBlock(block.id, { imageFile: null, imagePreview: null, bildDatei: undefined, bildAdresse: undefined })}
                       style={{ position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.6)', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, zIndex: 3 }}>×</button>
                   </div>
                 ) : (
@@ -3957,12 +4249,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: 72, border: '1.5px dashed rgba(96,8,18,0.18)', borderRadius: 8, cursor: 'pointer', gap: 5, background: 'rgba(96,8,18,0.02)' }}>
                       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(96,8,18,0.3)" strokeWidth="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                       <span style={{ fontSize: 11, color: '#8a7a68', fontStyle: 'italic' }}>Bild hochladen</span>
-                      <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) updateBlock(block.id, { imageFile: f, imagePreview: URL.createObjectURL(f) }) }} />
+                      <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) updateBlock(block.id, { imageFile: f, imagePreview: URL.createObjectURL(f), bildDatei: undefined, bildAdresse: undefined }) }} />
                     </label>
-                    <button type="button" onClick={() => generateAIImage(block.id)} disabled={isGenThis || !beitragForm.titel.trim()}
-                      style={{ width: '100%', marginTop: 5, padding: '6px', borderRadius: 7, border: '1.5px solid rgba(96,8,18,0.18)', background: 'rgba(96,8,18,0.03)', color: '#600812', fontSize: 11, fontWeight: 600, cursor: isGenThis || !beitragForm.titel.trim() ? 'not-allowed' : 'pointer', fontFamily: 'inherit', opacity: !beitragForm.titel.trim() ? 0.5 : 1 }}>
-                      {isGenThis ? '✦ Generiere…' : '✦ KI-Bild'}
-                    </button>
                   </div>
                 )}
               </div>}
@@ -3971,11 +4259,20 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 <div style={{ fontSize: 9, fontWeight: 700, color: '#065f46', textTransform: 'uppercase' as const, letterSpacing: '0.18em', marginBottom: 6 }}>Video</div>
                 <input value={block.videoUrl} onChange={e => updateBlock(block.id, { videoUrl: e.target.value })} placeholder="YouTube-URL…"
                   style={{ width: '100%', border: 'none', borderBottom: '1px solid rgba(96,8,18,0.15)', outline: 'none', background: 'transparent', fontSize: 14, color: '#1a0e08', fontFamily: 'inherit', padding: '3px 0', marginBottom: 8, boxSizing: 'border-box' as const }} />
-                {block.videoUrl.trim() && (
-                  <div style={{ position: 'relative', paddingBottom: '50%', background: '#000', borderRadius: 6, overflow: 'hidden' }}>
-                    <iframe src={(() => { const yt = block.videoUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/); return yt ? `https://www.youtube.com/embed/${yt[1]}?rel=0` : block.videoUrl })()} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }} allowFullScreen />
-                  </div>
-                )}
+                {block.videoUrl.trim() && (() => {
+                  // Eingebettet nur YouTube und Vimeo mit neu gebauter Adresse (video.ts), nie die Eingabe selbst
+                  const v = videoErkennen(block.videoUrl)
+                  if (v && v.art !== 'link') return (
+                    <div style={{ position: 'relative', paddingBottom: '50%', background: '#000', borderRadius: 6, overflow: 'hidden' }}>
+                      <iframe src={v.einbettung} sandbox={RAHMEN_SANDBOX} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }} allowFullScreen />
+                    </div>
+                  )
+                  return (
+                    <div style={{ fontSize: 12, fontStyle: 'italic', color: v ? '#8a7a68' : '#dc2626' }}>
+                      {v ? 'Kein YouTube- oder Vimeo-Video: erscheint in der Lernbar als Link.' : 'Adresse ungültig: nur YouTube, Vimeo oder eine Adresse mit https://'}
+                    </div>
+                  )
+                })()}
               </div>}
 
               {block.type === 'quiz' && <div style={{ marginRight: 26 }}>
@@ -4199,7 +4496,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               {konzeptSuggestions.length > 0 && (
                 <div style={{marginTop: '6px', background: 'var(--lbf-info-grund-3)', border: '1px solid var(--lbf-info-rand-3)', borderRadius: '8px', padding: '8px'}}>
                   <div style={{fontSize: '12px', color: 'var(--lbf-info-text-4)', fontWeight: 600, marginBottom: '6px'}}>
-                    💡 Passende Konzepte gefunden:
+                    Passende Konzepte gefunden:
                   </div>
                   {konzeptSuggestions.map(k => (
                     <button
@@ -4267,14 +4564,17 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 onChange={e => {
                   const uid = e.target.value
                   const u = allUsers.find((u: any) => u.id === uid)
-                  setTerminForm({ ...terminForm, dozent_id: uid, dozent: u ? u.name : '' })
+                  setTerminForm({ ...terminForm, dozent_id: uid, dozent: u ? anzeigeName(u) : '' })
                 }}
                 style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(var(--lbf-rot-rgb),0.2)', background: 'var(--lbf-card)', color: 'var(--lbf-text)', fontFamily: 'inherit', fontSize: 14 }}
               >
                 <option value="">— Kein Dozent —</option>
-                {allUsers.map((u: any) => (
-                  <option key={u.id} value={u.id}>{u.name}</option>
-                ))}
+                {/* Nur aktive Konten, die die Ausbildungen verwalten dürfen (rechte.ts); der bisherige bleibt sichtbar */}
+                {(() => {
+                  const wahl = dozentenAuswahl(allUsers, user?.organization_id)
+                  const bisher = terminForm.dozent_id && !wahl.some(u => u.id === terminForm.dozent_id) ? allUsers.find((u: any) => u.id === terminForm.dozent_id) : null
+                  return [...(bisher ? [bisher] : []), ...wahl].map((u: any) => <option key={u.id} value={u.id}>{anzeigeName(u)}</option>)
+                })()}
               </select>
               {terminForm.dozent && (
                 <div style={{ fontSize: 12, color: 'var(--warm-gray)', marginTop: 4, fontStyle: 'italic' }}>{terminForm.dozent}</div>
@@ -4283,11 +4583,14 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
             
             <div className="field">
               <label>Max. Teilnehmer</label>
+              {/* Als Text geführt: leer heißt ohne Grenze, geprüft wird beim Speichern (nie NaN) */}
               <input
                 type="number"
+                inputMode="numeric"
                 value={terminForm.max_teilnehmer}
-                onChange={(e) => setTerminForm({ ...terminForm, max_teilnehmer: parseInt(e.target.value) })}
-                min="1"
+                onChange={(e) => setTerminForm({ ...terminForm, max_teilnehmer: e.target.value })}
+                min="0"
+                placeholder="Ohne Grenze"
               />
             </div>
             
@@ -4308,8 +4611,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               <button className="btn" onClick={() => setShowAddTerminModal(false)}>
                 Abbrechen
               </button>
-              <button className="btn primary" onClick={saveTermin}>
-                {terminForm.id ? 'Speichern' : 'Erstellen'}
+              <button className="btn primary" onClick={saveTermin} disabled={laeuft === 'termin'}>
+                {laeuft === 'termin' ? 'Wird gespeichert…' : terminForm.id ? 'Speichern' : 'Erstellen'}
               </button>
             </div>
           </div>
@@ -4358,8 +4661,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               ) : (
                 <div style={{display: 'flex', flexDirection: 'column', gap: '6px'}}>
                   {jahresTermineFiltered.map(termin => {
-                    const tt = terminTeilnehmer.find(tt => tt.termin_id === termin.id && tt.teilnehmer_id === t.id)
-                    const st = tt?.status as string | undefined
+                    // Anwesenheit vor Zu- oder Absage, aus derselben Rechnung wie Detailseite und Jahresplan
+                    const pr = personAmTermin(rueckmeldungen.get(termin.id), t.id)
+                    const st = pr ? (pr.anwesenheit || pr.zusage) : undefined
                     const cfg = st ? statusConfig[st] : null
                     return (
                       <div key={termin.id} style={{display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 12px', background: 'var(--bg-subtle)', borderRadius: '8px', border: '1px solid var(--border)'}}>
@@ -4398,15 +4702,15 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               {/* LBF header */}
               <div style={{background: 'var(--lbf-card)', borderBottom: '0.5px solid var(--lbf-border)', padding: '20px 24px 16px', position: 'relative', display: 'flex', alignItems: 'center', gap: 14}}>
                 <div style={{width: 44, height: 44, borderRadius: '50%', background: 'var(--lbf-border-light)', border: '1.5px solid var(--lbf-akzent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontStyle: 'italic', fontWeight: 700, fontSize: 16, color: 'var(--lbf-akzent)', flexShrink: 0}}>
-                  {t.vorname[0]}{t.nachname[0]}
+                  {initialen(t.vorname, t.nachname)}
                 </div>
                 <div style={{flex: 1, minWidth: 0, paddingRight: 80}}>
-                  {t.ausbildung_typ && <div style={{fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.14em', color: 'var(--lbf-akzent)', marginBottom: 4}}>{t.ausbildung_typ}</div>}
+                  {(t.art === 'mitglied' || t.ausbildung_typ) && <div style={{fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.14em', color: 'var(--lbf-akzent)', marginBottom: 4}}>{t.art === 'mitglied' ? 'Mitglied' : t.ausbildung_typ}</div>}
                   <div style={{fontStyle: 'italic', fontWeight: 700, fontSize: 17, color: 'var(--lbf-text)'}}>{t.vorname} {t.nachname}</div>
                   {t.email && <div style={{fontStyle: 'italic', fontSize: 12, color: 'var(--warm-gray)', marginTop: 2}}>{t.email}</div>}
                 </div>
                 <div style={{position: 'absolute', top: 14, right: 14, display: 'flex', gap: 8}}>
-                  <button onClick={() => { setShowTeilnehmerDetailModal(false); openEditTeilnehmer(t) }} style={{background: 'rgba(var(--lbf-rot-rgb),0.06)', border: '0.5px solid rgba(var(--lbf-rot-rgb),0.15)', borderRadius: 8, padding: '6px 12px', color: 'var(--lbf-akzent)', cursor: 'pointer', fontWeight: 700, fontSize: 12, fontFamily: 'inherit'}}>Bearbeiten</button>
+                  {t.art === 'teilnehmer' && <button onClick={() => { setShowTeilnehmerDetailModal(false); openEditTeilnehmer(t) }} style={{background: 'rgba(var(--lbf-rot-rgb),0.06)', border: '0.5px solid rgba(var(--lbf-rot-rgb),0.15)', borderRadius: 8, padding: '6px 12px', color: 'var(--lbf-akzent)', cursor: 'pointer', fontWeight: 700, fontSize: 12, fontFamily: 'inherit'}}>Bearbeiten</button>}
                   <button onClick={() => setShowTeilnehmerDetailModal(false)} style={{background: 'rgba(var(--lbf-rot-rgb),0.06)', border: '0.5px solid var(--lbf-border)', borderRadius: 8, width: 30, height: 30, cursor: 'pointer', color: 'var(--warm-gray)', display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                   </button>
@@ -4453,9 +4757,20 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       )}
                       <div style={{background: 'var(--bg-subtle)', borderRadius: '8px', padding: '10px 14px'}}>
                         <div style={{fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '3px'}}>Lernbar</div>
-                        <div style={{fontSize: '13px', color: t.lernbar_zugang_aktiv ? '#059669' : 'var(--text-secondary)', fontWeight: 600}}>{t.lernbar_zugang_aktiv ? 'Aktiv' : 'Inaktiv'}</div>
+                        {t.art === 'mitglied'
+                          ? <div style={{fontSize: '13px', color: 'var(--text-secondary)'}}>Mitglied: Zugang regelt die Benutzerverwaltung</div>
+                          : <div style={{fontSize: '13px', color: t.lernbar_zugang_aktiv ? '#059669' : 'var(--text-secondary)', fontWeight: 600}}>{t.lernbar_zugang_aktiv ? 'Aktiv' : 'Inaktiv'}</div>}
                       </div>
                     </div>
+                    {/* Link zum Passwort-Festlegen: nur Teilnehmer-Konten mit Lernbar und bekannter, echter Anmeldeadresse */}
+                    {t.art === 'teilnehmer' && t.lernbar_zugang_aktiv && typeof t.konto.email === 'string' && emailGueltig(t.konto.email) && (
+                      <div>
+                        <button className="btn" disabled={laeuft === 'link'} onClick={() => passwortLinkSenden(t)}>
+                          {laeuft === 'link' ? 'Wird gesendet…' : 'Passwort-Link senden'}
+                        </button>
+                        <div style={{fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px'}}>An {t.konto.email}: Damit legt die Person ihr Passwort selbst fest.</div>
+                      </div>
+                    )}
                     {t.notizen && (
                       <div style={{background: 'var(--lbf-warn-grund)', border: '1px solid #fde68a', borderRadius: '8px', padding: '12px 14px', fontSize: '13px', color: 'var(--lbf-warn-text)'}}>
                         {t.notizen}
@@ -4562,10 +4877,10 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 value={teilnehmerForm.email}
                 onChange={(e) => {
                   setTeilnehmerForm({ ...teilnehmerForm, email: e.target.value })
-                  if (!teilnehmerForm.id) {
-                    checkExistingUser(e.target.value)
-                  }
+                  if (existingUserDetected) setExistingUserDetected(null)
                 }}
+                // Gesucht wird beim Verlassen des Felds, nicht bei jedem Tastendruck (pb.filter, nie in den Filter geklebt)
+                onBlur={(e) => { if (!teilnehmerForm.id) checkExistingUser(e.target.value) }}
                 placeholder={teilnehmerForm.lernbar_zugang_aktiv ? 'Erforderlich für Lernbar' : 'Optional'}
                 style={{
                   borderColor: existingUserDetected ? '#22c55e' : undefined,
@@ -4589,8 +4904,10 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     <polyline points="20 6 9 17 4 12"/>
                   </svg>
                   <div>
-                    <strong>Bestehender User gefunden!</strong><br/>
-                    {existingUserDetected.name} wird verknüpft (nicht neu erstellt)
+                    <strong>Konto gefunden: {anzeigeName(existingUserDetected)}</strong><br/>
+                    {istTeilnehmerKonto(existingUserDetected)
+                      ? 'Hat schon ein Teilnehmer-Konto. Bitte dort bearbeiten, es wird kein zweites angelegt.'
+                      : 'Mitglied der Organisation. Kein eigenes Konto nötig: direkt bei Termin oder Modul hinzufügen, die Rolle bleibt.'}
                   </div>
                 </div>
               )}
@@ -4652,7 +4969,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 Lernbar-Zugang aktivieren
               </label>
               <div style={{fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px'}}>
-                Teilnehmer erhält Zugang zur Lernbar. Password-Reset Email wird automatisch gesendet.
+                {teilnehmerForm.id
+                  ? 'Gibt die Lernbar frei oder sperrt sie. Ein Passwort vergibt hier niemand.'
+                  : 'Braucht eine E-Mail-Adresse: Sie wird die Anmeldeadresse, und der Server schickt dorthin die Willkommens-E-Mail mit „Passwort festlegen“. Ein Passwort vergibt hier niemand.'}
               </div>
             </div>
             
@@ -4660,8 +4979,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               <button className="btn" onClick={() => setShowAddTeilnehmerModal(false)}>
                 Abbrechen
               </button>
-              <button className="btn primary" onClick={saveTeilnehmer}>
-                {teilnehmerForm.id ? 'Speichern' : 'Erstellen'}
+              <button className="btn primary" onClick={saveTeilnehmer} disabled={laeuft === 'teilnehmer'}>
+                {laeuft === 'teilnehmer' ? 'Wird gespeichert…' : teilnehmerForm.id ? 'Speichern' : 'Erstellen'}
               </button>
             </div>
           </div>
@@ -4698,7 +5017,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       </span>
                     )}
                     {selectedTermin.location && <span>{selectedTermin.location}</span>}
-                    <span>{getTerminTeilnehmerCount(selectedTermin.id)} / {selectedTermin.max_teilnehmer} Teilnehmer</span>
+                    <span>{tnText(selectedTermin.id, selectedTermin.max_teilnehmer)} Teilnehmer</span>
                   </div>
                   {selectedTermin.description && (
                     <div style={{fontStyle: 'italic', fontSize: 12, color: 'var(--warm-gray)', marginTop: 4}}>{selectedTermin.description}</div>
@@ -4728,7 +5047,6 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
             <div style={{display: 'flex', borderBottom: '0.5px solid rgba(var(--lbf-rot-rgb),0.1)', padding: '0 24px', background: 'var(--lbf-card)', overflowX: 'auto'}}>
               {([
                 {key: 'uebersicht', label: 'Übersicht'},
-                {key: 'teilnehmer', label: `Teilnehmer (${getTerminTeilnehmerCount(selectedTermin.id)})`},
                 {key: 'dokumente', label: `Dokumente (${getTerminDokumenteCount(selectedTermin.id)})`},
                 {key: 'module', label: `Module (${getTerminModuleCount(selectedTermin.id)})`},
               ] as const).map(tab => (
@@ -4758,8 +5076,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                         <span className={`status-badge ${selectedTermin.status}`}>
                           {selectedTermin.status === 'geplant' ? 'Geplant' : selectedTermin.status === 'laufend' ? 'Laufend' : selectedTermin.status === 'abgeschlossen' ? 'Abgeschlossen' : 'Abgesagt'}
                         </span>
-                        <span style={{color: 'var(--text-secondary)'}}>{getTerminTeilnehmerCount(selectedTermin.id)} / {selectedTermin.max_teilnehmer} Teilnehmer</span>
-                        {selectedTermin.dozent && <span style={{color: 'var(--text-secondary)'}}>👤 {selectedTermin.dozent}</span>}
+                        <span style={{color: 'var(--text-secondary)'}}>{tnText(selectedTermin.id, selectedTermin.max_teilnehmer)} Teilnehmer</span>
+                        {selectedTermin.dozent && <span style={{color: 'var(--text-secondary)'}}>Dozent: {selectedTermin.dozent}</span>}
                       </div>
                       {selectedTermin.description && <div style={{color: 'var(--text)'}}>{selectedTermin.description}</div>}
                       {selectedTermin.end_datetime && (
@@ -4774,20 +5092,21 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       {/* Einladungslink */}
                       {selectedTermin.einladung_token ? (() => {
                         const invUrl = `${window.location.origin}/einladung/${selectedTermin.einladung_token}`
-                        const invText = `${einladungsText}\n\nHier anmelden / absagen: ${invUrl}`
+                        const invText = `${einladungsText}\n\nHier zusagen oder absagen: ${invUrl}`
                         return (
                           <div style={{marginBottom: '12px'}}>
                             <div style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px'}}>
                               <div style={{fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em'}}>Einladungslink</div>
                               <button
-                                onClick={() => { if (confirm('Neuen Link generieren? Der alte Link funktioniert dann nicht mehr.')) generateEinladungsToken(selectedTermin) }}
+                                disabled={laeuft === 'einladung'}
+                                onClick={() => { if (confirm('Neuen Link erzeugen? Der bisherige Link gilt dann nicht mehr.')) generateEinladungsToken(selectedTermin) }}
                                 style={{background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: 'var(--text-secondary)', fontFamily: 'inherit', padding: '0'}}
-                              >Neu generieren</button>
+                              >Neu erzeugen</button>
                             </div>
                             <div style={{display: 'flex', gap: '8px', alignItems: 'center', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px'}}>
                               <span style={{flex: 1, fontSize: '12px', color: 'var(--text)', wordBreak: 'break-all'}}>{invUrl}</span>
                               <button
-                                onClick={() => { navigator.clipboard.writeText(invUrl); showMessage('Link kopiert!', 'success') }}
+                                onClick={() => linkKopieren(invUrl)}
                                 style={{flexShrink: 0, padding: '4px 10px', borderRadius: '6px', background: 'var(--btn-dark)', border: 'none', color: '#fff', fontWeight: 600, fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit'}}
                               >Kopieren</button>
                             </div>
@@ -4812,11 +5131,12 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                         )
                       })() : (
                         <button
+                          disabled={laeuft === 'einladung'}
                           onClick={() => generateEinladungsToken(selectedTermin)}
                           style={{display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'var(--btn-dark)', border: 'none', color: '#fff', fontWeight: 600, fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', marginBottom: '12px'}}
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                          Einladungslink erstellen (einmalig)
+                          Einladungslink erstellen
                         </button>
                       )}
 
@@ -4847,7 +5167,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                           E-Mail
                         </a>
                         <button
-                          onClick={() => { navigator.clipboard.writeText(einladungsText); showMessage('Text kopiert', 'success') }}
+                          onClick={() => linkKopieren(einladungsText, 'Text')}
                           style={{display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', background: 'var(--bg-subtle)', border: '1px solid var(--border)', color: 'var(--text)', fontWeight: 600, fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit'}}
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -4855,44 +5175,6 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                         </button>
                       </div>
                     </div>
-
-                    {/* Rückmeldungen */}
-                    {(() => {
-                      const terminEinladungen = einladungenFuerTermin(selectedTermin.id)
-                      if (terminEinladungen.length === 0) return null
-                      const zusagen = terminEinladungen.filter(e => e.status === 'zusagen')
-                      const absagen = terminEinladungen.filter(e => e.status === 'absagen')
-                      return (
-                        <div style={{borderRadius: '10px', border: '1px solid var(--border)', overflow: 'hidden'}}>
-                          <div style={{padding: '12px 16px', background: 'var(--bg-subtle)', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between'}}>
-                            <div style={{fontWeight: 700, fontSize: '13px', color: 'var(--text)'}}>Rückmeldungen</div>
-                            <div style={{fontSize: '12px', color: 'var(--text-secondary)'}}>{terminEinladungen.length} gesamt</div>
-                          </div>
-                          <div style={{padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px'}}>
-                            {zusagen.length > 0 && (
-                              <div>
-                                <div style={{fontSize: '11px', fontWeight: 700, color: '#16a34a', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px'}}>Zugesagt ({zusagen.length})</div>
-                                <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px'}}>
-                                  {zusagen.map(e => (
-                                    <span key={e.id} style={{padding: '4px 10px', borderRadius: '20px', background: 'var(--lbf-ok-grund-2)', color: 'var(--lbf-ok-text)', fontSize: '13px', fontWeight: 500}}>{e.name}</span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            {absagen.length > 0 && (
-                              <div>
-                                <div style={{fontSize: '11px', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px'}}>Abgesagt ({absagen.length})</div>
-                                <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px'}}>
-                                  {absagen.map(e => (
-                                    <span key={e.id} style={{padding: '4px 10px', borderRadius: '20px', background: 'var(--lbf-fehler-grund-2)', color: 'var(--lbf-fehler-text)', fontSize: '13px', fontWeight: 500}}>{e.name}</span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })()}
 
                     {/* Ausbildungskonzept */}
                     <div style={{borderRadius: '10px', border: '1px solid var(--border)', overflow: 'hidden'}}>
@@ -4972,7 +5254,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                               </div>
                               <div style={{display: 'flex', flexDirection: 'column', gap: '6px'}}>
                                 {linkedKonzept.wissensanhang_links.map((link, i) => (
-                                  <a key={i} href={link.url} target="_blank" rel="noopener noreferrer" style={{display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', background: 'var(--bg-subtle)', borderRadius: '8px', border: '1px solid var(--border)', textDecoration: 'none'}}>
+                                  <a key={i} href={sichereAdresse(link.url) ?? undefined} target="_blank" rel="noopener noreferrer" style={{display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', background: 'var(--bg-subtle)', borderRadius: '8px', border: '1px solid var(--border)', textDecoration: 'none'}}>
                                     <div style={{width: '28px', height: '28px', borderRadius: '6px', background: 'var(--lbf-info-grund-5)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0}}>
                                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4f46e5" strokeWidth="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                                     </div>
@@ -5018,38 +5300,36 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       <div style={{fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px'}}>Wird automatisch gespeichert wenn du das Feld verlässt</div>
                     </div>
 
-                    {/* RSVP-Liste */}
+                    {/* Zu- und Absagen von Hand (z. B. telefonisch), aus derselben Rechnung wie die Detailseite */}
                     {(() => {
-                      const ttList = terminTeilnehmer.filter(tt => tt.termin_id === selectedTermin.id)
-                      if (ttList.length === 0) return null
-                      const zugesagt = ttList.filter(tt => tt.status === 'zugesagt')
-                      const abgesagt = ttList.filter(tt => tt.status === 'abgesagt')
-                      const ausstehend = ttList.filter(tt => tt.status === 'eingeladen' || !tt.status)
+                      const r = rueckmeldungen.get(selectedTermin.id)
+                      const liste = (r?.personen ?? []).filter(p => p.eintrag)
+                      if (liste.length === 0) return null
+                      const zahl = (f: (p: PersonRueckmeldung) => boolean) => liste.filter(f).length
                       return (
                         <div style={{background: 'var(--bg-subtle)', borderRadius: '10px', padding: '14px'}}>
                           <div style={{fontWeight: 700, fontSize: '13px', marginBottom: '10px', color: 'var(--text)'}}>
                             Zu-/Absagen
                             <span style={{marginLeft: '8px', fontWeight: 400, color: 'var(--text-secondary)', fontSize: '12px'}}>
-                              {zugesagt.length} zugesagt · {abgesagt.length} abgesagt · {ausstehend.length} ausstehend
+                              {zahl(p => p.zusage === 'zugesagt')} zugesagt · {zahl(p => p.zusage === 'abgesagt' || p.zusage === 'entschuldigt')} abgesagt · {zahl(p => p.zusage === 'eingeladen')} ausstehend
                             </span>
                           </div>
                           <div style={{display: 'flex', flexDirection: 'column', gap: '6px'}}>
-                            {ttList.map(tt => {
-                              const t = teilnehmer.find(tn => tn.id === tt.teilnehmer_id)
-                              if (!t) return null
-                              const s = tt.status as string
+                            {liste.map(p => {
+                              const s = p.zusage
+                              const ab = s === 'abgesagt' || s === 'entschuldigt'
                               return (
-                                <div key={tt.id} style={{display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', background: 'var(--bg-card)', borderRadius: '8px', border: '1px solid var(--border)'}}>
-                                  <div style={{flex: 1, fontSize: '14px', fontWeight: 500}}>{t.vorname} {t.nachname}</div>
+                                <div key={p.personId} style={{display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', background: 'var(--bg-card)', borderRadius: '8px', border: '1px solid var(--border)', flexWrap: 'wrap'}}>
+                                  <div style={{flex: 1, fontSize: '14px', fontWeight: 500, minWidth: 120}}>{nameVon(p.personId)}</div>
                                   <div style={{display: 'flex', gap: '4px'}}>
                                     <button
-                                      onClick={() => pb.collection('ausbildungen_termine_user').update(tt.id, { status: s === 'zugesagt' ? 'eingeladen' : 'zugesagt' }).then(() => loadTerminTeilnehmer())}
+                                      onClick={() => zusageSetzenKnopf(p.eintrag!.id, s === 'zugesagt' ? 'eingeladen' : 'zugesagt')}
                                       style={{padding: '4px 10px', borderRadius: '6px', border: '1px solid', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', background: s === 'zugesagt' ? 'var(--lbf-ok-grund-2)' : 'var(--lbf-card)', color: s === 'zugesagt' ? 'var(--lbf-ok-text)' : '#64748b', borderColor: s === 'zugesagt' ? '#22c55e' : '#e2e8f0'}}
-                                    >✓ Zugesagt</button>
+                                    >Zugesagt</button>
                                     <button
-                                      onClick={() => pb.collection('ausbildungen_termine_user').update(tt.id, { status: s === 'abgesagt' ? 'eingeladen' : 'abgesagt' }).then(() => loadTerminTeilnehmer())}
-                                      style={{padding: '4px 10px', borderRadius: '6px', border: '1px solid', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', background: s === 'abgesagt' ? 'var(--lbf-fehler-grund-2)' : 'var(--lbf-card)', color: s === 'abgesagt' ? 'var(--lbf-fehler-text)' : '#64748b', borderColor: s === 'abgesagt' ? '#ef4444' : '#e2e8f0'}}
-                                    >✕ Abgesagt</button>
+                                      onClick={() => zusageSetzenKnopf(p.eintrag!.id, ab ? 'eingeladen' : 'abgesagt')}
+                                      style={{padding: '4px 10px', borderRadius: '6px', border: '1px solid', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', background: ab ? 'var(--lbf-fehler-grund-2)' : 'var(--lbf-card)', color: ab ? 'var(--lbf-fehler-text)' : '#64748b', borderColor: ab ? '#ef4444' : '#e2e8f0'}}
+                                    >Abgesagt</button>
                                   </div>
                                 </div>
                               )
@@ -5063,67 +5343,11 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                 )
               })()}
               
-              {/* TEILNEHMER TAB */}
-              {currentTerminTab === 'teilnehmer' && (
-                <div>
-                  {/* Teilnehmer hinzufügen */}
-                  <div style={{marginBottom: '16px', display: 'flex', gap: '8px', flexWrap: 'wrap'}}>
-                    <select
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          addTeilnehmerToTermin(selectedTermin.id, e.target.value)
-                          e.target.value = ''
-                        }
-                      }}
-                      style={{flex: 1, minWidth: '200px', padding: '10px', border: '1px solid rgba(0,0,0,0.15)', borderRadius: '8px', fontSize: '14px', fontFamily: 'inherit'}}
-                    >
-                      <option value="">Teilnehmer hinzufügen...</option>
-                      {teilnehmer
-                        .filter(t => !terminTeilnehmer.some(tt => tt.termin_id === selectedTermin.id && tt.teilnehmer_id === t.id))
-                        .map(t => (
-                          <option key={t.id} value={t.id}>{t.vorname} {t.nachname}</option>
-                        ))
-                      }
-                    </select>
-                    <button
-                      className="btn primary"
-                      onClick={() => addAlleTeilnehmerToTermin(selectedTermin.id)}
-                      title="Alle Teilnehmer hinzufügen"
-                    >
-                      Alle hinzufügen
-                    </button>
-                  </div>
-
-                  {/* Teilnehmerliste */}
-                  {terminTeilnehmer.filter(tt => tt.termin_id === selectedTermin.id).length === 0 ? (
-                    <div className="empty-state">Noch keine Teilnehmer zugewiesen</div>
-                  ) : (
-                    <div style={{display: 'flex', flexDirection: 'column', gap: '8px'}}>
-                      {terminTeilnehmer
-                        .filter(tt => tt.termin_id === selectedTermin.id)
-                        .map(tt => {
-                          const t = teilnehmer.find(teiln => teiln.id === tt.teilnehmer_id)
-                          if (!t) return null
-                          return (
-                            <div key={tt.id} style={{display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', background: '#f9fafb', borderRadius: '8px', flexWrap: 'wrap'}}>
-                              <div style={{flex: 1, minWidth: '120px'}}>
-                                <div style={{fontWeight: 600}}>{t.vorname} {t.nachname}</div>
-                                {t.ausbildung_typ && <div style={{fontSize: '12px', color: 'var(--text-secondary)'}}>{t.ausbildung_typ}</div>}
-                              </div>
-                              <button className="btn-small danger" onClick={() => removeTeilnehmerFromTermin(tt.id)}>✕</button>
-                            </div>
-                          )
-                        })}
-                    </div>
-                  )}
-                </div>
-              )}
-              
               {/* DOKUMENTE TAB */}
               {currentTerminTab === 'dokumente' && (
                 <div>
                   <div style={{marginBottom: '16px'}}>
-                    <button className="btn primary" onClick={() => setShowUploadDokumentModal(true)}>
+                    <button className="btn primary" onClick={() => uploadFensterOeffnen(true)}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                         <polyline points="17 8 12 3 7 8"/>
@@ -5141,7 +5365,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       {dokumente.filter(d => d.termin_id === selectedTermin.id && d.typ === 'dozent').length > 0 && (
                         <div style={{marginBottom: '24px'}}>
                           <h4 style={{fontSize: '14px', fontWeight: 700, marginBottom: '12px', color: 'var(--lbf-fehler-text-2)'}}>
-                            📚 Dozenten-Unterlagen
+                            Dozenten-Unterlagen
                           </h4>
                           <div style={{display: 'flex', flexDirection: 'column', gap: '8px'}}>
                             {dokumente
@@ -5162,7 +5386,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                                       </div>
                                     )}
                                     <div style={{fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px'}}>
-                                      {new Date(d.created).toLocaleDateString('de-DE')}
+                                      {fmtDate(d.created)}
                                     </div>
                                   </div>
                                   <div style={{display: 'flex', gap: '8px'}}>
@@ -5202,7 +5426,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       {dokumente.filter(d => d.termin_id === selectedTermin.id && d.typ === 'teilnehmer').length > 0 && (
                         <div>
                           <h4 style={{fontSize: '14px', fontWeight: 700, marginBottom: '12px', color: '#059669'}}>
-                            👥 Teilnehmer-Unterlagen
+                            Teilnehmer-Unterlagen
                           </h4>
                           <div style={{display: 'flex', flexDirection: 'column', gap: '8px'}}>
                             {dokumente
@@ -5223,7 +5447,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                                       </div>
                                     )}
                                     <div style={{fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px'}}>
-                                      {new Date(d.created).toLocaleDateString('de-DE')}
+                                      {fmtDate(d.created)}
                                     </div>
                                   </div>
                                   <div style={{display: 'flex', gap: '8px'}}>
@@ -5299,6 +5523,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     </select>
                   </div>
                   
+                  <div style={{fontSize: 12, fontStyle: 'italic', color: 'var(--warm-gray)', marginBottom: 12}}>
+                    Merkhilfe für die Dozenten. In der Lernbar sehen die Teilnehmenden ein Modul erst, wenn es ihnen im Modul selbst zugewiesen ist.
+                  </div>
                   {modulTermine.filter(mt => mt.termin_id === selectedTermin.id).length === 0 ? (
                     <div className="empty-state">Noch keine Module zugewiesen</div>
                   ) : (
@@ -5313,11 +5540,10 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                               <div style={{flex: 1}}>
                                 <div style={{fontWeight: 600}}>{m.name}</div>
                                 <div style={{fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px'}}>
-                                  {mt.pflicht ? '⚠️ Pflicht' : '📌 Optional'} • 
-                                  Frist: {new Date(mt.frist_datum).toLocaleDateString('de-DE')} • 
-                                  Dauer: {m.dauer_minuten} Min.
+                                  {mt.pflicht ? 'Pflicht' : 'Optional'} · Frist: {fmtDate(mt.frist_datum)} · Dauer: {m.dauer_minuten} Min.
                                 </div>
                               </div>
+                              <button className="btn-small danger" onClick={() => removeModulVomTermin(mt, m.name)}>Entfernen</button>
                             </div>
                           )
                         })}
@@ -5621,7 +5847,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
               {selectedModulTab === 'teilnehmer' && (() => {
                 const assigned = modulProgress.filter(p => p.modul_id === selectedModul.id)
                 const done = assigned.filter(p => p.abgeschlossen_am)
-                const unassignedTeilnehmer = teilnehmer.filter(t => !assigned.some(p => p.teilnehmer_id === t.id))
+                // Teilnehmer-Konten und Mitglieder (behalten ihre Rolle, teilnahme.ts)
+                const unassignedTeilnehmer = waehlbarFuer(assigned.map(p => p.teilnehmer_id))
+                const sperre = laeuft === 'modul-zuweisen' || nichtGeladen('Lernfortschritte', 'Personen')
                 return (
                   <div>
                     {/* Summary bar */}
@@ -5642,8 +5870,9 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                         </div>
                       </div>
                       <button className="btn primary" style={{fontSize: '12px', padding: '7px 14px', whiteSpace: 'nowrap'}}
+                        disabled={sperre} title="Alle Teilnehmer-Konten, die noch fehlen (Mitglieder einzeln hinzufügen)"
                         onClick={() => assignAllTeilnehmerToModul(selectedModul.id)}>
-                        Alle hinzufügen
+                        {laeuft === 'modul-zuweisen' ? 'Wird eingetragen…' : 'Alle hinzufügen'}
                       </button>
                     </div>
 
@@ -5652,12 +5881,19 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                       <div style={{display: 'flex', gap: '8px', marginBottom: '16px'}}>
                         <select value={addModulTeilnehmerId} onChange={(e) => setAddModulTeilnehmerId(e.target.value)}
                           style={{flex: 1, padding: '9px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit'}}>
-                          <option value="">Teilnehmer einzeln hinzufügen...</option>
-                          {unassignedTeilnehmer.map(t => (
-                            <option key={t.id} value={t.id}>{t.vorname} {t.nachname}</option>
-                          ))}
+                          <option value="">Person einzeln hinzufügen...</option>
+                          {unassignedTeilnehmer.some(t => t.art === 'teilnehmer') && (
+                            <optgroup label="Teilnehmer">
+                              {unassignedTeilnehmer.filter(t => t.art === 'teilnehmer').map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </optgroup>
+                          )}
+                          {unassignedTeilnehmer.some(t => t.art === 'mitglied') && (
+                            <optgroup label="Mitglieder der Organisation">
+                              {unassignedTeilnehmer.filter(t => t.art === 'mitglied').map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </optgroup>
+                          )}
                         </select>
-                        <button className="btn primary" style={{fontSize: '13px', padding: '8px 16px'}}
+                        <button className="btn primary" style={{fontSize: '13px', padding: '8px 16px'}} disabled={sperre || !addModulTeilnehmerId}
                           onClick={async () => { await assignTeilnehmerToModul(selectedModul.id, addModulTeilnehmerId); setAddModulTeilnehmerId('') }}>
                           Hinzufügen
                         </button>
@@ -5672,7 +5908,8 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     ) : (
                       <div style={{display: 'flex', flexDirection: 'column', gap: '6px'}}>
                         {assigned.map(p => {
-                          const t = teilnehmer.find(x => x.id === p.teilnehmer_id)
+                          const pName = nameVon(p.teilnehmer_id)
+                          const pTeile = namensTeile(pName)
                           const isDone = !!p.abgeschlossen_am
                           return (
                             <div key={p.id} style={{
@@ -5687,11 +5924,11 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                                 flexShrink: 0, color: isDone ? '#fff' : '#94a3b8', fontSize: '13px', fontWeight: 700
                               }}>
-                                {t ? `${t.vorname[0]}${t.nachname[0]}` : '?'}
+                                {initialen(pTeile.vorname, pTeile.nachname)}
                               </div>
                               <div style={{flex: 1}}>
                                 <div style={{fontWeight: 600, fontSize: '14px'}}>
-                                  {t ? `${t.vorname} ${t.nachname}` : 'Unbekannt'}
+                                  {pName}
                                 </div>
                                 {isDone && p.abgeschlossen_am && (
                                   <div style={{fontSize: '11px', color: '#059669', marginTop: '2px'}}>
@@ -5709,7 +5946,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                               >
                                 {isDone ? 'Abgeschlossen' : 'Offen'}
                               </button>
-                              <button onClick={() => removeModulTeilnehmer(p.id)} style={{background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '4px'}}
+                              <button onClick={() => removeModulTeilnehmer(p)} style={{background: 'none', border: 'none', cursor: 'pointer', color: '#cbd5e1', padding: '4px'}}
                                 title="Entfernen">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                   <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -5738,16 +5975,19 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
 
       {/* UPLOAD DOKUMENT MODAL */}
       {showUploadDokumentModal && (
-        <div className="modal show" onClick={() => setShowUploadDokumentModal(false)}>
+        <div className="modal show" onClick={() => uploadFensterOeffnen(false)}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <h3>Dokument hochladen</h3>
             
             <div className="field">
               <label>Datei *</label>
+              {/* Neuer Schlüssel bei jedem Öffnen: nie eine früher gewählte, unsichtbare Datei (Durchsicht F7) */}
               <input
+                key={uploadFeldKey}
                 type="file"
                 onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
               />
+              {uploadFile && <div style={{ fontSize: 12, fontStyle: 'italic', color: 'var(--warm-gray)', marginTop: 4 }}>Gewählt: {uploadFile.name}</div>}
             </div>
             
             <div className="field">
@@ -5772,11 +6012,11 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
             </div>
             
             <div className="modal-actions">
-              <button className="btn" onClick={() => setShowUploadDokumentModal(false)}>
+              <button className="btn" onClick={() => uploadFensterOeffnen(false)}>
                 Abbrechen
               </button>
-              <button className="btn primary" onClick={uploadDokument}>
-                Hochladen
+              <button className="btn primary" onClick={uploadDokument} disabled={laeuft === 'dokument' || !uploadFile}>
+                {laeuft === 'dokument' ? 'Wird hochgeladen…' : 'Hochladen'}
               </button>
             </div>
           </div>
@@ -6078,7 +6318,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
                     {selectedKonzept.wissensanhang_links.map((link, idx) => (
                       <a
                         key={idx}
-                        href={link.url}
+                        href={sichereAdresse(link.url) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{
@@ -6185,14 +6425,15 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
       })()}
 
       {/* PDF VIEWER */}
-      {pdfViewerUrl && (
+      {pdfViewer && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 600, background: '#111', display: 'flex', flexDirection: 'column' }}>
           {/* Betrachter bleibt dunkel: #1a0e08 ist hier Flaeche, nicht Schrift */}
           <div style={{ flexShrink: 0, height: 52, background: '#1a0e08', borderBottom: '0.5px solid rgba(253,232,216,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px' }}>
-            <div style={{ fontStyle: 'italic', fontSize: 13, color: '#fde8d8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{decodeURIComponent(pdfViewerUrl.split('/').pop() || '')}</div>
-            <button onClick={() => setPdfViewerUrl(null)} style={{ background: 'rgba(253,232,216,0.1)', border: 'none', borderRadius: 8, padding: '6px 14px', color: '#fde8d8', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Schließen</button>
+            {/* Titel aus dem Anzeigenamen, nie aus der Adresse */}
+            <div style={{ fontStyle: 'italic', fontSize: 13, color: '#fde8d8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{pdfViewer.titel}</div>
+            <button onClick={() => setPdfViewer(null)} style={{ background: 'rgba(253,232,216,0.1)', border: 'none', borderRadius: 8, padding: '6px 14px', color: '#fde8d8', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Schließen</button>
           </div>
-          <iframe src={pdfViewerUrl} style={{ flex: 1, border: 'none' }} title="PDF" />
+          <iframe src={pdfViewer.url} style={{ flex: 1, border: 'none' }} title={pdfViewer.titel || 'PDF'} />
         </div>
       )}
 
@@ -6207,7 +6448,7 @@ const [viewMode, setViewMode] = useState<'termine' | 'teilnehmer' | 'module' | '
           <div style={{ position: 'fixed', inset: 0, zIndex: 500, background: 'var(--warm-bg)', display: 'flex', flexDirection: 'column', fontFamily: 'inherit' }}>
             {/* Editor header */}
             <div style={{ flexShrink: 0, height: 54, background: 'var(--lbf-card)', borderBottom: '0.5px solid var(--lbf-border)', display: 'flex', alignItems: 'center', gap: 10, padding: '0 16px' }}>
-              <button onClick={() => setShowPraesentationEditor(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--warm-gray)', padding: 4, flexShrink: 0 }}>
+              <button onClick={() => { if (praesGeaendert() && !confirm('Ungespeicherte Änderungen verwerfen?')) return; setShowPraesentationEditor(false) }} aria-label="Zurück" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--warm-gray)', padding: 4, flexShrink: 0 }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
               </button>
               <input value={praesentationTitel} onChange={e => setPraesentationTitel(e.target.value)} placeholder="Titel der Präsentation …"

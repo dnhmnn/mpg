@@ -1,14 +1,23 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import PocketBase from 'pocketbase'
+import {
+  alteSpeicherSchluessel, antwortAusServer, grundVon, meldungAusFehler, merkerAusText, merkerMit, merkerOhne,
+  organisationAmLink, routeFehlt, schluesselZumLink, schluesselZumTermin, SPEICHER_SCHLUESSEL, terminAusAltemLink,
+  terminAusServer, TEXTE,
+  type AlterLink, type EinladungAntwort, type EinladungTermin, type Merker, type Rueckmeldung,
+} from '../../lib/ausbildungen/einladung'
+import { googleKalenderLink, icsHerunterladen, kalenderZeitMs } from '../../lib/ausbildungen/kalender'
+
+// Öffentliche Einladung zu einem Ausbildungstermin. Alles über die Routen des Hooks pb_hooks/einladung.pb.js
+// (lesen und antworten); die Sammlungen geben ohne Anmeldung nichts heraus. Termindaten kommen frisch aus dem
+// Termin, die eigene Antwort zeigt der Server (der Browser kennt nur den geheimen Bearbeitungsschlüssel).
+// Rechnung und Merker: src/lib/ausbildungen/einladung.ts, Kalender: src/lib/ausbildungen/kalender.ts.
 
 const pb = new PocketBase('https://api.responda.systems')
 
 function parseDate(str: string | null | undefined): Date {
-  if (!str) return new Date(NaN)
-  let s = str.trim().replace(' ', 'T')
-  if (!s.endsWith('Z') && !s.includes('+') && !/ [+-]\d{2}:\d{2}$/.test(s)) s += 'Z'
-  return new Date(s)
+  return new Date(kalenderZeitMs(str) ?? NaN)
 }
 
 function fmtDate(str: string | null | undefined): string {
@@ -23,37 +32,26 @@ function fmtTime(str: string | null | undefined): string {
   return d.toLocaleString('de-DE', { hour: '2-digit', minute: '2-digit' })
 }
 
-function toICSDate(str: string): string {
-  const d = parseDate(str)
-  if (isNaN(d.getTime())) return ''
-  return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z'
+// ── Merker im Browser (nur Bearbeitungsschlüssel je Termin, nie Name oder Antwort) ──────────────
+
+function merkerLaden(): Merker {
+  try { return merkerAusText(localStorage.getItem(SPEICHER_SCHLUESSEL)) } catch { return merkerAusText(null) }
 }
 
-interface TokenRecord {
-  id: string; token: string; termin_id: string; termin_name: string
-  termin_datum: string; termin_end_datum?: string; termin_ort: string
-  termin_beschreibung: string; organization_id?: string
+function merkerSpeichern(m: Merker) {
+  try { localStorage.setItem(SPEICHER_SCHLUESSEL, JSON.stringify(m)) } catch { /* privates Fenster: ohne Merker */ }
 }
 
-function CalendarButtons({ record }: { record: TokenRecord }) {
-  const start = toICSDate(record.termin_datum)
-  const end = record.termin_end_datum ? toICSDate(record.termin_end_datum) : start
-  const googleUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE` +
-    `&text=${encodeURIComponent(record.termin_name)}&dates=${start}/${end}` +
-    `&details=${encodeURIComponent(record.termin_beschreibung || '')}` +
-    `&location=${encodeURIComponent(record.termin_ort || '')}`
+function alteEintraegeEntfernen(token: string) {
+  try { for (const k of alteSpeicherSchluessel(token)) localStorage.removeItem(k) } catch { /* ohne Speicher */ }
+}
 
-  function downloadICS() {
-    const ics = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Responda//Einladung//DE',
-      'BEGIN:VEVENT',`DTSTART:${start}`,`DTEND:${end}`,`SUMMARY:${record.termin_name}`,
-      `DESCRIPTION:${(record.termin_beschreibung || '').replace(/\n/g, '\\n')}`,
-      `LOCATION:${record.termin_ort || ''}`, 'END:VEVENT','END:VCALENDAR'].join('\r\n')
-    const blob = new Blob([ics], { type: 'text/calendar' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url; a.download = `${record.termin_name.replace(/\s+/g, '_')}.ics`; a.click()
-    URL.revokeObjectURL(url)
-  }
+interface ServerAntwort { termin?: unknown; antwort?: unknown; schluessel?: unknown; success?: unknown; id?: unknown }
+
+function CalendarButtons({ termin }: { termin: EinladungTermin }) {
+  const kalender = { id: termin.id, name: termin.name, beginn: termin.beginn, ende: termin.ende, ort: termin.ort, beschreibung: termin.beschreibung }
+  const googleUrl = googleKalenderLink(kalender)
+  if (!googleUrl) return null
 
   const btn: React.CSSProperties = {
     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
@@ -78,7 +76,7 @@ function CalendarButtons({ record }: { record: TokenRecord }) {
           </svg>
           Google
         </a>
-        <button onClick={downloadICS} style={btn}>
+        <button onClick={() => icsHerunterladen(kalender)} style={btn}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           Apple / iCal
         </button>
@@ -107,92 +105,174 @@ function InfoRow({ icon, text }: { icon: React.ReactNode; text: string }) {
   )
 }
 
-export default function Einladung() {
-  const { token } = useParams<{ token: string }>()
-  const [record, setRecord] = useState<TokenRecord | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [name, setName] = useState('')
-  const [submitted, setSubmitted] = useState<'zusagen' | 'absagen' | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+/** Kopf der Karte: Name, Datum, Uhrzeit, Ort; abgesagt deutlich markiert */
+function TerminKopf({ termin }: { termin: EinladungTermin }) {
+  const startTime = fmtTime(termin.beginn)
+  const endTime = termin.ende ? fmtTime(termin.ende) : ''
+  const abgesagt = termin.zustand === 'abgesagt'
+  return (
+    <div style={{ background: '#3d0408', padding: '28px 28px 24px' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(253,232,216,0.45)', marginBottom: 10 }}>
+        {abgesagt ? 'Abgesagt · Responda' : 'Einladung · Responda'}
+      </div>
+      <div style={{ fontSize: 22, fontWeight: 800, fontStyle: 'italic', color: '#fde8d8', letterSpacing: '-0.02em', marginBottom: 14, textDecoration: abgesagt ? 'line-through' : 'none', overflowWrap: 'anywhere' }}>{termin.name}</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>} text={fmtDate(termin.beginn)} />
+        {startTime && <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} text={`${startTime}${endTime ? ` – ${endTime}` : ''} Uhr`} />}
+        {termin.ort && <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>} text={termin.ort} />}
+      </div>
+    </div>
+  )
+}
 
-  useEffect(() => {
-    if (!token) { setError('Ungültiger Link.'); setLoading(false); return }
-    const saved = localStorage.getItem(`einladung_${token}`)
-    const savedName = localStorage.getItem(`einladung_${token}_name`)
-    if (savedName) setName(savedName)
-    if (saved === 'zusagen' || saved === 'absagen') setSubmitted(saved as 'zusagen' | 'absagen')
-    loadToken()
+/** Hinweis im Inhalt der Karte (abgesagt, vorbei, Fehler beim Senden) */
+function Hinweis({ text, stark }: { text: string; stark?: boolean }) {
+  return (
+    <div role={stark ? 'alert' : 'status'} style={{
+      borderLeft: `3px solid ${stark ? '#dc2626' : 'var(--lbf-akzent)'}`, background: 'var(--lbf-akzent-weich)',
+      borderRadius: 8, padding: '10px 12px', fontSize: 14, fontStyle: 'italic', color: 'var(--lbf-text)', lineHeight: 1.5,
+    }}>
+      {text}
+    </div>
+  )
+}
+
+const ZUSTAND_TEXT: Record<string, string> = {
+  abgesagt: 'Dieser Termin wurde abgesagt.',
+  abgeschlossen: 'Dieser Termin ist abgeschlossen. Rückmeldungen sind nicht mehr möglich.',
+  vorbei: 'Dieser Termin ist vorbei. Rückmeldungen sind nicht mehr möglich.',
+}
+
+export default function Einladung() {
+  const { token = '' } = useParams<{ token: string }>()
+  const [termin, setTermin] = useState<EinladungTermin | null>(null)
+  const [antwort, setAntwort] = useState<EinladungAntwort | null>(null)
+  /** server: neuer Hook; alt: Server kennt /einladung/lesen noch nicht (Übergang) */
+  const [modus, setModus] = useState<'server' | 'alt'>('server')
+  const [loading, setLoading] = useState(true)
+  const [fehler, setFehler] = useState<{ text: string; grund: string } | null>(null)
+  const [hinweis, setHinweis] = useState('')
+  const [name, setName] = useState('')
+  const [bearbeiten, setBearbeiten] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const altLink = useRef<AlterLink | null>(null)
+  /** Rückweg ohne jeden Hook: nur die in dieser Sitzung angelegte Antwort ändern, nie eine fremde */
+  const altId = useRef('')
+
+  const lesen = useCallback(async (schluessel: string) => {
+    return await pb.send('/einladung/lesen', {
+      method: 'POST', body: schluessel ? { token, schluessel } : { token }, requestKey: null,
+    }) as ServerAntwort
   }, [token])
 
-  async function loadToken() {
+  /** Übergang: Server ohne neuen Hook, die Kopie am Link lesen wie bisher (nur mit Schlüssel als Parameter) */
+  const altLaden = useCallback(async () => {
     try {
-      const result = await pb.collection('ausbildungen_einladungs_tokens').getFirstListItem(
-        pb.filter('token = {:t}', { t: token }), { requestKey: `inv-${Date.now()}` }
-      )
-      setRecord(result as unknown as TokenRecord)
-    } catch {
-      setError('Dieser Einladungslink ist ungültig oder abgelaufen.')
+      const r = await pb.collection('ausbildungen_einladungs_tokens').getFirstListItem(
+        pb.filter('token = {:t}', { t: token }), { query: { token }, requestKey: null })
+      altLink.current = r as unknown as AlterLink
+      setTermin(terminAusAltemLink(altLink.current))
+      setModus('alt')
+    } catch (err) {
+      setFehler({ text: meldungAusFehler(err) === TEXTE.verbindung ? TEXTE.verbindung : TEXTE.ungueltig, grund: '' })
+    }
+  }, [token])
+
+  const laden = useCallback(async () => {
+    if (!token) { setFehler({ text: TEXTE.ungueltig, grund: 'nicht_gefunden' }); setLoading(false); return }
+    // Antwort und Name der bisherigen Seite nicht mehr im Browser lassen (geteilte Geräte)
+    alteEintraegeEntfernen(token)
+    let m = merkerLaden()
+    try {
+      const schl = schluesselZumLink(m, token)
+      let res = await lesen(schl)
+      const t = terminAusServer(res.termin)
+      if (!t) throw Object.assign(new Error('Termin fehlt'), { status: 503, data: {} })
+      m = merkerMit(m, token, t.id)
+      // Neuer Link zu einem Termin, auf den dieser Browser schon geantwortet hat: mit dem Schlüssel noch einmal
+      const schlTermin = schluesselZumTermin(m, t.id)
+      if (schlTermin && schlTermin !== schl) res = await lesen(schlTermin)
+      const a = antwortAusServer(res.antwort)
+      // Schlüssel ohne Antwort am Server (die Verwaltung hat sie entfernt): vergessen
+      if (!a && schlTermin) m = merkerOhne(m, t.id)
+      merkerSpeichern(m)
+      setTermin(terminAusServer(res.termin) ?? t)
+      setAntwort(a)
+      setName(a?.name ?? '')
+      setModus('server')
+    } catch (err) {
+      if (routeFehlt(err)) await altLaden()
+      else setFehler({ text: meldungAusFehler(err), grund: grundVon(err) })
     } finally {
       setLoading(false)
     }
+  }, [token, lesen, altLaden])
+
+  useEffect(() => { laden() }, [laden])
+
+  /** Rückweg ohne jeden Hook (Server kennt /einladung/respond nicht): direkt in die Sammlung, wie bisher erlaubt */
+  async function ohneHook(n: string, status: Rueckmeldung): Promise<void> {
+    const r = altLink.current
+    if (!r) throw Object.assign(new Error('ohne Link'), { status: 404, data: {} })
+    const payload = { token, termin_id: r.termin_id, name: n, status, organization_id: organisationAmLink(r) }
+    if (altId.current) {
+      try { await pb.collection('ausbildungen_einladungen').update(altId.current, payload, { requestKey: null }); return } catch { /* neu anlegen */ }
+    }
+    const neu = await pb.collection('ausbildungen_einladungen').create(payload, { requestKey: null })
+    altId.current = neu.id
   }
 
-  async function respond(status: 'zusagen' | 'absagen') {
-    if (!name.trim()) { alert('Bitte gib deinen Namen ein.'); return }
-    if (!record || !token) return
+  async function respond(status: Rueckmeldung) {
+    const n = name.replace(/\s+/g, ' ').trim()
+    if (n.length < 2) { setHinweis(TEXTE.name); return }
+    if (!termin || !token || submitting) return
     setSubmitting(true)
-    const trimmedName = name.trim()
-    const payload = {
-      token, termin_id: record.termin_id, name: trimmedName, status,
-      organization_id: record.organization_id,
-    }
+    setHinweis('')
     try {
-      let saved: { id: string } | null = null
-
-      // 0. Bevorzugt: serverseitiger Upsert-Hook (aktualisiert sicher, geräteübergreifend)
-      try {
-        const res = await pb.send('/einladung/respond', {
-          method: 'POST',
-          body: { token, name: trimmedName, status },
-          requestKey: `rsvp-hook-${Date.now()}`,
-        }) as { id?: string; success?: boolean }
-        if (res?.success && res.id) saved = { id: res.id }
-      } catch { saved = null }
-
-      // 1. Fallback (Hook nicht verfügbar): bekannter Datensatz aus diesem Browser -> aktualisieren
-      const savedId = localStorage.getItem(`einladung_${token}_id`)
-      if (!saved && savedId) {
+      if (modus === 'alt') {
+        // Bisheriger Hook: nimmt Antworten an, kennt aber keinen Bearbeitungsschlüssel
         try {
-          saved = await pb.collection('ausbildungen_einladungen').update(savedId, payload, { requestKey: `rsvp-upd-${Date.now()}` })
-        } catch { saved = null }
+          const res = await pb.send('/einladung/respond', { method: 'POST', body: { token, name: n, status }, requestKey: null }) as ServerAntwort
+          if (res?.success !== true) throw Object.assign(new Error('nicht gespeichert'), { status: 503, data: {} })
+        } catch (err) {
+          if (!routeFehlt(err)) throw err
+          await ohneHook(n, status)
+        }
+        setAntwort({ name: n, status, geaendert: '' })
+        setBearbeiten(false)
+        return
       }
-
-      // 2. Sonst: bestehende Antwort gleichen Namens für diesen Token suchen
-      if (!saved) {
-        try {
-          const existing = await pb.collection('ausbildungen_einladungen').getFirstListItem(
-            `token = "${token}" && name = "${trimmedName.replace(/"/g, '')}"`,
-            { requestKey: `rsvp-find-${Date.now()}` }
-          )
-          saved = await pb.collection('ausbildungen_einladungen').update(existing.id, payload, { requestKey: `rsvp-upd2-${Date.now()}` })
-        } catch { saved = null }
-      }
-
-      // 3. Sonst: neu anlegen
-      if (!saved) {
-        saved = await pb.collection('ausbildungen_einladungen').create(payload, { requestKey: `rsvp-${Date.now()}` })
-      }
-
-      localStorage.setItem(`einladung_${token}`, status)
-      localStorage.setItem(`einladung_${token}_name`, trimmedName)
-      if (saved?.id) localStorage.setItem(`einladung_${token}_id`, saved.id)
-      setSubmitted(status)
-    } catch (e: any) {
-      alert('Fehler: ' + e.message)
+      const m = merkerLaden()
+      const schl = schluesselZumTermin(m, termin.id)
+      const res = await pb.send('/einladung/respond', {
+        method: 'POST', body: schl ? { token, name: n, status, schluessel: schl } : { token, name: n, status }, requestKey: null,
+      }) as ServerAntwort
+      const t = terminAusServer(res.termin) ?? termin
+      const neuSchl = typeof res.schluessel === 'string' ? res.schluessel : schl
+      merkerSpeichern(merkerMit(m, token, t.id, neuSchl))
+      setTermin(t)
+      setAntwort(antwortAusServer(res.antwort) ?? { name: n, status, geaendert: '' })
+      setBearbeiten(false)
+    } catch (err) {
+      const grund = grundVon(err)
+      const daten = (err as { data?: { termin?: unknown } })?.data
+      const t = terminAusServer(daten?.termin)
+      if (t) setTermin(t)
+      if (grund === 'ersetzt' || grund === 'nicht_gefunden') setFehler({ text: meldungAusFehler(err), grund })
+      else setHinweis(meldungAusFehler(err))
     } finally {
       setSubmitting(false)
     }
+  }
+
+  /** Auf einem geteilten Gerät: eine weitere Person antwortet, ohne die erste Antwort zu ändern */
+  function fuerAndere() {
+    if (termin && modus === 'server') merkerSpeichern(merkerOhne(merkerLaden(), termin.id))
+    altId.current = ''
+    setAntwort(null)
+    setName('')
+    setHinweis('')
+    setBearbeiten(false)
   }
 
   const page: React.CSSProperties = {
@@ -201,6 +281,7 @@ export default function Einladung() {
     justifyContent: 'center', padding: '32px 20px',
     fontFamily: "'Atkinson Hyperlegible', Georgia, serif",
   }
+  const karte: React.CSSProperties = { background: 'var(--lbf-card)', borderRadius: 16, maxWidth: 440, width: '100%', overflow: 'hidden', boxShadow: 'var(--lbf-shadow)' }
 
   if (loading) {
     return (
@@ -210,60 +291,74 @@ export default function Einladung() {
     )
   }
 
-  if (error) {
+  if (fehler || !termin) {
     return (
       <div style={page}>
         <Logo />
         <div style={{ background: 'var(--lbf-card)', borderRadius: 16, padding: '32px 28px', maxWidth: 400, width: '100%', textAlign: 'center', boxShadow: 'var(--lbf-shadow)', borderLeft: '3px solid rgba(var(--lbf-rot-rgb),0.25)' }}>
-          <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 8, color: 'var(--lbf-text)' }}>Link nicht gefunden</div>
-          <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 14 }}>{error}</div>
+          <div style={{ fontWeight: 700, fontSize: 17, marginBottom: 8, color: 'var(--lbf-text)' }}>
+            {fehler?.grund === 'ersetzt' ? 'Link nicht mehr gültig' : fehler?.grund === 'nicht_gefunden' || !fehler ? 'Link nicht gefunden' : 'Einladung nicht geladen'}
+          </div>
+          <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 14 }}>{fehler?.text ?? TEXTE.ungueltig}</div>
         </div>
       </div>
     )
   }
 
-  const startTime = fmtTime(record?.termin_datum)
-  const endTime = record?.termin_end_datum ? fmtTime(record.termin_end_datum) : ''
+  const offen = termin.zustand === 'offen'
+  const zeigeAntwort = !!antwort && (!bearbeiten || !offen)
 
-  if (submitted) {
+  // Termin abgesagt, abgeschlossen oder vorbei: kein Formular, keine Kalendereinträge
+  if (!offen) {
     return (
       <div style={page}>
         <Logo />
-        <div style={{ background: 'var(--lbf-card)', borderRadius: 16, maxWidth: 440, width: '100%', overflow: 'hidden', boxShadow: 'var(--lbf-shadow)' }}>
-          {/* Karten-Header */}
-          <div style={{ background: '#3d0408', padding: '28px 28px 24px' }}>
-            <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(253,232,216,0.45)', marginBottom: 10 }}>Einladung · Responda</div>
-            <div style={{ fontSize: 22, fontWeight: 800, fontStyle: 'italic', color: '#fde8d8', letterSpacing: '-0.02em', marginBottom: 14 }}>{record?.termin_name}</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>} text={fmtDate(record?.termin_datum)} />
-              {startTime && <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} text={`${startTime}${endTime ? ` – ${endTime}` : ''} Uhr`} />}
-              {record?.termin_ort && <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>} text={record.termin_ort} />}
-            </div>
+        <div style={karte}>
+          <TerminKopf termin={termin} />
+          <div style={{ padding: '28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <Hinweis text={ZUSTAND_TEXT[termin.zustand] ?? ZUSTAND_TEXT.vorbei} stark={termin.zustand === 'abgesagt'} />
+            {antwort && termin.zustand !== 'abgesagt' && (
+              <div style={{ fontSize: 13, fontStyle: 'italic', color: 'var(--warm-gray)' }}>
+                Deine Rückmeldung: {antwort.status === 'zusagen' ? 'zugesagt' : 'abgesagt'} ({antwort.name})
+              </div>
+            )}
           </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (zeigeAntwort && antwort) {
+    const zusage = antwort.status === 'zusagen'
+    return (
+      <div style={page}>
+        <Logo />
+        <div style={karte}>
+          <TerminKopf termin={termin} />
 
           <div style={{ padding: '28px', display: 'flex', flexDirection: 'column', gap: 24 }}>
             <div style={{ textAlign: 'center' }}>
               <div style={{
                 width: 56, height: 56, borderRadius: '50%', margin: '0 auto 14px',
-                background: submitted === 'zusagen' ? 'rgba(22,163,74,0.1)' : 'rgba(220,38,38,0.08)',
+                background: zusage ? 'rgba(22,163,74,0.1)' : 'rgba(220,38,38,0.08)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                border: `1.5px solid ${submitted === 'zusagen' ? '#16a34a' : '#dc2626'}`,
+                border: `1.5px solid ${zusage ? '#16a34a' : '#dc2626'}`,
               }}>
-                {submitted === 'zusagen'
+                {zusage
                   ? <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                   : <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 }
               </div>
               <div style={{ fontWeight: 800, fontSize: 20, fontStyle: 'italic', color: 'var(--lbf-text)', marginBottom: 4 }}>
-                {submitted === 'zusagen' ? 'Zugesagt' : 'Abgesagt'}
+                {zusage ? 'Zugesagt' : 'Abgesagt'}
               </div>
-              <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 13 }}>
-                {submitted === 'zusagen' ? 'Wir freuen uns auf dich!' : 'Schade, vielleicht beim nächsten Mal.'}
+              <div style={{ fontStyle: 'italic', color: 'var(--warm-gray)', fontSize: 13, overflowWrap: 'anywhere' }}>
+                {antwort.name ? `als ${antwort.name}. ` : ''}{zusage ? 'Wir freuen uns auf dich.' : 'Schade, vielleicht beim nächsten Mal.'}
               </div>
             </div>
-            {submitted === 'zusagen' && record && <CalendarButtons record={record} />}
+            {zusage && <CalendarButtons termin={termin} />}
             <button
-              onClick={() => setSubmitted(null)}
+              onClick={() => { setName(antwort.name); setHinweis(''); setBearbeiten(true) }}
               style={{
                 width: '100%', padding: '12px', borderRadius: 12,
                 border: '1px solid var(--lbf-border)', background: 'transparent',
@@ -274,7 +369,10 @@ export default function Einladung() {
               Antwort ändern
             </button>
             <div style={{ textAlign: 'center', fontSize: 12, fontStyle: 'italic', color: 'var(--warm-gray)', marginTop: -10 }}>
-              Du kannst deine Rückmeldung jederzeit anpassen.
+              Du kannst deine Rückmeldung bis zum Termin anpassen.{' '}
+              <button onClick={fuerAndere} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'var(--lbf-akzent)', textDecoration: 'underline', cursor: 'pointer' }}>
+                Für eine andere Person antworten
+              </button>
             </div>
           </div>
         </div>
@@ -282,35 +380,30 @@ export default function Einladung() {
     )
   }
 
+  const gesperrt = submitting || name.trim().length < 2
   return (
     <div style={page}>
       <Logo />
-      <div style={{ background: 'var(--lbf-card)', borderRadius: 16, maxWidth: 440, width: '100%', overflow: 'hidden', boxShadow: 'var(--lbf-shadow)' }}>
+      <div style={karte}>
 
-        {/* Karten-Header dunkelrot */}
-        <div style={{ background: '#3d0408', padding: '28px 28px 24px' }}>
-          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(253,232,216,0.45)', marginBottom: 10 }}>Einladung · Responda</div>
-          <div style={{ fontSize: 22, fontWeight: 800, fontStyle: 'italic', color: '#fde8d8', letterSpacing: '-0.02em', marginBottom: 14 }}>{record?.termin_name}</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>} text={fmtDate(record?.termin_datum)} />
-            {startTime && <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>} text={`${startTime}${endTime ? ` – ${endTime}` : ''} Uhr`} />}
-            {record?.termin_ort && <InfoRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>} text={record.termin_ort} />}
-          </div>
-        </div>
+        <TerminKopf termin={termin} />
 
         <div style={{ padding: '28px', display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {record?.termin_beschreibung && (
+          {termin.beschreibung && (
             <div style={{ borderTop: '0.5px solid var(--lbf-border-light)', paddingTop: 18 }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Details</div>
-              <p style={{ fontSize: 14, color: 'var(--lbf-text)', lineHeight: 1.65, margin: 0, opacity: 0.85 }}>{record.termin_beschreibung}</p>
+              <p style={{ fontSize: 14, color: 'var(--lbf-text)', lineHeight: 1.65, margin: 0, opacity: 0.85, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{termin.beschreibung}</p>
             </div>
           )}
 
           <div>
-            <label style={{ display: 'block', fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Dein Name</label>
+            <label htmlFor="einladung-name" style={{ display: 'block', fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Dein Name</label>
             <input
+              id="einladung-name"
               type="text"
               value={name}
+              maxLength={80}
+              autoComplete="name"
               onChange={e => setName(e.target.value)}
               placeholder="Vor- und Nachname"
               style={{
@@ -326,12 +419,12 @@ export default function Einladung() {
           <div style={{ display: 'flex', gap: 10 }}>
             <button
               onClick={() => respond('zusagen')}
-              disabled={submitting || !name.trim()}
+              disabled={gesperrt}
               style={{
                 flex: 1, padding: '13px', borderRadius: 12, border: 'none',
-                background: submitting || !name.trim() ? 'rgba(var(--lbf-rot-rgb),0.4)' : 'var(--lbf-akzent-grund)',
+                background: gesperrt ? 'rgba(var(--lbf-rot-rgb),0.4)' : 'var(--lbf-akzent-grund)',
                 color: '#fff', fontWeight: 700, fontSize: 15,
-                cursor: submitting || !name.trim() ? 'not-allowed' : 'pointer',
+                cursor: gesperrt ? 'not-allowed' : 'pointer',
                 fontFamily: 'inherit', fontStyle: 'italic',
               }}
             >
@@ -339,20 +432,26 @@ export default function Einladung() {
             </button>
             <button
               onClick={() => respond('absagen')}
-              disabled={submitting || !name.trim()}
+              disabled={gesperrt}
               style={{
                 flex: 1, padding: '13px', borderRadius: 12,
                 border: '1px solid var(--lbf-border)',
                 background: 'transparent',
                 color: 'var(--warm-gray)', fontWeight: 700, fontSize: 15,
-                cursor: submitting || !name.trim() ? 'not-allowed' : 'pointer',
-                opacity: submitting || !name.trim() ? 0.5 : 1,
+                cursor: gesperrt ? 'not-allowed' : 'pointer',
+                opacity: gesperrt ? 0.5 : 1,
                 fontFamily: 'inherit',
               }}
             >
               Absagen
             </button>
           </div>
+          {hinweis && <Hinweis text={hinweis} stark />}
+          {bearbeiten && antwort && (
+            <button onClick={() => { setBearbeiten(false); setHinweis('') }} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 13, fontStyle: 'italic', color: 'var(--warm-gray)', textDecoration: 'underline', cursor: 'pointer', alignSelf: 'center' }}>
+              Abbrechen
+            </button>
+          )}
         </div>
       </div>
 

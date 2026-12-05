@@ -34,3 +34,7 @@ lerna-debug.log*
 .env.local
 .env.production
 .claude/
+
+# Python (scripts/*.py)
+__pycache__/
+*.pyc

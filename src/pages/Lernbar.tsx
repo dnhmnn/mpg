@@ -8,13 +8,15 @@ import LernAssistent from '../components/LernAssistent'
 import EkgTrainer from '../components/EkgTrainer'
 import WissenBibliothek from '../components/WissenBibliothek'
 import Zwischenschirm from '../components/Zwischenschirm'
+import { pbFehlerText } from '../lib/pbFehler'
+// Rechenkern der Ausbildungen (Prüffälle in src/lib/__tests__/ausbildungen*.test.ts)
+import { parseDate, datumText, terminPhase, zeitMs, type TerminPhase } from '../lib/ausbildungen/zeit'
+import { htmlBereinigen, sichereAdresse } from '../lib/ausbildungen/html'
+import { quizFragenLesen, quizLesen, quizRichtig, type QuizAnzeige } from '../lib/ausbildungen/quiz'
+import { zusageSetzen } from '../lib/ausbildungen/rueckmeldung'
+import { RAHMEN_SANDBOX, videoEinbettung, videoErkennen } from '../lib/ausbildungen/video'
+import { googleKalenderLink, icsHerunterladen, type KalenderTermin } from '../lib/ausbildungen/kalender'
 
-function parseDate(str: string | null | undefined): Date {
-  if (!str) return new Date(NaN)
-  let s = str.trim().replace(' ', 'T')
-  if (!s.endsWith('Z') && !s.includes('+') && !/ [+-]\d{2}:\d{2}$/.test(s)) s += 'Z'
-  return new Date(s)
-}
 function fmtDate(str: string | null | undefined): string {
   const d = parseDate(str)
   if (isNaN(d.getTime())) return '–'
@@ -25,35 +27,58 @@ function fmtTime(str: string | null | undefined): string {
   if (isNaN(d.getTime())) return ''
   return d.toLocaleString('de-DE', { hour: '2-digit', minute: '2-digit' })
 }
-function toICSDate(str: string): string {
-  const d = parseDate(str)
-  if (isNaN(d.getTime())) return ''
-  return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z'
-}
 const EDITABLE_EXTS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf']
 
-function getVideoEmbed(url: string): string {
-  const yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/)
-  if (yt) return `https://www.youtube.com/embed/${yt[1]}?rel=0`
-  const vimeo = url.match(/vimeo\.com\/(\d+)/)
-  if (vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`
-  return url
+/** Adresse für den Video-Rahmen: nur YouTube und Vimeo, aus der Kennung neu gebaut (video.ts); sonst null */
+const getVideoEmbed = videoEinbettung
+
+/** Andere Videos (nicht YouTube oder Vimeo) nur als Link, nur http(s) */
+function videoLink(url: string | null | undefined): string | null {
+  const v = videoErkennen(url)
+  return v && v.art === 'link' ? v.adresse : null
 }
 
+/** Dateien eines Felds als Liste (PocketBase liefert bei einer Datei auch einen Text) */
+function dateiListe(roh: string | string[] | null | undefined): string[] {
+  return Array.isArray(roh) ? roh.filter(Boolean) : (roh ? [roh] : [])
+}
+
+/** JSON-Feld lesen; nicht lesbar → leer */
+function jsonLesen<T>(roh: unknown, leer: T): T {
+  if (roh === null || roh === undefined || roh === '') return leer
+  if (typeof roh !== 'string') return (Array.isArray(leer) ? (Array.isArray(roh) ? roh : leer) : (typeof roh === 'object' ? roh : leer)) as T
+  try {
+    const w = JSON.parse(roh)
+    if (Array.isArray(leer)) return (Array.isArray(w) ? w : leer) as T
+    return (w && typeof w === 'object' && !Array.isArray(w) ? w : leer) as T
+  } catch { return leer }
+}
+
+/** Gespeichertes Bild eines Buch-Blocks: Dateiname (neu), Platz im Feld (älter) oder frühere Adresse (nur http/https) */
+function bildAdresse(b: { collectionId: string; id: string }, bildArr: string[], blk: { bildDatei?: unknown; bildIdx?: unknown; bildExistingUrl?: unknown }): string | null {
+  if (typeof blk.bildDatei === 'string' && bildArr.includes(blk.bildDatei)) return pb.files.getURL(b, blk.bildDatei)
+  if (typeof blk.bildIdx === 'number' && bildArr[blk.bildIdx]) return pb.files.getURL(b, bildArr[blk.bildIdx])
+  return sichereAdresse(blk.bildExistingUrl)
+}
+
+// Was die Teilnehmenden sehen (Durchsicht 03.12.2026): Infos für Teilnehmer und Dateien „Für Teilnehmer“
+// (anhang, anhang_links). Nie lernkonzept oder dateien (Dozenten-Info), die Felder werden gar nicht geladen.
 interface Termin {
-  id: string; collectionId: string; name: string; description: string
+  id: string; collectionId: string; collectionName?: string; name: string; description: string
   start_datetime: string; end_datetime: string; location: string
   dozent: string; status: string
-  lernkonzept?: string
-  dateien?: string[]
-  anhang?: string[]
+  teilnehmer_info?: string
+  anhang?: string | string[]
+  anhang_links?: string
+  anhang_names?: string
 }
+const TERMIN_FELDER = 'id,collectionId,collectionName,name,description,start_datetime,end_datetime,location,dozent,status,teilnehmer_info,anhang,anhang_links,anhang_names'
 interface TerminDokument {
   id: string; collectionId: string; termin_id: string; name: string
   typ: 'dozent' | 'teilnehmer'; datei?: string; beschreibung?: string; created: string
 }
 interface TerminUser {
-  id: string; termin_id: string; teilnehmer_id: string; status: string
+  id: string; termin_id: string; teilnehmer_id: string; status: string; status_am?: string
 }
 interface Modul {
   id: string; name: string; beschreibung: string
@@ -74,15 +99,11 @@ interface Lernbeitrag {
 }
 
 function CalendarButtons({ termin }: { termin: Termin }) {
-  const start = toICSDate(termin.start_datetime)
-  const end = termin.end_datetime ? toICSDate(termin.end_datetime) : start
-  const googleUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(termin.name)}&dates=${start}/${end}&details=${encodeURIComponent(termin.description || '')}&location=${encodeURIComponent(termin.location || '')}`
-  function downloadICS() {
-    const ics = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Responda//Lernbar//DE','BEGIN:VEVENT',`DTSTART:${start}`,`DTEND:${end}`,`SUMMARY:${termin.name}`,`DESCRIPTION:${(termin.description||'').replace(/\n/g,'\\n')}`,`LOCATION:${termin.location||''}`,'END:VEVENT','END:VCALENDAR'].join('\r\n')
-    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }))
-    const a = document.createElement('a'); a.href = url; a.download = `${termin.name.replace(/\s+/g,'_')}.ics`; a.click()
-    URL.revokeObjectURL(url)
-  }
+  // Kalendereintrag mit UID und DTSTAMP, ohne Ende 2 Stunden (kalender.ts)
+  const kt: KalenderTermin = { id: termin.id, name: termin.name, beginn: termin.start_datetime, ende: termin.end_datetime, ort: termin.location, beschreibung: termin.description }
+  const googleUrl = googleKalenderLink(kt)
+  if (!googleUrl) return null
+  function downloadICS() { icsHerunterladen(kt) }
   return (
     <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
       <a href={googleUrl} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--lbf-border)', background: 'var(--lbf-card)', color: 'var(--lbf-text)', fontWeight: 600, fontSize: 12, textDecoration: 'none', fontFamily: 'inherit' }}>
@@ -139,6 +160,12 @@ export default function Lernbar() {
   const [progress, setProgress] = useState<ModulProgress[]>([])
   const [beitraege, setBeitraege] = useState<Lernbeitrag[]>([])
   const [loading, setLoading] = useState(true)
+  // Was beim Laden scheiterte (Durchsicht: Ladefehler sahen aus wie „keine Termine zugewiesen“)
+  const [ladeFehler, setLadeFehler] = useState<{ termine?: string; module?: string; beitraege?: string }>({})
+  const [laeuft, setLaeuft] = useState(false)
+  // Kurzlebiger Schlüssel für Dateien (pb.files.getToken), nie das Anmelde-Token in einer Adresse
+  const [dateiToken, setDateiToken] = useState('')
+  const meldungTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
   const [feedQuizState, setFeedQuizState] = useState<Record<string, { selected: number | null; submitted: boolean }>>({})
   const [detailTermin, setDetailTermin] = useState<Termin | null>(null)
@@ -161,79 +188,125 @@ export default function Lernbar() {
   const [quizResults, setQuizResults] = useState({ correct: 0, total: 0 })
 
   useEffect(() => { if (user) loadData() }, [user])
+  useEffect(() => () => { if (meldungTimer.current) clearTimeout(meldungTimer.current) }, [])
+
+  // Datei-Schlüssel holen, solange die Details eines Termins offen sind (Dateien „Für Teilnehmer“)
+  useEffect(() => {
+    if (!detailTermin) return
+    let aus = false
+    const holen = () => pb.files.getToken({ requestKey: null }).then(t => { if (!aus) setDateiToken(t) }).catch(() => { if (!aus) setDateiToken('') })
+    holen()
+    const takt = setInterval(holen, 90_000)
+    return () => { aus = true; clearInterval(takt) }
+  }, [detailTermin?.id])
 
   function showMsg(text: string, type: 'success' | 'error') {
+    // Ein Timer: eine spätere Meldung wird nicht von der Uhr einer früheren weggenommen; Fehler stehen länger
+    if (meldungTimer.current) clearTimeout(meldungTimer.current)
     setMessage({ text, type })
-    setTimeout(() => setMessage(null), 3000)
+    meldungTimer.current = setTimeout(() => setMessage(null), type === 'error' ? 8000 : 3000)
   }
+
+  /** Filter „feld = a || feld = b …“ mit Platzhaltern (pb.filter), nie Werte in den Text geklebt */
+  function einerVon(feld: string, ids: string[]): string {
+    const werte: Record<string, string> = {}
+    ids.forEach((id, i) => { werte['v' + i] = id })
+    return pb.filter(ids.map((_, i) => `${feld} = {:v${i}}`).join(' || '), werte)
+  }
+
+  /** Fehlt eine Sammlung am Server (404), ist sie leer; alles andere ist ein Ladefehler */
+  const fehltSammlung = (e: unknown) => (e as { status?: number })?.status === 404
 
   async function loadData() {
+    if (!user) return
     setLoading(true)
+    const fehler: { termine?: string; module?: string; beitraege?: string } = {}
+    const ich = user.id
+    // Termine und Unterlagen
     try {
-      const tuRecords = await pb.collection('ausbildungen_termine_user').getFullList({
-        filter: `teilnehmer_id = "${user!.id}"`, requestKey: `lb-tu-${Date.now()}`
+      const tuRecords = await pb.collection('ausbildungen_termine_user').getFullList<TerminUser>({
+        filter: pb.filter('teilnehmer_id = {:ich}', { ich }), requestKey: null,
       })
-      setTerminUser(tuRecords as any)
-      const terminIds = [...new Set((tuRecords as any[]).map(r => r.termin_id))]
+      setTerminUser(tuRecords)
+      const terminIds = [...new Set(tuRecords.map(r => r.termin_id).filter(Boolean))]
       if (terminIds.length > 0) {
-        const tr = await pb.collection('ausbildungen_termine').getFullList({
-          filter: terminIds.map(id => `id = "${id}"`).join(' || '), sort: 'start_datetime', requestKey: `lb-termine-${Date.now()}`
+        const tr = await pb.collection('ausbildungen_termine').getFullList<Termin>({
+          filter: einerVon('id', terminIds), sort: 'start_datetime', fields: TERMIN_FELDER, requestKey: null,
         })
-        setTermine(tr as any)
+        setTermine(tr)
         try {
-          const dr = await pb.collection('ausbildungen_dokumente').getFullList({
-            filter: `typ = "teilnehmer" && (${terminIds.map(id => `termin_id = "${id}"`).join(' || ')})`,
-            requestKey: `lb-dokumente-${Date.now()}`
+          const dr = await pb.collection('ausbildungen_dokumente').getFullList<TerminDokument>({
+            filter: `typ = "teilnehmer" && (${einerVon('termin_id', terminIds)})`,
+            requestKey: null,
           })
-          setTerminDokumente(dr as any)
-        } catch (e: any) { console.error('ausbildungen_dokumente Fehler:', e?.message) }
-      }
-      const pr = await pb.collection('ausbildungen_module_progress').getFullList({
-        filter: `teilnehmer_id = "${user!.id}"`, requestKey: `lb-progress-${Date.now()}`
+          setTerminDokumente(dr)
+        } catch (e) { if (!fehltSammlung(e)) fehler.termine = 'Unterlagen: ' + pbFehlerText(e) }
+      } else setTermine([])
+    } catch (e) {
+      if (!fehltSammlung(e)) fehler.termine = pbFehlerText(e)
+    }
+    // Module
+    try {
+      const pr = await pb.collection('ausbildungen_module_progress').getFullList<ModulProgress>({
+        filter: pb.filter('teilnehmer_id = {:ich}', { ich }), requestKey: null,
       })
-      setProgress(pr as any)
-      const modulIds = [...new Set((pr as any[]).map(r => r.modul_id))]
+      setProgress(pr)
+      const modulIds = [...new Set(pr.map(r => r.modul_id).filter(Boolean))]
       if (modulIds.length > 0) {
-        const mr = await pb.collection('ausbildungen_module').getFullList({
-          filter: modulIds.map(id => `id = "${id}"`).join(' || '), requestKey: `lb-module-${Date.now()}`
+        const mr = await pb.collection('ausbildungen_module').getFullList<Modul>({ filter: einerVon('id', modulIds), requestKey: null })
+        setModule(mr)
+      } else setModule([])
+    } catch (e) {
+      if (!fehltSammlung(e)) fehler.module = pbFehlerText(e)
+    }
+    // Beiträge der eigenen Organisation
+    try {
+      if (user.organization_id) {
+        const br = await pb.collection('lernbar_beitraege').getFullList<Lernbeitrag>({
+          filter: pb.filter('organisation_id = {:org}', { org: user.organization_id }), sort: '-gepinnt,-created', requestKey: null,
         })
-        setModule(mr as any)
+        setBeitraege(br)
       }
-      try {
-        if (user?.organization_id) {
-          const br = await pb.collection('lernbar_beitraege').getFullList({
-            filter: `organisation_id = "${user!.organization_id}"`, sort: '-gepinnt,-created', requestKey: `lb-beitraege-${Date.now()}`
-          })
-          setBeitraege(br as any)
-        }
-      } catch (e: any) {
-        console.error('lernbar_beitraege Fehler:', e?.message, e?.data)
-      }
-    } catch (e: any) { console.error(e) }
-    finally { setLoading(false) }
+    } catch (e) {
+      if (!fehltSammlung(e)) fehler.beitraege = pbFehlerText(e)
+    }
+    setLadeFehler(fehler)
+    setLoading(false)
   }
 
-  async function updateTerminStatus(terminUserId: string, status: 'zugesagt' | 'abgesagt') {
+  /** Zu- oder Absage: mit Zeitpunkt (status_am), damit sie gegen ältere Antworten über den Link gewinnt */
+  async function updateTerminStatus(terminUserId: string, status: 'zugesagt' | 'abgesagt'): Promise<boolean> {
+    if (laeuft) return false
+    setLaeuft(true)
     try {
-      await pb.collection('ausbildungen_termine_user').update(terminUserId, { status }, { requestKey: `tu-${Date.now()}` })
-      setTerminUser(prev => prev.map(t => t.id === terminUserId ? { ...t, status } : t))
-      showMsg(status === 'zugesagt' ? 'Zugesagt!' : 'Abgesagt', 'success')
-    } catch (e: any) { showMsg('Fehler: ' + e.message, 'error') }
+      const rec = await pb.collection('ausbildungen_termine_user').update<TerminUser>(terminUserId, zusageSetzen(status, Date.now()), { requestKey: null })
+      setTerminUser(prev => prev.map(t => t.id === terminUserId ? { ...t, ...rec } : t))
+      showMsg(status === 'zugesagt' ? 'Zugesagt' : 'Abgesagt', 'success')
+      return true
+    } catch (e) {
+      showMsg('Nicht gespeichert: ' + pbFehlerText(e), 'error')
+      return false
+    } finally { setLaeuft(false) }
   }
 
   async function markModulDone(progressId: string) {
     try {
-      await pb.collection('ausbildungen_module_progress').update(progressId, {
+      const rec = await pb.collection('ausbildungen_module_progress').update<ModulProgress>(progressId, {
         abgeschlossen_am: new Date().toISOString(), fortschritt_prozent: 100
-      }, { requestKey: `mod-${Date.now()}` })
-      setProgress(prev => prev.map(p => p.id === progressId ? { ...p, abgeschlossen_am: new Date().toISOString(), fortschritt_prozent: 100 } : p))
-      showMsg('Modul abgeschlossen!', 'success')
-    } catch (e: any) { showMsg('Fehler: ' + e.message, 'error') }
+      }, { requestKey: null })
+      setProgress(prev => prev.map(p => p.id === progressId ? { ...p, ...rec } : p))
+      showMsg('Modul abgeschlossen', 'success')
+    } catch (e) { showMsg('Nicht gespeichert: ' + pbFehlerText(e), 'error') }
   }
 
-  const doneMods = progress.filter(p => p.abgeschlossen_am).length
-  const upcomingTermine = termine.filter(t => t.status !== 'abgeschlossen' && t.status !== 'abgesagt')
-  const pastTermine = termine.filter(t => t.status === 'abgeschlossen')
+  // Nur Fortschritte, deren Modul geladen ist (sonst zählten fehlende Module mit)
+  const sichtbarerFortschritt = progress.filter(p => module.some(m => m.id === p.modul_id))
+  const doneMods = sichtbarerFortschritt.filter(p => p.abgeschlossen_am).length
+  // Bevorstehend und laufend nach der Uhr, nicht nur nach dem Status (zeit.ts, terminPhase)
+  const jetzt = Date.now()
+  const phaseVon = (t: Termin): TerminPhase => terminPhase(t, jetzt)
+  const offenePhase = (p: TerminPhase) => p === 'bevorstehend' || p === 'laufend'
+  const upcomingTermine = termine.filter(t => offenePhase(phaseVon(t)))
 
   if (authLoading || loading) return <Zwischenschirm />
 
@@ -242,7 +315,8 @@ export default function Lernbar() {
     const mod = module.find(m => m.id === playerProgress.modul_id)
     if (!mod) { setPlayerProgress(null); return null }
     const rawInhalte = mod.inhalte
-    const blocks = ([...(Array.isArray(rawInhalte) ? rawInhalte : (() => { try { return JSON.parse(rawInhalte as any) } catch { return [] } })()) || []]).sort((a: any, b: any) => a.reihenfolge - b.reihenfolge)
+    // Reihenfolge wie in der Verwaltung (reihenfolge, bei Gleichstand der Platz in der Liste)
+    const blocks = jsonLesen<any[]>(rawInhalte, []).map((b, i) => ({ b, i })).sort((x, y) => (Number(x.b?.reihenfolge) - Number(y.b?.reihenfolge)) || (x.i - y.i)).map(x => x.b)
     const totalBlocks = blocks.length
     const isLast = typeof playerStep === 'number' && playerStep === totalBlocks - 1
     const passPercent = mod.min_pass_percent ?? 100
@@ -349,14 +423,8 @@ export default function Lernbar() {
 
           {/* Quiz Block */}
           {!modulFailed && currentBlock?.typ === 'quiz' && (() => {
-            let quizData: { fragen: { frage: string; antworten: string[]; richtige: number }[] } = { fragen: [] }
-            try {
-              const raw = currentBlock.inhalt
-              const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-              if (parsed && Array.isArray(parsed.fragen)) quizData = parsed
-              else if (parsed?.frage) quizData = { fragen: [parsed] }
-            } catch {}
-            const fragen = quizData.fragen || []
+            // Fragen über quiz.ts: leere Antworten fallen weg, die richtige verrutscht dabei nicht
+            const fragen: QuizAnzeige[] = quizFragenLesen(currentBlock.inhalt)
             const currentFrage = fragen[quizFrageIdx]
             const isLastFrage = quizFrageIdx >= fragen.length - 1
             if (!currentFrage) return (
@@ -364,8 +432,9 @@ export default function Lernbar() {
                 {isLast ? 'Abschließen' : 'Weiter'}
               </button>
             )
-            const antworten: string[] = Array.isArray(currentFrage.antworten) ? currentFrage.antworten : []
-            const richtige = Number(currentFrage.richtige)
+            const antworten: string[] = currentFrage.antworten
+            // Ohne gültige Markierung ist keine Antwort richtig (null), statt still eine falsche zu werten
+            const richtige = currentFrage.richtige ?? -1
             return (
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 10 }}>
@@ -391,7 +460,7 @@ export default function Lernbar() {
                 </div>
                 {!quizSubmitted ? (
                   <button disabled={quizSelected === null}
-                    onClick={() => { setQuizResults(prev => ({ correct: prev.correct + (quizSelected === richtige ? 1 : 0), total: prev.total + 1 })); setQuizSubmitted(true) }}
+                    onClick={() => { setQuizResults(prev => ({ correct: prev.correct + (quizRichtig(currentFrage, quizSelected) ? 1 : 0), total: prev.total + 1 })); setQuizSubmitted(true) }}
                     style={{ width: '100%', padding: 16, borderRadius: 12, border: 'none', background: quizSelected === null ? 'var(--warm-bg)' : 'var(--lbf-akzent-grund)', color: quizSelected === null ? 'var(--warm-gray)' : '#fff', fontWeight: 700, fontSize: 16, cursor: quizSelected === null ? 'not-allowed' : 'pointer', fontFamily: 'inherit' }}>
                     Antworten
                   </button>
@@ -420,7 +489,7 @@ export default function Lernbar() {
 
         {/* Toast */}
         {message && (
-          <div style={{ position: 'fixed', bottom: 32, left: '50%', transform: 'translateX(-50%)', zIndex: 9999, padding: '12px 20px', borderRadius: 12, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', background: message.type === 'success' ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: `1px solid ${message.type === 'success' ? '#bbf7d0' : '#fecaca'}`, color: message.type === 'success' ? 'var(--lbf-ok-text)' : 'var(--lbf-fehler-text-2)', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+          <div role={message.type === 'error' ? 'alert' : 'status'} style={{ position: 'fixed', bottom: 32, left: '50%', transform: 'translateX(-50%)', zIndex: 9999, padding: '12px 20px', borderRadius: 12, fontSize: 14, fontWeight: 600, whiteSpace: 'normal', width: 'max-content', maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', background: message.type === 'success' ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: `1px solid ${message.type === 'success' ? '#bbf7d0' : '#fecaca'}`, color: message.type === 'success' ? 'var(--lbf-ok-text)' : 'var(--lbf-fehler-text-2)', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
             {message.text}
           </div>
         )}
@@ -439,7 +508,7 @@ export default function Lernbar() {
     try { const p = JSON.parse(raw); return p?.frage ? p : null } catch { return null }
   }
 
-  const lernbarBadge = upcomingTermine.length + (progress.length - doneMods)
+  const lernbarBadge = upcomingTermine.length + (sichtbarerFortschritt.length - doneMods)
 
   const allBibTags = [...new Set(beitraege.flatMap(b => parseTags(b.tags)))]
   const filteredBeitraege = beitraege.filter(b => {
@@ -471,7 +540,7 @@ export default function Lernbar() {
     },
     {
       id: 'module' as const, label: 'Module',
-      badge: progress.length - doneMods,
+      badge: sichtbarerFortschritt.length - doneMods,
       icon: <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
     },
     {
@@ -531,8 +600,7 @@ export default function Lernbar() {
               outer: for (const page of bInhalt.pages as any[]) {
                 for (const blk of (page.blocks || []) as any[]) {
                   if (blk.id === bInhalt.cover_block_id && blk.type === 'bild') {
-                    if (blk.bildIdx !== undefined && bildArr2[blk.bildIdx]) bildUrl = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bildArr2[blk.bildIdx]}`
-                    else if (blk.bildExistingUrl) bildUrl = blk.bildExistingUrl
+                    bildUrl = bildAdresse(b, bildArr2, blk)
                     break outer
                   }
                 }
@@ -540,7 +608,7 @@ export default function Lernbar() {
             }
             if (!bildUrl) {
               const first = bildArr2[0]
-              if (first) bildUrl = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${first}`
+              if (first) bildUrl = pb.files.getURL(b, first)
             }
             const cfg = bookColor
               ? (() => { const r = parseInt(bookColor.slice(1,3),16), g = parseInt(bookColor.slice(3,5),16), bv = parseInt(bookColor.slice(5,7),16); return { bg: `linear-gradient(165deg, ${bookColor} 0%, rgb(${Math.round(r*.55)},${Math.round(g*.55)},${Math.round(bv*.55)}) 100%)`, spine: 'rgba(0,0,0,0.3)', label: '' } })()
@@ -601,7 +669,13 @@ export default function Lernbar() {
               {/* Nachschlagewerk-Regal (Wissensbasis) — über dieselbe Suche/Tags gefiltert */}
               <WissenBibliothek organizationId={user?.organization_id || ''} search={bibSearch} activeTag={bibActiveTag} />
 
-              {filteredBeitraege.length === 0 && (
+              {ladeFehler.beitraege && (
+                <div role="alert" style={{ background: 'var(--lbf-fehler-grund)', color: 'var(--lbf-fehler-text-2)', borderRadius: 12, padding: '12px 14px', fontSize: 14, marginBottom: 12 }}>
+                  Beiträge nicht geladen: {ladeFehler.beitraege}{' '}
+                  <button onClick={() => loadData()} style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14 }}>Erneut laden</button>
+                </div>
+              )}
+              {!ladeFehler.beitraege && filteredBeitraege.length === 0 && (
                 <div style={{ textAlign: 'center', color: 'var(--warm-gray)', padding: '64px 16px 24px', fontSize: 15, fontStyle: 'italic' }}>
                   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(var(--lbf-rot-rgb),0.2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: '0 auto 12px' }}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                   {bibSearch || bibActiveTag ? 'Keine Treffer' : 'Noch keine Beiträge'}
@@ -627,20 +701,35 @@ export default function Lernbar() {
         {/* ── TERMINE (Timeline) ── */}
         {tab === 'termine' && (
           <div>
-            {termine.length === 0 && (
+            {ladeFehler.termine && (
+              <div role="alert" style={{ background: 'var(--lbf-fehler-grund)', color: 'var(--lbf-fehler-text-2)', borderRadius: 12, padding: '12px 14px', fontSize: 14, marginBottom: 12 }}>
+                Termine nicht vollständig geladen: {ladeFehler.termine}{' '}
+                <button onClick={() => loadData()} style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14 }}>Erneut laden</button>
+              </div>
+            )}
+            {!ladeFehler.termine && termine.length === 0 && (
               <div style={{ textAlign: 'center', color: 'var(--warm-gray)', padding: '64px 0 24px', fontSize: 15, fontStyle: 'italic' }}>
                 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(var(--lbf-rot-rgb),0.2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: '0 auto 12px' }}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                 Keine Termine zugewiesen
               </div>
             )}
             {termine.length > 0 && (() => {
-              const upcoming = termine.filter(t => t.status !== 'abgeschlossen')
-              const past = termine.filter(t => t.status === 'abgeschlossen')
+              // Gruppen und Knöpfe aus derselben Rechnung wie der Zähler (terminPhase): abgesagte und vergangene
+              // Termine stehen nie unter „Bevorstehend“ und haben keinen Zusagen-Knopf
+              const start = (t: Termin) => zeitMs(t.start_datetime) ?? 0
+              const upcoming = termine.filter(t => offenePhase(phaseVon(t))).sort((a, b) => start(a) - start(b))
+              const past = termine.filter(t => phaseVon(t) === 'vorbei').sort((a, b) => start(b) - start(a))
+              const abgesagt = termine.filter(t => phaseVon(t) === 'abgesagt').sort((a, b) => start(b) - start(a))
 
               const renderCard = (termin: Termin) => {
                 const tu = terminUser.find(t => t.termin_id === termin.id)
-                const cfg = tu ? statusConfig[tu.status] : null
-                const isPast = termin.status === 'abgeschlossen'
+                const phase = phaseVon(termin)
+                const offen = offenePhase(phase)
+                const cfg = phase === 'abgesagt'
+                  ? { label: 'Termin abgesagt', bg: 'rgba(var(--lbf-grau-rgb),0.12)', color: 'var(--warm-gray)' }
+                  : phase === 'laufend' ? { label: 'Läuft', bg: 'rgba(217,119,6,0.12)', color: '#b45309' }
+                  : tu ? statusConfig[tu.status] : null
+                const isPast = !offen
                 const startTime = fmtTime(termin.start_datetime)
                 const endTime = termin.end_datetime ? fmtTime(termin.end_datetime) : ''
                 const d = parseDate(termin.start_datetime)
@@ -648,7 +737,7 @@ export default function Lernbar() {
                 const monthName = isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { month: 'short' }).replace('.', '').toUpperCase()
                 const weekday = isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '').toUpperCase()
                 const stripColor = tu?.status === 'zugesagt' ? '#16a34a' : tu?.status === 'abgesagt' ? '#dc2626' : 'var(--lbf-akzent)'
-                const hasActions = tu && (tu.status === 'eingeladen' || tu.status === 'abgesagt' || tu.status === 'zugesagt') && !isPast
+                const hasActions = !!tu && offen && (tu.status === 'eingeladen' || tu.status === 'abgesagt' || tu.status === 'zugesagt' || !tu.status)
 
                 return (
                   <div key={termin.id} onClick={() => setDetailTermin(termin)} style={{ background: 'var(--lbf-card)', borderRadius: 12, boxShadow: '0 1px 5px rgba(0,0,0,0.08)', overflow: 'hidden', cursor: 'pointer', opacity: isPast ? 0.6 : 1 }}>
@@ -666,7 +755,7 @@ export default function Lernbar() {
                       {/* Content */}
                       <div style={{ flex: 1, padding: '12px 14px', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-                          <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--lbf-text)', lineHeight: 1.3 }}>{termin.name}</div>
+                          <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--lbf-text)', lineHeight: 1.3, textDecoration: phase === 'abgesagt' ? 'line-through' : 'none' }}>{termin.name}</div>
                           {cfg && (
                             <span style={{ flexShrink: 0, padding: '2px 8px', borderRadius: 99, background: cfg.bg, color: cfg.color, fontWeight: 700, fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                               {cfg.label}
@@ -690,20 +779,20 @@ export default function Lernbar() {
                     </div>
 
                     {/* Action area */}
-                    <div style={{ borderTop: '0.5px solid var(--lbf-border-light)', padding: '8px 12px', background: 'var(--lbf-fuss)', display: 'flex', alignItems: 'center', gap: 8 }} onClick={e => e.stopPropagation()}>
-                      {hasActions && tu.status !== 'zugesagt' && (
-                        <button onClick={() => updateTerminStatus(tu.id, 'zugesagt')}
+                    <div style={{ borderTop: '0.5px solid var(--lbf-border-light)', padding: '8px 12px', background: 'var(--lbf-fuss)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
+                      {hasActions && tu!.status !== 'zugesagt' && (
+                        <button onClick={() => updateTerminStatus(tu!.id, 'zugesagt')} disabled={laeuft}
                           style={{ padding: '6px 14px', borderRadius: 8, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>
                           Zusagen
                         </button>
                       )}
-                      {hasActions && tu.status !== 'abgesagt' && (
-                        <button onClick={() => updateTerminStatus(tu.id, 'abgesagt')}
+                      {hasActions && tu!.status !== 'abgesagt' && (
+                        <button onClick={() => updateTerminStatus(tu!.id, 'abgesagt')} disabled={laeuft}
                           style={{ padding: '6px 14px', borderRadius: 8, border: '1px solid rgba(var(--lbf-rot-rgb),0.2)', background: 'transparent', color: 'var(--warm-gray)', fontWeight: 600, fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>
                           Absagen
                         </button>
                       )}
-                      {tu?.status === 'zugesagt' && !isPast && (
+                      {tu?.status === 'zugesagt' && offen && (
                         <div style={{ display: 'flex', gap: 6 }}>
                           <CalendarButtons termin={termin} />
                         </div>
@@ -717,20 +806,17 @@ export default function Lernbar() {
                 )
               }
 
+              const abschnitt = (titel: string, liste: Termin[], erster: boolean, akzent: boolean) => liste.length > 0 && (
+                <>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: akzent ? 'var(--lbf-akzent)' : 'var(--warm-gray)', textTransform: 'uppercase', letterSpacing: '0.14em', paddingLeft: 2, marginTop: erster ? 0 : 8, marginBottom: 2 }}>{titel}</div>
+                  {liste.map(renderCard)}
+                </>
+              )
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {upcoming.length > 0 && (
-                    <>
-                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', paddingLeft: 2, marginBottom: 2 }}>Bevorstehend</div>
-                      {upcoming.map(renderCard)}
-                    </>
-                  )}
-                  {past.length > 0 && (
-                    <>
-                      <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--warm-gray)', textTransform: 'uppercase', letterSpacing: '0.14em', paddingLeft: 2, marginTop: upcoming.length > 0 ? 8 : 0, marginBottom: 2 }}>Vergangen</div>
-                      {past.map(renderCard)}
-                    </>
-                  )}
+                  {abschnitt('Bevorstehend', upcoming, true, true)}
+                  {abschnitt('Vergangen', past, upcoming.length === 0, false)}
+                  {abschnitt('Abgesagt', abgesagt, upcoming.length === 0 && past.length === 0, false)}
                 </div>
               )
             })()}
@@ -740,21 +826,27 @@ export default function Lernbar() {
         {/* ── MODULE ── */}
         {tab === 'module' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {progress.length === 0 && (
+            {ladeFehler.module && (
+              <div role="alert" style={{ background: 'var(--lbf-fehler-grund)', color: 'var(--lbf-fehler-text-2)', borderRadius: 12, padding: '12px 14px', fontSize: 14 }}>
+                Module nicht geladen: {ladeFehler.module}{' '}
+                <button onClick={() => loadData()} style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14 }}>Erneut laden</button>
+              </div>
+            )}
+            {!ladeFehler.module && sichtbarerFortschritt.length === 0 && (
               <div style={{ textAlign: 'center', color: 'var(--warm-gray)', padding: '64px 0 24px', fontSize: 15, fontStyle: 'italic' }}>
                 <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="rgba(var(--lbf-rot-rgb),0.2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', margin: '0 auto 12px' }}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                 Noch keine Lernmodule zugewiesen
               </div>
             )}
-            {progress.length > 0 && (
+            {sichtbarerFortschritt.length > 0 && (
               <div style={{ background: 'var(--lbf-card)', borderRadius: 12, padding: '16px 18px', boxShadow: 'var(--lbf-shadow)', marginBottom: 8 }}>
                 <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 10 }}>Gesamtfortschritt</div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--lbf-text)' }}>{doneMods} von {progress.length} abgeschlossen</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--lbf-akzent)', fontStyle: 'italic' }}>{Math.round((doneMods / progress.length) * 100)}%</span>
+                  <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--lbf-text)' }}>{doneMods} von {sichtbarerFortschritt.length} abgeschlossen</span>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--lbf-akzent)', fontStyle: 'italic' }}>{Math.round((doneMods / sichtbarerFortschritt.length) * 100)}%</span>
                 </div>
                 <div style={{ background: 'var(--lbf-border-light)', borderRadius: 99, height: 4 }}>
-                  <div style={{ background: 'var(--lbf-akzent)', borderRadius: 99, height: 4, width: `${Math.round((doneMods / progress.length) * 100)}%`, transition: 'width 0.4s' }} />
+                  <div style={{ background: 'var(--lbf-akzent)', borderRadius: 99, height: 4, width: `${Math.round((doneMods / sichtbarerFortschritt.length) * 100)}%`, transition: 'width 0.4s' }} />
                 </div>
               </div>
             )}
@@ -784,7 +876,7 @@ export default function Lernbar() {
                   </div>
                   {isDone && (
                     <div style={{ padding: '0 16px 12px', fontSize: 11, color: '#059669', fontStyle: 'italic' }}>
-                      Abgeschlossen am {new Date(p.abgeschlossen_am!).toLocaleDateString('de-DE')}
+                      Abgeschlossen am {datumText(p.abgeschlossen_am)}
                     </div>
                   )}
                 </div>
@@ -817,7 +909,7 @@ export default function Lernbar() {
 
       {/* Toast */}
       {message && (
-        <div style={{ position: 'fixed', bottom: 'calc(76px + env(safe-area-inset-bottom))', left: '50%', transform: 'translateX(-50%)', zIndex: 9999, padding: '12px 20px', borderRadius: 12, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', background: message.type === 'success' ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: `1px solid ${message.type === 'success' ? '#bbf7d0' : '#fecaca'}`, color: message.type === 'success' ? 'var(--lbf-ok-text)' : 'var(--lbf-fehler-text-2)', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
+        <div role={message.type === 'error' ? 'alert' : 'status'} style={{ position: 'fixed', bottom: 'calc(76px + env(safe-area-inset-bottom))', left: '50%', transform: 'translateX(-50%)', zIndex: 9999, padding: '12px 20px', borderRadius: 12, fontSize: 14, fontWeight: 600, whiteSpace: 'normal', width: 'max-content', maxWidth: 'calc(100vw - 32px)', boxSizing: 'border-box', background: message.type === 'success' ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: `1px solid ${message.type === 'success' ? '#bbf7d0' : '#fecaca'}`, color: message.type === 'success' ? 'var(--lbf-ok-text)' : 'var(--lbf-fehler-text-2)', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' }}>
           {message.text}
         </div>
       )}
@@ -829,24 +921,26 @@ export default function Lernbar() {
       {openBook && (() => {
         const b = openBook
         const tags = parseTags(b.tags)
-        const bildFirst = Array.isArray(b.bild) ? b.bild[0] : b.bild
-        const bildUrl = bildFirst ? `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bildFirst}` : null
+        const bildFirst = dateiListe(b.bild)[0]
+        const bildUrl = bildFirst ? pb.files.getURL(b, bildFirst) : null
         const qs = feedQuizState[b.id] || { selected: null, submitted: false }
-        const quiz = parseQuiz(b.quiz_daten)
+        // Einzelne Quizfrage älterer Beiträge über quiz.ts (leere Antworten fallen weg, Markierung wandert mit)
+        const quizRoh = parseQuiz(b.quiz_daten)
+        const quiz = quizRoh ? quizLesen(quizRoh) : null
         const initials = (b.erstellt_von_name || 'R').split(' ').map((w: string) => w[0]).slice(0, 2).join('').toUpperCase()
         // accent bleibt Hex: wird zusammengesetzt (`${accent}88`) und kann eine Nutzerfarbe des Buchs sein
         const ACCENT: Record<string, string> = { text: '#600812', bild: '#7c2d12', video: '#065f46', quiz: '#1e3a8a' }
         const typeLabel = b.typ === 'quiz' ? 'Quiz' : b.typ === 'video' ? 'Video' : b.typ === 'bild' ? 'Bild' : 'Text'
 
         // Detect v2 rich content format
-        let richPages: { id: string; blocks: { id: string; type: string; text?: string; bildIdx?: number; bildExistingUrl?: string; videoUrl?: string; quizFrage?: string; quizAntworten?: string[]; quizRichtige?: number }[] }[] | null = null
+        let richPages: { id: string; blocks: { id: string; type: string; text?: string; bildDatei?: string; bildIdx?: number; bildExistingUrl?: string; videoUrl?: string; quizFrage?: string; quizAntworten?: string[]; quizRichtige?: number }[] }[] | null = null
         let readerColor: string | null = null
         let readerPattern: string | null = null
         const rInhalt = parseInhalt(b.inhalt)
         if (rInhalt?.v === 2 && Array.isArray(rInhalt.pages)) { richPages = rInhalt.pages; readerColor = rInhalt.color || null; readerPattern = rInhalt.pattern || null }
         const accent = readerColor || ACCENT[b.typ] || '#600812'
-        const bildArr = Array.isArray(b.bild) ? b.bild : (b.bild ? [b.bild] : [])
-        const dateienArr = Array.isArray(b.dateien) ? b.dateien : (b.dateien ? [b.dateien] : [])
+        const bildArr = dateiListe(b.bild)
+        const dateienArr = dateiListe(b.dateien)
 
         // Build page list
         type PID = 'title' | 'media' | 'content' | 'quiz' | 'tags' | 'dateien' | `rich-${number}`
@@ -882,7 +976,7 @@ export default function Lernbar() {
               <div style={{ width: 36, height: 36, borderRadius: '50%', background: accent, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, marginBottom: 10 }}>{initials}</div>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--lbf-text)' }}>{b.erstellt_von_name || 'Responda'}</div>
               <div style={{ fontSize: 11, color: 'var(--warm-gray)', fontStyle: 'italic', marginTop: 3 }}>
-                {new Date(b.created).toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' })}
+                {(() => { const d = parseDate(b.created); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' }) })()}
               </div>
               {total > 1 && (
                 <div style={{ position: 'absolute', bottom: 20, left: 0, right: 0, textAlign: 'center', fontSize: 11, color: 'var(--warm-gray)', fontStyle: 'italic', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
@@ -895,11 +989,15 @@ export default function Lernbar() {
 
           if (id === 'media') return (
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#000' }}>
-              {b.typ === 'video' && b.video_url ? (
+              {b.typ === 'video' && getVideoEmbed(b.video_url) ? (
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center', padding: 16, background: '#0a0a0a' }}>
                   <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, width: '100%', overflow: 'hidden', borderRadius: 6 }}>
-                    <iframe src={getVideoEmbed(b.video_url)} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }} allowFullScreen allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
+                    <iframe src={getVideoEmbed(b.video_url)!} sandbox={RAHMEN_SANDBOX} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }} allowFullScreen allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
                   </div>
+                </div>
+              ) : b.typ === 'video' && videoLink(b.video_url) ? (
+                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, background: '#0a0a0a' }}>
+                  <a href={videoLink(b.video_url)!} target="_blank" rel="noopener noreferrer" style={{ color: '#fde8d8', fontStyle: 'italic', fontSize: 15 }}>Video öffnen</a>
                 </div>
               ) : bildUrl ? (
                 <img src={bildUrl} alt={b.titel} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
@@ -913,7 +1011,7 @@ export default function Lernbar() {
             </div>
           )
 
-          if (id === 'quiz' && quiz) return (
+          if (id === 'quiz' && quiz && quiz.frage && quiz.antworten.length > 0) return (
             <div style={{ flex: 1, overflowY: 'auto', padding: '24px 20px 16px' }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: accent, textTransform: 'uppercase' as const, letterSpacing: '0.14em', marginBottom: 14 }}>Frage</div>
               <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--lbf-text)', lineHeight: 1.55, marginBottom: 18 }}>{quiz.frage}</div>
@@ -921,13 +1019,13 @@ export default function Lernbar() {
                 {quiz.antworten.map((a: string, i: number) => {
                   let bg = 'var(--warm-bg)', border = '1.5px solid var(--lbf-border)', col = 'var(--lbf-text)'
                   if (qs.submitted) {
-                    if (i === quiz.richtige) { bg = 'var(--lbf-ok-grund)'; border = '2px solid #16a34a'; col = 'var(--lbf-ok-text)' }
+                    if (quizRichtig(quiz, i)) { bg = 'var(--lbf-ok-grund)'; border = '2px solid #16a34a'; col = 'var(--lbf-ok-text)' }
                     else if (i === qs.selected) { bg = 'var(--lbf-fehler-grund)'; border = '2px solid var(--lbf-akzent)'; col = 'var(--lbf-akzent)' }
                   } else if (i === qs.selected) { bg = 'rgba(107,15,26,0.06)'; border = `2px solid ${accent}`; col = accent }
                   return (
                     <button key={i} disabled={qs.submitted}
                       onClick={() => setFeedQuizState(prev => ({ ...prev, [b.id]: { selected: i, submitted: false } }))}
-                      style={{ padding: '12px 14px', borderRadius: 10, border, background: bg, color: col, fontWeight: i === qs.selected || (qs.submitted && i === quiz.richtige) ? 700 : 400, fontSize: 14, cursor: qs.submitted ? 'default' : 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+                      style={{ padding: '12px 14px', borderRadius: 10, border, background: bg, color: col, fontWeight: i === qs.selected || (qs.submitted && quizRichtig(quiz, i)) ? 700 : 400, fontSize: 14, cursor: qs.submitted ? 'default' : 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
                       {a}
                     </button>
                   )
@@ -940,9 +1038,9 @@ export default function Lernbar() {
                   Antworten
                 </button>
               ) : (
-                <div style={{ marginTop: 14, padding: '13px 16px', borderRadius: 10, textAlign: 'center', fontWeight: 700, fontSize: 14, background: qs.selected === quiz.richtige ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: qs.selected === quiz.richtige ? '1px solid #bbf7d0' : '1px solid #fecaca', color: qs.selected === quiz.richtige ? 'var(--lbf-ok-text)' : 'var(--lbf-akzent)' }}>
+                <div style={{ marginTop: 14, padding: '13px 16px', borderRadius: 10, textAlign: 'center', fontWeight: 700, fontSize: 14, background: quizRichtig(quiz, qs.selected) ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: quizRichtig(quiz, qs.selected) ? '1px solid #bbf7d0' : '1px solid #fecaca', color: quizRichtig(quiz, qs.selected) ? 'var(--lbf-ok-text)' : 'var(--lbf-akzent)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {qs.selected === quiz.richtige
+                    {quizRichtig(quiz, qs.selected)
                       ? <><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Richtig!</>
                       : <><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Falsch — richtige Antwort ist markiert</>}
                   </span>
@@ -970,7 +1068,7 @@ export default function Lernbar() {
               <div style={{ fontSize: 10, fontWeight: 700, color: accent, textTransform: 'uppercase' as const, letterSpacing: '0.14em', marginBottom: 16 }}>Dateien</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {dateienArr.map((file, i) => {
-                  const fileUrl = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${file}`
+                  const fileUrl = pb.files.getURL(b, file)
                   const ext = file.split('.').pop()?.toLowerCase() ?? ''
                   const isPdf = ext === 'pdf'
                   return (
@@ -1004,29 +1102,33 @@ export default function Lernbar() {
                 {richPage.blocks.map((block, bi) => (
                   <div key={block.id || bi}>
                     {block.type === 'text' && block.text && (
-                      <div dangerouslySetInnerHTML={{ __html: typeof block.text === 'string' ? block.text : '' }} style={{ fontSize: 15, color: 'var(--lbf-text)', lineHeight: 1.85, fontFamily: "Georgia, 'Times New Roman', serif" }} />
+                      // Nur bereinigtes HTML (Erlaubnisliste ohne Attribute, html.ts): Textblöcke stammen von Menschen
+                      <div dangerouslySetInnerHTML={{ __html: htmlBereinigen(block.text) }} style={{ fontSize: 15, color: 'var(--lbf-text)', lineHeight: 1.85, fontFamily: "Georgia, 'Times New Roman', serif" }} />
                     )}
                     {block.type === 'bild' && (() => {
-                      let url: string | null = null
-                      if (block.bildIdx !== undefined && bildArr[block.bildIdx]) url = `https://api.responda.systems/api/files/${b.collectionId}/${b.id}/${bildArr[block.bildIdx]}`
-                      else if (block.bildExistingUrl) url = block.bildExistingUrl
+                      const url = bildAdresse(b, bildArr, block)
                       return url ? <img src={url} alt="" style={{ width: '100%', borderRadius: 8, display: 'block', maxHeight: 260, objectFit: 'cover' }} /> : null
                     })()}
-                    {block.type === 'video' && block.videoUrl && (
+                    {block.type === 'video' && getVideoEmbed(block.videoUrl) && (
                       <div style={{ position: 'relative', paddingBottom: '56.25%', background: '#000', borderRadius: 8, overflow: 'hidden' }}>
-                        <iframe src={(() => { const yt = block.videoUrl!.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/); return yt ? `https://www.youtube.com/embed/${yt[1]}?rel=0` : block.videoUrl! })()} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }} allowFullScreen />
+                        <iframe src={getVideoEmbed(block.videoUrl)!} sandbox={RAHMEN_SANDBOX} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 'none' }} allowFullScreen />
                       </div>
+                    )}
+                    {block.type === 'video' && videoLink(block.videoUrl) && (
+                      <a href={videoLink(block.videoUrl)!} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--lbf-akzent)', fontStyle: 'italic', fontSize: 14 }}>Video öffnen</a>
                     )}
                     {block.type === 'quiz' && block.quizFrage && (() => {
                       const blockQs = feedQuizState[`${b.id}-${block.id}`] || { selected: null, submitted: false }
-                      const antworten = block.quizAntworten || []
-                      const richtige = block.quizRichtige ?? 0
+                      // Leere Antworten fallen weg, die Markierung wandert mit (quiz.ts); ohne gültige ist keine richtig
+                      const q = quizLesen(block)
+                      const antworten = q.antworten
+                      const richtige = q.richtige ?? -1
                       return (
                         <div>
                           <div style={{ fontSize: 10, fontWeight: 700, color: accent, textTransform: 'uppercase' as const, letterSpacing: '0.14em', marginBottom: 10 }}>Quiz</div>
                           <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--lbf-text)', lineHeight: 1.5, marginBottom: 14 }}>{block.quizFrage}</div>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            {antworten.filter(a => a.trim()).map((a: string, i: number) => {
+                            {antworten.map((a: string, i: number) => {
                               let bg = 'var(--warm-bg)', border = '1.5px solid var(--lbf-border)', col = 'var(--lbf-text)'
                               if (blockQs.submitted) { if (i === richtige) { bg = 'var(--lbf-ok-grund)'; border = '2px solid #16a34a'; col = 'var(--lbf-ok-text)' } else if (i === blockQs.selected) { bg = 'var(--lbf-fehler-grund)'; border = '2px solid var(--lbf-akzent)'; col = 'var(--lbf-akzent)' } } else if (i === blockQs.selected) { bg = 'rgba(107,15,26,0.06)'; border = `2px solid ${accent}`; col = accent }
                               return <button key={i} disabled={blockQs.submitted} onClick={() => setFeedQuizState(prev => ({ ...prev, [`${b.id}-${block.id}`]: { selected: i, submitted: false } }))} style={{ padding: '10px 12px', borderRadius: 9, border, background: bg, color: col, fontWeight: i === blockQs.selected || (blockQs.submitted && i === richtige) ? 700 : 400, fontSize: 14, cursor: blockQs.submitted ? 'default' : 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>{a}</button>
@@ -1036,7 +1138,7 @@ export default function Lernbar() {
                             <button disabled={blockQs.selected === null} onClick={() => setFeedQuizState(prev => ({ ...prev, [`${b.id}-${block.id}`]: { ...prev[`${b.id}-${block.id}`], submitted: true } }))} style={{ marginTop: 12, width: '100%', padding: 12, borderRadius: 9, border: 'none', background: blockQs.selected === null ? 'var(--warm-bg)' : accent, color: blockQs.selected === null ? 'var(--warm-gray)' : '#fff', fontWeight: 700, fontSize: 14, cursor: blockQs.selected === null ? 'not-allowed' : 'pointer', fontFamily: 'inherit' }}>Antworten</button>
                           ) : (
                             <div style={{ marginTop: 12, padding: '11px 14px', borderRadius: 9, textAlign: 'center', fontWeight: 700, fontSize: 13, background: blockQs.selected === richtige ? 'var(--lbf-ok-grund)' : 'var(--lbf-fehler-grund)', border: blockQs.selected === richtige ? '1px solid #bbf7d0' : '1px solid #fecaca', color: blockQs.selected === richtige ? 'var(--lbf-ok-text)' : 'var(--lbf-akzent)' }}>
-                              {blockQs.selected === richtige ? '✓ Richtig!' : '✗ Falsch — richtige Antwort ist markiert'}
+                              {blockQs.selected === richtige ? 'Richtig!' : 'Falsch — richtige Antwort ist markiert'}
                             </div>
                           )}
                         </div>
@@ -1134,10 +1236,23 @@ export default function Lernbar() {
       {detailTermin && (() => {
         const termin = detailTermin
         const tu = terminUser.find(t => t.termin_id === termin.id)
-        const cfg = tu ? statusConfig[tu.status] : null
+        const phase = phaseVon(termin)
+        const offen = offenePhase(phase)
+        const cfg = phase === 'abgesagt' ? { label: 'Termin abgesagt', bg: 'rgba(var(--lbf-grau-rgb),0.12)', color: 'var(--warm-gray)' } : tu ? statusConfig[tu.status] : null
         const startTime = fmtTime(termin.start_datetime)
         const endTime = termin.end_datetime ? fmtTime(termin.end_datetime) : ''
-        const dateien: string[] = Array.isArray(termin.dateien) ? termin.dateien : Array.isArray(termin.anhang) ? termin.anhang : []
+        // Nur Dateien „Für Teilnehmer“ (anhang, anhang_links), nie die der Dozenten; Adressen mit Datei-Schlüssel
+        const anhangNamen = jsonLesen<Record<string, string>>(termin.anhang_names, {})
+        const dateien = [
+          ...dateiListe(termin.anhang).map(file => ({
+            key: 'a-' + file, name: anhangNamen[file] || file, ext: (file.split('.').pop() || '').toLowerCase(),
+            url: pb.files.getURL(termin, file, dateiToken ? { token: dateiToken } : undefined),
+          })),
+          ...jsonLesen<{ id: string; name: string; file: string }[]>(termin.anhang_links, []).filter(l => l && l.id && l.file).map(l => ({
+            key: 'l-' + l.id, name: l.name || l.file, ext: (l.file.split('.').pop() || '').toLowerCase(),
+            url: pb.files.getURL({ collectionName: 'files', id: l.id }, l.file, dateiToken ? { token: dateiToken } : undefined),
+          })),
+        ]
         return (
           <>
             {/* Backdrop */}
@@ -1187,23 +1302,23 @@ export default function Lernbar() {
               <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 20 }}>
 
                 {/* Actions */}
-                {tu && (tu.status === 'eingeladen' || tu.status === 'abgesagt' || tu.status === 'zugesagt') && termin.status !== 'abgeschlossen' && (
+                {tu && offen && (
                   <div style={{ display: 'flex', gap: 10 }}>
                     {tu.status !== 'zugesagt' && (
-                      <button onClick={() => { updateTerminStatus(tu.id, 'zugesagt'); setDetailTermin(null) }}
+                      <button disabled={laeuft} onClick={async () => { if (await updateTerminStatus(tu.id, 'zugesagt')) setDetailTermin(null) }}
                         style={{ flex: 1, padding: '12px 0', borderRadius: 12, border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, fontSize: 15, cursor: 'pointer', fontFamily: 'inherit' }}>
                         Zusagen
                       </button>
                     )}
                     {tu.status !== 'abgesagt' && (
-                      <button onClick={() => { updateTerminStatus(tu.id, 'abgesagt'); setDetailTermin(null) }}
+                      <button disabled={laeuft} onClick={async () => { if (await updateTerminStatus(tu.id, 'abgesagt')) setDetailTermin(null) }}
                         style={{ flex: 1, padding: '12px 0', borderRadius: 12, border: '1px solid var(--lbf-border)', background: 'var(--warm-bg)', color: 'var(--lbf-text)', fontWeight: 600, fontSize: 15, cursor: 'pointer', fontFamily: 'inherit' }}>
                         Absagen
                       </button>
                     )}
                   </div>
                 )}
-                {tu?.status === 'zugesagt' && <CalendarButtons termin={termin} />}
+                {tu?.status === 'zugesagt' && offen && <CalendarButtons termin={termin} />}
 
                 {/* Description */}
                 {termin.description && (
@@ -1213,11 +1328,11 @@ export default function Lernbar() {
                   </div>
                 )}
 
-                {/* Lernkonzept */}
-                {termin.lernkonzept && (
+                {/* Infos für Teilnehmer (nie die Dozenten-Info) */}
+                {termin.teilnehmer_info && (
                   <div>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Lernkonzept</div>
-                    <div style={{ background: 'var(--warm-bg)', borderRadius: 12, padding: '14px 16px', fontSize: 15, color: 'var(--lbf-text)', lineHeight: 1.7, whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--lbf-akzent)' }}>{termin.lernkonzept}</div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Infos zum Termin</div>
+                    <div style={{ background: 'var(--warm-bg)', borderRadius: 12, padding: '14px 16px', fontSize: 15, color: 'var(--lbf-text)', lineHeight: 1.7, whiteSpace: 'pre-wrap', borderLeft: '3px solid var(--lbf-akzent)' }}>{termin.teilnehmer_info}</div>
                   </div>
                 )}
 
@@ -1226,17 +1341,15 @@ export default function Lernbar() {
                   <div>
                     <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--lbf-akzent)', textTransform: 'uppercase', letterSpacing: '0.14em', marginBottom: 8 }}>Dateien</div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {dateien.map((file: string, i: number) => {
-                        const fileUrl = `https://api.responda.systems/api/files/${termin.collectionId}/${termin.id}/${file}`
-                        const ext = file.split('.').pop()?.toLowerCase() ?? ''
+                      {dateien.map(({ key, name, ext, url }) => {
                         return (
-                          <a key={i} href={fileUrl} target="_blank" rel="noreferrer"
+                          <a key={key} href={url} target="_blank" rel="noreferrer"
                             style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: 'var(--warm-bg)', border: '1px solid var(--lbf-border)', borderRadius: 12, textDecoration: 'none', color: 'var(--lbf-text)' }}>
                             <div style={{ width: 36, height: 36, borderRadius: 8, background: 'rgba(107,15,26,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ color: 'var(--lbf-akzent)' }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                             </div>
                             <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file}</div>
+                              <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
                               {ext && <div style={{ fontSize: 11, color: 'var(--warm-gray)', textTransform: 'uppercase', marginTop: 1 }}>{ext}</div>}
                             </div>
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--warm-gray)" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -1282,7 +1395,7 @@ export default function Lernbar() {
                   </div>
                 )}
 
-                {!termin.description && !termin.lernkonzept && dateien.length === 0 && terminDokumente.filter(d => d.termin_id === termin.id).length === 0 && (
+                {!termin.description && !termin.teilnehmer_info && dateien.length === 0 && terminDokumente.filter(d => d.termin_id === termin.id).length === 0 && (
                   <div style={{ textAlign: 'center', color: 'var(--warm-gray)', padding: '20px 0', fontSize: 14 }}>
                     Keine weiteren Informationen hinterlegt
                   </div>

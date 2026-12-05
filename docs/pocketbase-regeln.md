@@ -331,12 +331,15 @@ Regel erlaubt:
 - **Supervisor**: alles.
 - Alles nur mit **aktivem Konto** (nicht gesperrt, nicht abgelaufen) — sonst
   entsperrte sich ein gesperrter Admin mit seinem alten Token selbst.
-- **Ausbildungs-Verwalter** (`ausbildungen_manage`, wie in
-  `Ausbildungen.tsx`): Teilnehmer der eigenen Organisation pflegen und einfache
-  Benutzer (Rolle `benutzer` oder ohne Rolle) als Teilnehmer verknüpfen — nie
-  sich selbst, und niemandem ein Recht neu geben außer Unitas (`lernbar`), Chat, Notizen und
+- **Ausbildungs-Verwalter** (`ausbildungen_manage`, auch befristet, nie als
+  Teilnehmende; wie `darfAusbildungenVerwalten` in `src/lib/ausbildungen/rechte.ts`):
+  Teilnehmer-Konten (Rolle `teilnehmer`) der eigenen Organisation anlegen und
+  pflegen — nie sich selbst, nie ein Mitgliedskonto (Owner, 03.12.2026: „Mitglieder
+  behalten ihre Rolle“; bis 04.12.2026 durften sie einfache Benutzer, Rolle
+  `benutzer` oder ohne Rolle, zur Teilnehmerin machen und ihnen dabei alle Rechte
+  nehmen), und niemandem ein Recht neu geben außer Unitas (`lernbar`), Chat, Notizen und
   QR-Codes (seit MPG-Paket 3 nicht mehr „MPG & Einstellungen“, `dashboard`).
-  Rechte, die ein verknüpfter Benutzer schon hat, bleiben erlaubt. (Sonst legte
+  Rechte, die ein Teilnehmer-Konto schon hat, bleiben erlaubt. (Sonst legte
   er einen Teilnehmer mit selbst gewähltem Passwort und Benutzerverwaltung an
   und meldete sich damit an.) Kommt ein neues Recht dazu, gehört es in diese
   Liste, und zwar an allen Stellen der Regel (zuletzt „Hygiene verwalten“,
@@ -362,7 +365,7 @@ Regel erlaubt:
 
 **Update**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.permissions.ausbildungen_manage = true && id != @request.auth.id && supervisor != true && (role = "teilnehmer" || ((role = "benutzer" || role = "") && @request.body.role = "teilnehmer")) && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true)))))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && id != @request.auth.id && supervisor != true && role = "teilnehmer" && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true)))))
 ```
 
 **Manage** (E-Mail eines anderen ohne altes Passwort setzen, etwa bei einer
@@ -376,7 +379,7 @@ legt jeder selbst fest“):
 **Create** — ohne passende Regel legt man sich sonst einfach ein zweites Konto
 mit Admin-Rechten an:
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && (@request.body.supervisor:isset = false || @request.body.supervisor = false)) || (@request.body.organization_id = @request.auth.organization_id && (@request.body.supervisor:isset = false || @request.body.supervisor = false) && ((@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) || (@request.auth.permissions.ausbildungen_manage = true && @request.body.role = "teilnehmer" && @request.body.zusatzrollen:isset = false && @request.body.temp_permissions:isset = false && permissions.dashboard != true && permissions.unitarii != true && permissions.patienten != true && permissions.dokumente != true && permissions.einsaetze != true && permissions.eks != true && permissions.lager != true && permissions.lager_verwalten != true && permissions.produktausgabe != true && permissions.dateien != true && permissions.ausbildungen_manage != true && permissions.mpg_verwalten != true && permissions.hygiene_verwalten != true && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && @request.body.permissions !~ '%"dashboard"%"dashboard"%' && @request.body.permissions !~ '%"unitarii"%"unitarii"%' && @request.body.permissions !~ '%"patienten"%"patienten"%' && @request.body.permissions !~ '%"dokumente"%"dokumente"%' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%' && @request.body.permissions !~ '%"eks"%"eks"%' && @request.body.permissions !~ '%"lager"%"lager"%' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%' && @request.body.permissions !~ '%"dateien"%"dateien"%' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))))))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && (@request.body.supervisor:isset = false || @request.body.supervisor = false)) || (@request.body.organization_id = @request.auth.organization_id && (@request.body.supervisor:isset = false || @request.body.supervisor = false) && ((@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) || (@request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && @request.body.role = "teilnehmer" && @request.body.zusatzrollen:isset = false && @request.body.temp_permissions:isset = false && permissions.dashboard != true && permissions.unitarii != true && permissions.patienten != true && permissions.dokumente != true && permissions.einsaetze != true && permissions.eks != true && permissions.lager != true && permissions.lager_verwalten != true && permissions.produktausgabe != true && permissions.dateien != true && permissions.ausbildungen_manage != true && permissions.mpg_verwalten != true && permissions.hygiene_verwalten != true && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && @request.body.permissions !~ '%"dashboard"%"dashboard"%' && @request.body.permissions !~ '%"unitarii"%"unitarii"%' && @request.body.permissions !~ '%"patienten"%"patienten"%' && @request.body.permissions !~ '%"dokumente"%"dokumente"%' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%' && @request.body.permissions !~ '%"eks"%"eks"%' && @request.body.permissions !~ '%"lager"%"lager"%' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%' && @request.body.permissions !~ '%"dateien"%"dateien"%' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))))))
 ```
 
 **Delete**
@@ -406,7 +409,7 @@ oder übergangsweise diese Update-Regel nehmen, die die Übernahme genau einmal
 zulässt (bis dahin kann sich ein solches Konto dabei aber beliebige Rechte
 geben):
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.permissions.ausbildungen_manage = true && id != @request.auth.id && supervisor != true && (role = "teilnehmer" || ((role = "benutzer" || role = "") && @request.body.role = "teilnehmer")) && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true)))) || (id = @request.auth.id && permissions_migrated != true && @request.body.permissions_migrated = true && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.zusatzrollen:isset = false))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && id != @request.auth.id && supervisor != true && role = "teilnehmer" && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true)))) || (id = @request.auth.id && permissions_migrated != true && @request.body.permissions_migrated = true && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.zusatzrollen:isset = false))
 ```
 
 ## MPG: API-Regeln
@@ -2120,6 +2123,226 @@ Stand 16.11.2026, alles nur mit erfundenen Testdaten auf Wegwerf-Servern:
   abgelaufene Sitzung (nur neutraler Text, nach erneuter Anmeldung wieder Einzelheiten); Dienst weg
   und wieder da, Doppelte im echten Dienst. Die übrigen Abschnitte (16, 30 bis 39) laufen mit den
   Push-Hooks: 833 Prüfungen, alle bestanden.
+
+## Ausbildungen und Lernbar: API-Regeln
+
+Anlass (Owner, 23.11.2026): Eine Rückmeldung einer Organisation erschien bei allen. `scripts/ausbildungen-pruefen.py`
+zeigte 26 Regeln, die offen waren oder die Organisation nicht erwähnten. Durchsicht 03.12.2026 (bestätigte Fehler):
+Innerhalb der Organisation durfte jedes aktive Konto, auch Teilnehmende, alles anlegen, ändern und löschen;
+`ausbildungen_teilnehmer` gab Lernbar-Passwörter im Klartext an jedes Konto der Organisation heraus;
+`ausbildungen_praesentationen` fehlte im Skript; Teilnehmende konnten ihre eigene Anwesenheit setzen und Module
+selbst abschließen; der Einladungslink zeigte eine Kopie des Termins (Verschieben und Absagen kamen nie an) und galt
+nach „Neu generieren“ weiter; über den Link ließen sich fremde Antworten mit gleichem Namen überschreiben und
+beliebig viele anlegen; Fehler kamen als englisches „Something went wrong.“ mit internem Text an; die Push „… hat
+zugesagt“ kam auch, wenn der Dozent den Status setzte, und trug den frei getippten Namen; das Skript hielt den alten
+Hook für „läuft“. Durchsicht 04.12.2026: Das Feld `status_am` (Zeitpunkt der Rückmeldung) legte niemand an, jede Antwort
+über den Link überdeckte deshalb eine Zusage der Verwaltung oder aus der Lernbar; Teilnehmende und Mitglieder lasen
+Dozenten-Info, Notizen und Dozenten-Dateien ihrer Termine über die API; `einladung_token` war nicht eindeutig (die
+Verwaltung einer Organisation konnte den Link einer anderen übernehmen, auch einen alten); wer Ausbildungen verwaltet,
+konnte über `users` eine Einsatzkraft zur Teilnehmerin machen, befristete Ausbilder dagegen keine Teilnehmer-Konten
+anlegen.
+
+### Schritte auf dem Server, in dieser Reihenfolge
+
+1. **Zuerst die App veröffentlichen** (Push auf `main`, Netlify): Die neue Seite der Einladung liest über den Hook
+   und fällt ohne ihn auf den bisherigen Weg zurück. Die bisherige Seite läse nach den neuen Regeln nichts mehr.
+2. Hooks kopieren und PocketBase neu starten (`einladung.pb.js` und `einladung-regeln.js` neu bzw. geändert,
+   `push-versand.js` geändert; `formular-regeln.js` muss für die Bremse daneben liegen, liegt dort schon):
+   ```bash
+   cd /opt/responda-quelle && git pull
+   cp pb_hooks/einladung.pb.js pb_hooks/einladung-regeln.js pb_hooks/push-versand.js /opt/pb_hooks/
+   systemctl restart pocketbase
+   curl -s https://api.responda.systems/einladung/fassung
+   # {"fassung":2, …, "push_selbst":true, "verborgen":true}  (status_am und schluesselfeld werden mit Schritt 4 true)
+   ```
+3. `python3 scripts/ausbildungen-regeln.py` zeigt, was es täte (ändert nichts). Unter 1. muss „läuft im neuen Stand
+   (Fassung 2, Dozenten-Felder nur für die Verwaltung)“ stehen; mit dem alten Hook oder dem Zwischenstand ohne
+   Schutz der Dozenten-Felder setzt `anwenden` nichts.
+4. `python3 scripts/ausbildungen-regeln.py anwenden`: legt `ausbildungen_einladungen.schluessel_hash` an (Text,
+   versteckt) und `status_am` (Datum) an `ausbildungen_einladungen` und `ausbildungen_termine_user`, dazu den
+   eindeutigen Index `idx_ausbildungen_termine_einladung_token` (nur nicht leere Schlüssel; stehen Schlüssel an mehr
+   als einem Termin, nennt es nur deren Zahl und legt keinen Index an: am betroffenen Termin „Neu generieren“, dann
+   erneut starten). Sichert die bisherigen Regeln nach `~/ausbildungen-regeln-vorher-<Zeit>.json` (nur für root
+   lesbar, überschreibt nie; Ordner mit `RESPONDA_SICHERUNG` änderbar; ist nichts zu ändern, keine Sicherung),
+   trägt fehlende Organisationen nach (Rückmeldungen, Rückmeldungen über den Link und Einladungslinks aus dem
+   Termin, Modul-Zuordnungen aus dem Modul) und bei älteren Zu- und Absagen `status_am` aus `updated` (so bleibt der
+   heutige Vergleich mit Antworten über den Link stehen; das darf nur der Superuser) und setzt die Regeln. Beliebig
+   oft ausführbar. Zurück: `python3 scripts/ausbildungen-regeln.py zurueck <Sicherung>` (nur Sammlungen, deren
+   Regeln seitdem niemand geändert hat).
+5. `python3 scripts/ausbildungen-pruefen.py` zur Kontrolle (ändert nichts, zeigt Aufbau, Regeln, Stand des Hooks
+   und die Zahl der Passwörter im Klartext).
+6. Klartext-Passwörter leeren: `python3 scripts/ausbildungen-regeln.py passwoerter-leeren` sichert die Passwörter
+   nach `~/ausbildungen-passwoerter-vorher-<Zeit>.json` (nur für root lesbar, gibt nur Zahl und Datei aus) und
+   leert dann `lernbar_passwort`. Die App nutzt die Sammlung nicht mehr (Lernbar-Zugang über `users`). Nach der
+   Kontrolle die Sicherung löschen: `shred -u <Datei>`. Zurück nur falls nötig: `… zurueck <Datei>` (setzt nur, wo
+   das Feld noch leer ist).
+7. `users` (Owner, 03.12.2026: „Mitglieder behalten ihre Rolle“): `python3 scripts/hygiene-einrichten.py anwenden`
+   setzt die Fassung vom 04.12.2026 (Abschnitt „users: Rechte vergeben nur Verantwortliche“: Ausbildungs-Verwalter
+   ändern nur Konten, die schon Teilnehmende sind, und „Ausbildungen verwalten“ gilt auch befristet), mit Sicherung
+   und nur aus einer bekannten Fassung. `ausbildungen-regeln.py` zeigt unter 7., ob sie steht (ändert dort nichts).
+
+Die Regeln setzt das Skript aus dem Aufbau am Server (welche Felder es gibt); fehlt ein Feld, das eine Regel
+braucht, setzt es die Regeln dieser Sammlung nicht und sagt es. Kommt an `ausbildungen_termine_user` oder
+`ausbildungen_module_progress` ein Feld dazu, das Teilnehmende selbst schreiben sollen, gehört es in die Liste des
+Skripts (sonst lehnt die Regel es ab) und das Skript ist erneut mit `anwenden` zu starten.
+
+### Wer darf was
+
+| Sammlung | Lesen | Anlegen | Ändern | Löschen |
+|---|---|---|---|---|
+| `ausbildungen_termine` | Mitglieder der Organisation; Teilnehmende nur Termine, zu denen sie eingetragen sind. Felder nur für die Verwaltung (Lernkonzept, Notizen, Aufgaben und To-dos der Dozenten, Co-Dozenten, Dozenten-Dateien, Schlüssel des Links) blendet der Hook für alle anderen aus | Verwalten | Verwalten, bleibt in der Organisation; `einladung_token` nur, wenn ihn kein anderer Termin hat oder hatte | Verwalten |
+| `ausbildungen_dokumente` | Mitglieder; Teilnehmende nur `typ = "teilnehmer"` ihrer Termine | Verwalten | Verwalten, bleibt | Verwalten |
+| `ausbildungen_module` | Mitglieder; Teilnehmende nur Module, die ihnen zugewiesen sind | Verwalten | Verwalten, bleibt | Verwalten |
+| `ausbildungen_module_user`, `…_module_termine`, `…_konzepte`, `…_praesentationen` | Mitglieder der Organisation | Verwalten | Verwalten, bleibt | Verwalten |
+| `ausbildungen_teilnehmer` (alte Liste, `lernbar_passwort` im Klartext) | niemand (nur Superuser) | niemand | niemand | niemand |
+| `ausbildungen_termine_user` (Zu- und Absagen, Anwesenheit) | Verwalten in der Organisation, sonst nur die eigenen | Verwalten | Verwalten (Person bleibt); die Person selbst nur `status` auf `zugesagt` oder `abgesagt`, nie Anwesenheit, Notizen, Termin oder Person. `status_am` setzt der Hook (Serverzeit, sobald `status` geschickt wird); ein geschickter Wert zählt nur vom Superuser | Verwalten |
+| `ausbildungen_module_progress` (über das Modul, `modul_id.organization_id`) | Verwalten, sonst nur die eigenen (`teilnehmer_id`, `user_id`) | Verwalten | Verwalten (Modul bleibt); die Person selbst nur `fortschritt_prozent` (0 bis 100) und `abgeschlossen_am`, und nur solange das Modul nicht abgeschlossen ist | Verwalten |
+| `lernbar_beitraege` (Feld `organisation_id`, Text) | alle der Organisation, auch Teilnehmende | Verwalten | Verwalten, bleibt | Verwalten |
+| `ausbildungen_einladungen` (Rückmeldungen über den Link) | Verwalten | niemand (nur der Hook) | Verwalten, nur Zuordnung und Anwesenheit (`status`, `name`, `token`, `termin_id`, `status_am` nie; `schluessel_hash` ist versteckt) | Verwalten |
+| `ausbildungen_einladungs_tokens` (Einladungslinks) | Verwalten (ohne Anmeldung nichts, auch nicht mit Schlüssel) | Verwalten, nur für die eigene (`organizations_id`) | niemand | niemand |
+
+Alles nur mit aktivem Konto (angemeldet, nicht gesperrt, nicht abgelaufen) und nur in der eigenen Organisation.
+**Verwalten** ist dieselbe Regel wie `darfAusbildungenVerwalten` in `src/lib/ausbildungen/rechte.ts`.
+
+### Bausteine (wörtlich in `scripts/ausbildungen-regeln.py`)
+
+**Aktiv**:
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now)
+```
+
+**Mitglied** (keine Teilnehmenden): `@request.auth.role != "teilnehmer"`
+
+**Verwalten** (Supervisor, Leitung oder „Ausbildungen verwalten“, auch befristet; Teilnehmende nie, auch nicht mit
+Häkchen):
+```
+(@request.auth.supervisor = true || (@request.auth.role != "teilnehmer" && (@request.auth.role = "admin" || @request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now))))
+```
+
+**Teilnehmende lesen ihre Termine, Unterlagen und Module** (je eine Zeile in `ausbildungen_termine_user` bzw.
+`ausbildungen_module_progress`; beide Bedingungen gelten für dieselbe Zeile):
+```
+(@collection.ausbildungen_termine_user.termin_id ?= id && @collection.ausbildungen_termine_user.teilnehmer_id ?= @request.auth.id)
+(typ = "teilnehmer" && @collection.ausbildungen_termine_user.termin_id ?= termin_id && @collection.ausbildungen_termine_user.teilnehmer_id ?= @request.auth.id)
+(@collection.ausbildungen_module_progress.modul_id ?= id && @collection.ausbildungen_module_progress.teilnehmer_id ?= @request.auth.id)
+```
+
+**Eigene Zu- oder Absage** (Update von `ausbildungen_termine_user`, zweiter Zweig; die Liste der übrigen Felder
+baut das Skript aus dem Aufbau am Server):
+```
+teilnehmer_id = @request.auth.id && (@request.body.status = "zugesagt" || @request.body.status = "abgesagt") && @request.body.anwesend:isset = false && @request.body.anwesenheit_status:isset = false && … (alle übrigen Felder)
+```
+
+**Eigener Lernfortschritt** (Update von `ausbildungen_module_progress`, zweiter Zweig):
+```
+teilnehmer_id = @request.auth.id && abgeschlossen_am = "" && @request.body.modul_id:isset = false && … (alle übrigen Felder außer fortschritt_prozent und abgeschlossen_am) && (@request.body.fortschritt_prozent:isset = false || (@request.body.fortschritt_prozent >= 0 && @request.body.fortschritt_prozent <= 100))
+```
+
+### Einladungslink: Hook `pb_hooks/einladung.pb.js`
+
+Rechnung mit Prüffällen in `pb_hooks/einladung-regeln.js` (`src/lib/__tests__/einladungRegeln.test.ts`), die Seite
+in `src/pages/ausbildungen/Einladung.tsx` mit `src/lib/ausbildungen/einladung.ts` und `kalender.ts`
+(`src/lib/__tests__/ausbildungenEinladung.test.ts`).
+
+- `POST /einladung/lesen { token, schluessel? }` liefert Name, Beginn, Ende, Ort, Beschreibung und Status frisch aus
+  dem Termin, dazu den Zustand (`offen`, `abgesagt`, `abgeschlossen`, `vorbei`: 6 Stunden nach dem Ende, ohne Ende
+  8 Stunden nach dem Beginn) und mit Bearbeitungsschlüssel die eigene Antwort (Name, Zu- oder Absage). Nie
+  Organisation, Dozenten-Info oder andere Felder.
+- Gültig ist ein Link nur, solange `ausbildungen_termine.einladung_token` genau diesen Schlüssel trägt. „Neu
+  generieren“ macht den alten sofort ungültig (410 `ersetzt`), ein unbekannter ist 404 `nicht_gefunden`.
+  Die Kopie der Termindaten in `ausbildungen_einladungs_tokens` liest niemand mehr ohne Anmeldung.
+- `POST /einladung/respond { token, name, status: "zusagen"|"absagen", schluessel? }` nimmt bei abgesagten,
+  abgeschlossenen und vorbei gegangenen Terminen nichts an (409 mit dem Grund). Name 2 bis 80 Zeichen ohne Steuer-
+  und unsichtbare Zeichen. Eine neue Antwort bekommt einen geheimen Bearbeitungsschlüssel (40 Zeichen), den nur der
+  Browser kennt; am Server steht nur sein SHA-256 im versteckten Feld `schluessel_hash`. Ändern geht nur damit
+  (auch über einen neu erzeugten Link desselben Termins); ohne oder mit falschem Schlüssel entsteht eine neue
+  Antwort, nie wird eine fremde überschrieben, auch nicht bei gleichem Namen. Termin und Organisation setzt der
+  Server. Ohne das Feld `schluessel_hash` (Skript noch nicht gelaufen) ist jede Antwort neu.
+- Bremse wie bei den öffentlichen Formularen (`formular-regeln.js`, `anonymZaehlen`, je IP-Topf und IPv6-/48):
+  lesen 120, antworten 30 Anfragen in 10 Minuten; je Absender und Termin höchstens 20 neue Antworten in der Stunde
+  (IPv6-/48: 40); je Termin und Link höchstens 150 neue Antworten in einer Stunde und 1000 insgesamt (429 `zu_viele`
+  bzw. `termin_voll`). Gezählt wird je Link: „Neu generieren“ beendet eine Flut über den alten.
+- `status_am` (Zeitpunkt der Rückmeldung, `src/lib/ausbildungen/rueckmeldung.ts`) setzt der Hook: an der Antwort
+  über den Link bei jeder neuen oder geänderten Antwort, an `ausbildungen_termine_user` mit Serverzeit, sobald eine
+  Anfrage `status` schickt (Verwaltung, Lernbar); Anwesenheit, Zuordnung oder Notizen ändern ihn nicht, ein
+  geschickter Wert zählt nie (nur vom Superuser, für das Nachtragen). Ohne das Feld zählt am Eintrag `updated`,
+  sobald er eine Rückmeldung hat.
+- Ein Schlüssel gehört genau einem Termin: Tragen ihn zwei Termine, gilt er für keinen (404). Setzen lässt er sich an
+  einem Termin nur, wenn ihn kein anderer Termin trägt und weder ein Einladungslink (`ausbildungen_einladungs_tokens`)
+  noch eine Antwort eines anderen Termins ihn hat (400 `token_belegt`, auch für den Superuser); dazu der eindeutige
+  Index aus Schritt 4.
+- Felder nur für die Verwaltung (`NUR_VERWALTUNG` in `einladung-regeln.js`: `lernkonzept`, `notizen`, `dozent_todos`,
+  `dozent_aufgaben`, `co_dozenten`, `dateien`, `dateien_links`, `dateien_names`, `einladung_token`) blendet
+  `onRecordEnrich` für alle aus, die Ausbildungen nicht verwalten (wie **Verwalten** unten): Liste, Ansicht, `expand`
+  aus anderen Sammlungen, `fields=` und Realtime. Filter oder Sortierung über diese Felder, auch über Pfade wie
+  `termin_id.lernkonzept`, lehnt der Hook für sie ab (400 `verborgen`, auch Realtime-Abos mit solchen Filtern).
+  Regeln können einzelne Felder nicht sperren. Teilnehmende sehen `teilnehmer_info` und `anhang`.
+- Jede Antwort mit `e.json`, `grund` und einem deutschen Text in `message` (PocketBase 0.23.4 ersetzt die Texte
+  geworfener Fehler), nie interne Fehlertexte (die nur ins Log); `Cache-Control: no-store`.
+- `GET /einladung/fassung` nennt die Fassung (2), ob `schluessel_hash` und `status_am` da sind, ob `push-versand.js`
+  die eigene Zusage kennt und ob die Dozenten-Felder geschützt sind (`verborgen`); daran erkennen die Skripte den
+  neuen Stand.
+- Die Seite merkt sich im Browser nur den Bearbeitungsschlüssel je Termin (`responda:einladung`), nie Name oder
+  Antwort, und löscht die Einträge der bisherigen Seite (`einladung_<token>…`). „Für eine andere Person antworten“
+  vergisst den Schlüssel, die nächste Antwort ist neu. Kalender: `.ics` mit UID (`<termin-id>@responda.systems`),
+  DTSTAMP, echtem Ende (ohne Ende 2 Stunden) und maskiertem Text; bei abgesagten Terminen keine Kalendereinträge.
+- Übergang: Kennt der Server `/einladung/lesen` nicht (404 ohne `grund`), liest die Seite wie bisher die Kopie am
+  Link und antwortet über den bisherigen Hook (ohne Bearbeitungsschlüssel); kennt er auch `/einladung/respond`
+  nicht, schreibt sie direkt in `ausbildungen_einladungen` (nur solange die alten Regeln das erlauben).
+
+**Push „… hat zugesagt“**: nur, wenn die Person ihre Zu- oder Absage selbst ändert (Lernbar, Unitas). Der Hook
+merkt sich das bei `onRecordUpdateRequest` von `ausbildungen_termine_user` (angemeldet, eigene Zeile, neuer Status
+`zugesagt` oder `abgesagt`) für 2 Minuten im Speicher (`responda:formular:ausbildung_selbst:<id>`, das Aufräumen der
+Formular-Drossel entfernt abgelaufene); `push-versand.js` (`selbstGeantwortet`) sendet nur damit. Setzt die
+Verwaltung den Status, keine Push. Bei Antworten über den Link nie der getippte Name (Namen nur aus Stammdaten):
+der Name der zugeordneten Person, sonst „Jemand“. Deshalb `einladung.pb.js` und `push-versand.js` immer zusammen
+kopieren (ohne den Merker käme für Zusagen in der Lernbar keine Push mehr).
+
+### Geprüft
+
+Gegen **PocketBase 0.23.4** (Produktion) und **0.40.5**, je ein frisches Verzeichnis mit zwei Organisationen
+(Feuerwehr Musterstadt, Rettungsdienst Beispielhausen), erfundenen Konten (Leitung, Ausbilder mit Recht, befristet,
+befristet abgelaufen, Einsatzkraft ohne Recht, zwei Teilnehmende, Teilnehmende mit eingeschleustem Häkchen,
+gesperrt, Supervisor, Leitung der anderen Organisation) und offenen bzw. losen Regeln wie vor dem 23.11.2026
+(03.12.2026): Skript mit dem alten Hook (zeigt, setzt mit `anwenden` nichts), mit dem neuen (zeigen, anwenden,
+zweites Mal nichts zu ändern), Prüfskript, **139 Proben, alle bestanden** (lesen mit gültigem, altem, falschem und
+eingeschleustem Schlüssel; frisch nach Verschieben; neu generieren; Antworten anlegen, mit und ohne bzw. mit
+falschem Bearbeitungsschlüssel ändern; abgesagt, abgeschlossen, vorbei; Name, Status, Formular-Post; anonym nichts
+lesen oder anlegen; Lesen und Schreiben je Konto und Sammlung; eigene Zu- und Absage, nicht Anwesenheit, Notiz,
+fremde Zeile, Termin oder Person; Merker für die Push nur bei eigener Zusage; Lernfortschritt nur bis zum Abschluss;
+Bremse), Passwörter leeren, zurück und erneut leeren, Regeln zurück und erneut setzen. Rauchprobe auf beiden.
+
+Nach der Durchsicht vom 04.12.2026 erneut gegen **0.23.4** und **0.40.5** (frische Verzeichnisse, dieselben erfundenen
+Daten, dazu ein Schlüssel an zwei Terminen vor dem Index): Skript mit Dublette (Felder und Nachtragen ja, Index nein),
+nach dem Auflösen mit Index, drittes Mal nichts zu ändern; die 139 Proben von oben und **53 neue**: Felder und Index am
+Server, `status_am` nachgetragen, neu und geändert über den Link, eigene Absage mit eingeschleustem Zeitpunkt,
+Anwesenheit ändert ihn nicht, Zusage der Verwaltung, Superuser, Anlegen; Dozenten-Felder je Konto (Teilnehmerin,
+Mitglied, befristet abgelaufen, Ausbilder, befristet, Leitung, Supervisor) in Ansicht, Liste, `expand`, `fields=` und
+Realtime, Filter und Sortierung darüber (auch Pfade, Großschreibung, `@collection`); fremden, alten und nur an Antworten
+stehenden Schlüssel nicht übernehmen, auch nicht als Superuser, eigener neuer geht; Bremse je Absender und Termin
+(20 je Stunde, anderer Absender und anderer Termin gehen). `users`: Gegenprobe mit der Fassung vom 26.11.2026 (der
+Ausbilder macht eine Einsatzkraft zur Teilnehmerin, befristete Ausbilder legen nichts an), dann
+`hygiene-einrichten.py anwenden` und **35 Proben** (Mitglieder mit und ohne Rolle weder umstellen noch ändern noch
+Rechte nehmen, Teilnehmer-Konten pflegen, anlegen, nie Mitgliedskonto oder Recht wie MPG oder Benutzerverwaltung,
+abgelaufen, Teilnehmende mit Häkchen und andere Organisation nichts, Leitung weiter). **Alle bestanden** auf beiden.
+Dabei gefunden: Auf 0.23.4 ließ `e.request.url.query().get("filter")` jeden Filter durch; der Hook liest jetzt
+`requestInfo().query`.
+
+### Offen
+
+- **Modulabschluss**: Das Quiz wertet weiter nur der Browser aus, und die richtigen Antworten kommen mit dem Modul
+  (`ausbildungen_module.inhalte`) zu den Teilnehmenden. Die Regeln verhindern nur, dass ein abgeschlossenes Modul
+  danach noch geändert wird, und alles außer Fortschritt und Abschluss. Ganz sicher erst mit einer Route, die die
+  Antworten am Server prüft und die Module ohne Lösungen ausliefert.
+- **Felder nur für Dozenten**: Der Hook blendet sie aus (oben). Wirkt erst mit dem neuen Hook; bis dahin lesen
+  Teilnehmende und Mitglieder sie mit, also keine Lösungen als Dozenten-Datei hochladen, bevor `einladung/fassung`
+  `"verborgen":true` meldet. Wer einen Dateinamen von früher kennt, lädt die Datei weiter über `/api/files/…`, solange
+  das Feld `dateien` nicht geschützt ist (Protected in der Admin-Oberfläche; die App schickt den Datei-Schlüssel schon
+  mit). Dauerhaft sauberer wäre eine eigene Sammlung für alles, was nur Dozenten sehen.
+- **Flut über einen bekannten Link**: Je Absender und Termin höchstens 20 neue Antworten in der Stunde, je Link 150 bzw.
+  1000; viele Absender zugleich (Botnetz) füllen einen Termin trotzdem, und jede neue Antwort löst eine Push an die
+  Verwaltung aus. Abhilfe dann: „Neu generieren“ (zählt neu) und die Antworten einzeln löschen. Bündeln der Push und
+  „alle Antworten über den alten Link löschen“ fehlen noch.
 
 ## Hygiene: API-Regeln
 

@@ -21,8 +21,10 @@
 # 4. Regeln der drei Sammlungen: zeigt, was es täte; mit „anwenden“ nach einer Sicherung setzen.
 # 5. users: das neue Recht hygiene_verwalten in die Liste der Rechte, die Ausbildungs-Verwalter nicht
 #    vergeben dürfen (Update, Create, Übergangsregel), und zwar in der Fassung, die auch auf PocketBase 0.23.4
-#    wirkt (die bisherige wirkt dort nicht, siehe unten). Nur wenn die Regel genau einer bekannten Fassung in
-#    docs/pocketbase-regeln.md entspricht; sonst nichts ändern und auf die Doku verweisen.
+#    wirkt (die bisherige wirkt dort nicht, siehe unten). Seit 04.12.2026 dazu: Ausbildungs-Verwalter ändern nur
+#    Konten, die schon Teilnehmende sind (Mitglieder behalten ihre Rolle), und „Ausbildungen verwalten“ gilt
+#    auch befristet. Nur wenn die Regel genau einer bekannten Fassung in docs/pocketbase-regeln.md entspricht;
+#    sonst nichts ändern und auf die Doku verweisen.
 # Beliebig oft ausführbar. Zeigt nie Namen oder Daten, nur Zahlen und Regeln.
 # Gesperrt heißt null (Schloss), nie "" (das hieße öffentlich).
 import getpass, json, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -197,15 +199,35 @@ NEU_UEBERGANG = ersetzt(ALT_UEBERGANG, liste_update(RECHTE_BISHER), wirksam_upda
 NEU_CREATE = ersetzt(ersetzt(ALT_CREATE, liste_create(RECHTE_BISHER), wirksam_create()),
                      '@request.body.zusatzrollen:isset = false', '@request.body.zusatzrollen:isset = false && @request.body.temp_permissions:isset = false')
 
-# Regel → (bekannte frühere Fassungen: Name, Text, Ersatz), (neue Fassungen: Name, Text)
+
+# Ausbildungen (Owner, 03.12.2026: „Mitglieder behalten ihre Rolle“; Durchsicht 04.12.2026). Im Zweig der
+# Ausbildungs-Verwalter:
+#  - nur Konten, die schon Teilnehmende sind (role = "teilnehmer"). Bisher durfte ein Ausbildungs-Verwalter jede
+#    Einsatzkraft (Rolle benutzer oder ohne Rolle) zur Teilnehmerin machen und ihr dabei alle Rechte nehmen.
+#  - „Ausbildungen verwalten“ auch befristet, und nie als Teilnehmende (wie VERWALTEN in scripts/ausbildungen-regeln.py).
+#    Bisher scheiterten befristete Ausbilder beim Anlegen und Ändern von Teilnehmer-Konten.
+AUSB_ROLLE_BISHER = '(role = "teilnehmer" || ((role = "benutzer" || role = "") && @request.body.role = "teilnehmer"))'
+AUSB_ROLLE = 'role = "teilnehmer"'
+AUSB_RECHT_BISHER = '@request.auth.permissions.ausbildungen_manage = true'
+AUSB_RECHT = ('@request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || '
+              '(@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now))')
+NEU2_UPDATE = ersetzt(ersetzt(NEU_UPDATE, AUSB_ROLLE_BISHER, AUSB_ROLLE), AUSB_RECHT_BISHER, AUSB_RECHT)
+NEU2_UEBERGANG = ersetzt(ersetzt(NEU_UEBERGANG, AUSB_ROLLE_BISHER, AUSB_ROLLE), AUSB_RECHT_BISHER, AUSB_RECHT)
+NEU2_CREATE = ersetzt(NEU_CREATE, AUSB_RECHT_BISHER, AUSB_RECHT)
+
+# Regel → (bekannte frühere Fassungen: Name, Text, Ersatz), (neue Fassungen: Name, Text). Die neue Fassung (wörtlich in
+# docs/pocketbase-regeln.md) ist NEU2; NEU (Liste mit hygiene_verwalten, Stand 26.11.2026) ist jetzt eine frühere.
 USERS = {
-    "updateRule": ([("Update-Regel", ALT_UPDATE, NEU_UPDATE), ("Update-Regel (Zwischenstand)", ZW_UPDATE, NEU_UPDATE),
-                    ("Übergangsregel", ALT_UEBERGANG, NEU_UEBERGANG), ("Übergangsregel (Zwischenstand)", ZW_UEBERGANG, NEU_UEBERGANG)],
-                   [("Update-Regel", NEU_UPDATE), ("Übergangsregel", NEU_UEBERGANG)]),
-    "createRule": ([("Create-Regel", ALT_CREATE, NEU_CREATE), ("Create-Regel (Zwischenstand)", ZW_CREATE, NEU_CREATE)],
-                   [("Create-Regel", NEU_CREATE)]),
+    "updateRule": ([("Update-Regel", ALT_UPDATE, NEU2_UPDATE), ("Update-Regel (Zwischenstand)", ZW_UPDATE, NEU2_UPDATE),
+                    ("Update-Regel (Stand 26.11.2026)", NEU_UPDATE, NEU2_UPDATE),
+                    ("Übergangsregel", ALT_UEBERGANG, NEU2_UEBERGANG), ("Übergangsregel (Zwischenstand)", ZW_UEBERGANG, NEU2_UEBERGANG),
+                    ("Übergangsregel (Stand 26.11.2026)", NEU_UEBERGANG, NEU2_UEBERGANG)],
+                   [("Update-Regel", NEU2_UPDATE), ("Übergangsregel", NEU2_UEBERGANG)]),
+    "createRule": ([("Create-Regel", ALT_CREATE, NEU2_CREATE), ("Create-Regel (Zwischenstand)", ZW_CREATE, NEU2_CREATE),
+                    ("Create-Regel (Stand 26.11.2026)", NEU_CREATE, NEU2_CREATE)],
+                   [("Create-Regel", NEU2_CREATE)]),
 }
-UEBERGANG = {ALT_UEBERGANG, ZW_UEBERGANG, NEU_UEBERGANG}
+UEBERGANG = {ALT_UEBERGANG, ZW_UEBERGANG, NEU_UEBERGANG, NEU2_UEBERGANG}
 
 
 def anfrage(methode, pfad, body=None, mit_token=True):
@@ -372,20 +394,20 @@ def main():
         ok(name + ": zu setzen: " + ", ".join(k + " (bisher " + wie(alt[k]) + ")" for k in anders))
         aenderungen.append((name, regeln, name + ": Regeln gesetzt (" + ", ".join(anders) + ")"))
 
-    print("\n6. users: Rechte, die Ausbildungs-Verwalter nicht vergeben (mit „Hygiene verwalten“, wirksam auch auf 0.23.4)")
+    print("\n6. users: Ausbildungs-Verwalter (Rechte nicht vergeben, auch auf 0.23.4; nur Teilnehmer-Konten; auch befristet)")
     for k, (fruehere, neue) in USERS.items():
         jetzt = u.get(k)
         schon = next((t for t, n in neue if jetzt == n), None)
         treffer = next(((t, n) for t, a, n in fruehere if jetzt == a), None)
         if schon:
-            ok(k + ": " + schon + " wie in docs/pocketbase-regeln.md (Liste mit hygiene_verwalten, wirkt auch auf 0.23.4)")
+            ok(k + ": " + schon + " wie in docs/pocketbase-regeln.md (Stand 04.12.2026)")
         elif treffer is None:
             warn(k + ": weicht von den bekannten Fassungen in docs/pocketbase-regeln.md ab, nicht angefasst. Auf PocketBase "
                  "0.23.4 wirkt die Liste der Rechte im Zweig der Ausbildungs-Verwalter nur in der neuen Fassung: von Hand "
                  "mit dem Abschnitt „users: Rechte vergeben nur Verantwortliche“ vergleichen und ersetzen.")
         else:
             ok(k + ": " + treffer[0] + " wie in der Doku, wird durch die neue Fassung ersetzt")
-            aenderungen.append(("users", {k: treffer[1]}, k + ": " + treffer[0] + " durch die neue Fassung ersetzt (Liste mit hygiene_verwalten, wirkt auch auf 0.23.4)"))
+            aenderungen.append(("users", {k: treffer[1]}, k + ": " + treffer[0] + " durch die neue Fassung ersetzt (Stand 04.12.2026: nur Teilnehmer-Konten, auch befristet)"))
     if u.get("updateRule") in UEBERGANG:
         warn("Als Update-Regel steht die Übergangsregel: Konten ohne permissions_migrated (auch neue Teilnehmer) können "
              "sich damit beim ersten Anmelden beliebige Rechte geben. Abschnitt „users: Rechte vergeben nur Verantwortliche“, "
