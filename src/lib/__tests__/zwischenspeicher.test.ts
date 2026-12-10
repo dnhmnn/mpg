@@ -145,11 +145,18 @@ describe('Zwischenspeicher: Start ohne Anmeldung, zweites Leeren, Alter, Regel (
       '/api/collections/chat_messages/records?expand=sender',
       '/api/collections/user_keys/records',
       '/api/collections/notizen/records',
+      // Einsatzdokumentation: Bericht mit Adresse, Einsatzzeiten, Fahrten und Mängel mit Namen
+      '/api/collections/einsatz_berichte/records?filter=x',
+      '/api/collections/einsatz_anwesenheit/records/abc123def456ghi',
+      '/api/collections/fahrten/records?sort=-beginn',
+      '/api/collections/fahrzeug_maengel/records',
     ]
     for (const p of trifft) expect(OHNE_ZWISCHENSPEICHER.test(API + p), p).toBe(true)
     const nicht = [
       '/api/collections/organizations/records/abc',
       '/api/collections/mpg_devices/records',
+      // Stammdaten der Fahrzeuge dürfen in den Zwischenspeicher (ohne Netz: Fahrzeugliste)
+      '/api/collections/fahrzeuge/records',
       '/api/collections/lernbar_beitraege/records',
       '/api/collections/patients_archiv/records',
     ]

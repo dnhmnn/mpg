@@ -20,6 +20,8 @@ const DOPPELT_OHNE_NUMMER_MS = 10 * 60 * 1000
 const DOPPELT_OHNE_ORT_MS = 30 * 1000
 /** Größter Body, den der Eingang liest. */
 const MAX_BODY = 512 * 1024
+/** Länge der Adresse im Einsatzbericht (einsatz_berichte.adresse_alt, LAENGEN.ADRESSE_ALT in einsatzdoku-regeln.js). */
+const ADRESSE_ALT_MAX = 500
 
 /** Verschachtelte Angaben, die zusätzlich gelesen werden (eine Ebene). */
 const UNTER = ["data", "einsatz", "alarm", "alarmData", "parameters", "params", "payload", "message"]
@@ -188,8 +190,26 @@ function getTaugt(alarm) {
   return !!(alarm.unit || alarm.keyword)
 }
 
+/** Gibt es die Sammlung der Einsatzberichte (Einsatzdokumentation, scripts/einsatzdoku-einrichten.py)? */
+function berichteDa(app) {
+  try { app.findCollectionByNameOrId("einsatz_berichte"); return true } catch (err) { return false }
+}
+
+/** Die frühere Adresse aus dem Bericht eines Einsatzes, sonst "". */
+function berichtAdresse(app, einsatzId) {
+  try {
+    const b = app.findFirstRecordByFilter("einsatz_berichte", "einsatz_id = {:e}", { e: einsatzId })
+    return b.getString("adresse_alt")
+  } catch (err) {
+    return ""
+  }
+}
+
 /**
  * Den Alarm verarbeiten (beide Routen): Organisation prüfen, Doppelte erkennen, Einsatz anlegen, eine Zeile ins Log.
+ * Owner, 05.12.2026 (Einsatzdokumentation): Gibt es einsatz_berichte, kommt die Adresse nur in den Bericht
+ * (adresse_alt, höchstens 500 Zeichen), einsaetze.adresse bleibt leer; dazu herkunft "alamos" und alarm_am. Scheitert
+ * der Bericht, bleibt die Adresse wie bisher am Einsatz (sie geht nicht verloren). Ohne die Sammlung wie bisher.
  * app: $app; neuerRecord: (collection) => new Record(collection); gibt { status, json } zurück.
  */
 function eingang(app, orgId, gelesen, ct, jetzt, neuerRecord, methode) {
@@ -209,18 +229,22 @@ function eingang(app, orgId, gelesen, ct, jetzt, neuerRecord, methode) {
     app.logger().info("[alamos] ohne Angaben", "org", kurz, "methode", methode, "felder", felder)
     return { status: 200, json: { success: false, hinweis: "Kein Einsatz angelegt: unit oder keyword fehlt." } }
   }
+  const imBericht = berichteDa(app)
   let kandidaten = []
   try {
     const seit = new Date(jetzt - DOPPELT_MIT_NUMMER_MS).toISOString().replace("T", " ")
     const recs = app.findRecordsByFilter("einsaetze", "organization_id = {:org} && created >= {:seit}", "-created", 50, 0, { org: orgId, seit: seit })
     for (let i = 0; i < recs.length; i++) {
       const r = recs[i]
-      kandidaten.push({ id: r.id, alamos_id: r.getString("alamos_id"), keyword: r.getString("keyword"), adresse: r.getString("adresse"), created: r.getString("created"), unit: r.getString("unit") })
+      let adresse = r.getString("adresse")
+      // Mit Berichten steht die Adresse im Bericht ("–" setzt einsatz-regeln.js nur als Platzhalter)
+      if (imBericht && (!adresse || adresse === "–")) adresse = berichtAdresse(app, r.id)
+      kandidaten.push({ id: r.id, alamos_id: r.getString("alamos_id"), keyword: r.getString("keyword"), adresse: adresse, created: r.getString("created"), unit: r.getString("unit") })
     }
   } catch (err) {
     kandidaten = []
   }
-  const schon = doppelt(kandidaten, alarm, jetzt)
+  const schon = doppelt(kandidaten, imBericht ? Object.assign({}, alarm, { adresse: alarm.adresse.slice(0, ADRESSE_ALT_MAX) }) : alarm, jetzt)
   if (schon) {
     try {
       const neu = einheitenDazu(schon.unit, alarm.unit)
@@ -237,14 +261,41 @@ function eingang(app, orgId, gelesen, ct, jetzt, neuerRecord, methode) {
     const record = neuerRecord(app.findCollectionByNameOrId("einsaetze"))
     record.set("unit", alarm.unit || "Unbekannt")
     record.set("keyword", alarm.keyword)
-    record.set("adresse", alarm.adresse)
+    record.set("adresse", imBericht ? "" : alarm.adresse)
     record.set("datum", alarm.datum)
     record.set("status", "aktiv")
     record.set("organization_id", orgId)
     record.set("alamos_id", alarm.nummer)
-    app.save(record)
+    // Ohne die Felder (Skript noch nicht gelaufen) ignoriert PocketBase die Werte beim Speichern
+    record.set("herkunft", "alamos")
+    record.set("alarm_am", alarm.datum)
+    try {
+      app.save(record)
+    } catch (err) {
+      // Ältere Sammlungen haben den Ort als Pflicht (wie in einsatz-regeln.js): Platzhalter „–“
+      if (!imBericht || record.getString("adresse")) throw err
+      record.set("adresse", "–")
+      app.save(record)
+    }
+    let ort = alarm.adresse ? "ja" : "fehlt"
+    if (imBericht && alarm.adresse) {
+      try {
+        const bericht = neuerRecord(app.findCollectionByNameOrId("einsatz_berichte"))
+        bericht.set("organization_id", orgId)
+        bericht.set("einsatz_id", record.id)
+        bericht.set("adresse_alt", alarm.adresse.slice(0, ADRESSE_ALT_MAX))
+        app.save(bericht)
+        ort = "im Bericht"
+      } catch (err) {
+        // Die Adresse geht nicht verloren: dann wie bisher am Einsatz
+        record.set("adresse", alarm.adresse)
+        app.save(record)
+        ort = "am Einsatz"
+        app.logger().warn("[alamos] Bericht nicht angelegt", "org", kurz, "einsatz", record.id, "fehler", String(err).slice(0, 200))
+      }
+    }
     app.logger().info("[alamos] neu", "org", kurz, "organisation", orgName, "methode", methode, "art", gelesen.art, "contentType", String(ct).slice(0, 60), "felder", felder,
-      "stichwort", alarm.keyword ? "ja" : "fehlt", "ort", alarm.adresse ? "ja" : "fehlt")
+      "stichwort", alarm.keyword ? "ja" : "fehlt", "ort", ort)
     return { status: 200, json: { success: true, id: record.id } }
   } catch (err) {
     app.logger().error("[alamos] nicht angelegt", "org", kurz, "organisation", orgName, "methode", methode, "art", gelesen.art, "felder", felder, "fehler", String(err).slice(0, 300))
@@ -253,6 +304,6 @@ function eingang(app, orgId, gelesen, ct, jetzt, neuerRecord, methode) {
 }
 
 module.exports = {
-  DOPPELT_MIT_NUMMER_MS, DOPPELT_OHNE_NUMMER_MS, DOPPELT_OHNE_ORT_MS, MAX_BODY, ALIAS,
-  bodyLesen, flach, alarmLesen, datumLesen, feldNamen, doppelt, einheitenDazu, queryLesen, getTaugt, eingang,
+  DOPPELT_MIT_NUMMER_MS, DOPPELT_OHNE_NUMMER_MS, DOPPELT_OHNE_ORT_MS, MAX_BODY, ADRESSE_ALT_MAX, ALIAS,
+  bodyLesen, flach, alarmLesen, datumLesen, feldNamen, doppelt, einheitenDazu, queryLesen, getTaugt, berichteDa, berichtAdresse, eingang,
 }

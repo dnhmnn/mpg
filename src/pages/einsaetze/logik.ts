@@ -15,6 +15,12 @@ export interface Einsatz {
   keyword?: string
   adresse?: string
   datum: string
+  /** Alarmzeit (Einsatzdokumentation, 05.12.2026); ist sie gesetzt, setzt die App datum auf denselben Wert */
+  alarm_am?: string
+  /** Einsatzende */
+  ende_am?: string
+  /** Woher der Einsatz kommt: hand, alarmtext, doku, alamos, fe2 */
+  herkunft?: string
   status: EinsatzStatus
   interne_vermerke?: string
   karte_geojson?: string
@@ -172,11 +178,14 @@ export function titel(e: Pick<Einsatz, 'keyword' | 'unit'>): string {
   return n ? `Einsatz ${n}` : 'Einsatz'
 }
 
-/** Suchen über Nummer, Stichwort, Adresse und Organisationen. */
-export function passt(e: Einsatz, suche: string): boolean {
+/**
+ * Suchen über Nummer, Stichwort, Organisationen und den Einsatzort (extra: Ort aus dem Bericht; bis zum Umzug
+ * auch das alte Feld adresse).
+ */
+export function passt(e: Einsatz, suche: string, extra = ''): boolean {
   const q = suche.trim().toLowerCase()
   if (!q) return true
-  const text = [e.unit, e.keyword, e.adresse, ...organisationenLesen(e.organisationen)].join(' ').toLowerCase()
+  const text = [e.unit, e.keyword, e.adresse, extra, ...organisationenLesen(e.organisationen)].join(' ').toLowerCase()
   return q.split(/\s+/).every((w) => text.includes(w))
 }
 
@@ -195,13 +204,14 @@ export function gruppieren(einsaetze: Einsatz[]): { titel: string; einsaetze: Ei
   return gruppen
 }
 
-export function datumText(s: string | undefined | null): string {
+/** genau: ein genauer Zeitpunkt (Alarmzeit), auch wenn er auf 12:00 UTC fällt (13:00 deutscher Winterzeit) */
+export function datumText(s: string | undefined | null, genau = false): string {
   const t = zeit(s)
   if (isNaN(t)) return ''
   const d = new Date(t)
   const tag = d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' })
   // Aus der Dokumentation kommt nur ein Tag (der Hook setzt 12:00 UTC): keine Uhrzeit erfinden
-  if (d.getUTCHours() === 12 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) return tag
+  if (!genau && d.getUTCHours() === 12 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0) return tag
   return `${tag}, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`
 }
 

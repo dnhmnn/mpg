@@ -149,6 +149,9 @@ function ausDoku(app, rec, anlegen, neuerRecord) {
     neu.set("status", R.STATUS_NEU)
     neu.set("organization_id", org)
     neu.set("alamos_id", "")
+    // Herkunft für die Einsatzdokumentation (Owner 05.12.2026). Ohne das Feld (Skript noch nicht gelaufen)
+    // ignoriert PocketBase den Wert beim Speichern.
+    neu.set("herkunft", "doku")
     try {
       app.save(neu)
     } catch (err) {

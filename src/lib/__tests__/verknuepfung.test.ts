@@ -127,7 +127,13 @@ describe('Verknüpfte Rechte: Vergleich und Rechte-Liste', () => {
   it('die vergebbaren Rechte sagen, dass Dateien die Schreibstube öffnet', () => {
     const r = vergebbareRechte({})
     expect(r.find((p) => p.key === 'dateien')?.label).toBe('Dateien & Schreibstube')
-    expect(r.find((p) => p.key === 'dashboard')?.label).toBe('MPG, Hygiene & Einstellungen')
+    expect(r.find((p) => p.key === 'dashboard')?.label).toBe('MPG, Hygiene, Einsätze, Fahrzeuge & Einstellungen')
+    expect(vergebbareRechte({ freigeschaltet: ['einsaetze'] }).find((p) => p.key === 'dashboard')?.label).toBe('Einsätze & Einstellungen')
+    expect(vergebbareRechte({ freigeschaltet: ['einsaetze', 'fahrzeuge'] }).find((p) => p.key === 'dashboard')?.label).toBe('Einsätze, Fahrzeuge & Einstellungen')
+    // Das Recht einsaetze heißt „Einsätze verwalten“; „Fahrzeuge verwalten“ nur mit dem Modul Fahrzeuge
+    expect(r.find((p) => p.key === 'einsaetze')?.label).toBe('Einsätze verwalten')
+    expect(r.some((p) => p.key === 'fahrzeuge_verwalten')).toBe(true)
+    expect(vergebbareRechte({ freigeschaltet: ['einsaetze'] }).some((p) => p.key === 'fahrzeuge_verwalten')).toBe(false)
     expect(vergebbareRechte({ freigeschaltet: ['mpg'] }).find((p) => p.key === 'dashboard')?.label).toBe('MPG & Einstellungen')
     expect(vergebbareRechte({ freigeschaltet: ['hygiene'] }).find((p) => p.key === 'dashboard')?.label).toBe('Hygiene & Einstellungen')
     expect(vergebbareRechte({ freigeschaltet: ['lernbar'] }).find((p) => p.key === 'dashboard')?.label).toBe('Einstellungen')

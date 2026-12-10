@@ -20,7 +20,9 @@
 //   5. GET /api/responda/push/stand ohne Anmeldung liefert 401 MIT grund "nicht_angemeldet"
 //      (Routen aus push.pb.js geladen),
 //   6. POST /api/crons/responda_push_takt als Superuser liefert 204 (Takt der Push-Hooks läuft,
-//      auch ohne Sammlungen und Dienst).
+//      auch ohne Sammlungen und Dienst),
+//   7. GET /api/responda/einsatzdoku/stand ohne Anmeldung liefert 401 MIT grund "nicht_angemeldet"
+//      (Routen aus einsatzdoku.pb.js geladen, samt einsatzdoku-server.js und einsatzdoku-regeln.js).
 // Nie gegen den echten Server: das Verzeichnis ist neu und wird danach gelöscht.
 
 import { spawn, execFileSync } from 'node:child_process'
@@ -110,7 +112,12 @@ else {
             ? await fetch(`${B}/api/responda/push/takt`, { method: 'POST', headers: { Authorization: token || '', 'Content-Type': 'application/json' }, body: '{}' })
             : await fetch(`${B}/api/crons/responda_push_takt`, { method: 'POST', headers: { Authorization: token || '' } })
           if (takt.status !== (ohneCronRoute ? 200 : 204)) ende(1, `Push-Takt: ${takt.status} ${await takt.text()}`)
-          else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen und Push-Takt sind geladen.`)
+          else {
+            const ed = await fetch(`${B}/api/responda/einsatzdoku/stand`)
+            const eb = await ed.json().catch(() => null)
+            if (ed.status !== 401 || !eb || eb.grund !== 'nicht_angemeldet') ende(1, `GET /api/responda/einsatzdoku/stand: ${ed.status} ${JSON.stringify(eb)} (einsatzdoku.pb.js nicht geladen?)`)
+            else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt und Einsatzdokumentation sind geladen.`)
+          }
         }
       }
     }

@@ -355,7 +355,7 @@ def passwoerter_leeren():
 
 
 def users_pruefen():
-    """Nur lesen: Steht an users die Fassung vom 04.12.2026 (scripts/hygiene-einrichten.py, NEU2_*)? Sonst Hinweis."""
+    """Nur lesen: Steht an users die Fassung vom 04.12.2026 oder neuer (scripts/hygiene-einrichten.py, NEU2_*, NEU3_*)? Sonst Hinweis."""
     try:
         import importlib.util
         sys.dont_write_bytecode = True
@@ -365,11 +365,13 @@ def users_pruefen():
         warn("scripts/hygiene-einrichten.py nicht lesbar (" + str(e)[:100] + ")"); return
     u = sammlung("users")
     if not u: warn("users nicht lesbar"); return
-    neu_upd = {h.NEU2_UPDATE, h.NEU2_UEBERGANG}
-    if u.get("updateRule") in neu_upd and u.get("createRule") == h.NEU2_CREATE:
-        ok("users: Fassung vom 04.12.2026 (Mitglieder behalten ihre Rolle, Ausbilder auch befristet)")
+    # NEU3 (Einsatzdokumentation, „Fahrzeuge verwalten“) enthält alle Korrekturen von NEU2
+    neu_upd = {h.NEU2_UPDATE, h.NEU2_UEBERGANG, getattr(h, "NEU3_UPDATE", None), getattr(h, "NEU3_UEBERGANG", None)} - {None}
+    neu_create = {h.NEU2_CREATE, getattr(h, "NEU3_CREATE", None)} - {None}
+    if u.get("updateRule") in neu_upd and u.get("createRule") in neu_create:
+        ok("users: Fassung vom 04.12.2026 oder neuer (Mitglieder behalten ihre Rolle, Ausbilder auch befristet)")
     else:
-        warn("users: noch nicht die Fassung vom 04.12.2026. Bis dahin kann, wer Ausbildungen verwaltet, über die API eine "
+        warn("users: noch nicht die Fassung vom 04.12.2026 oder neuer. Bis dahin kann, wer Ausbildungen verwaltet, über die API eine "
              "Einsatzkraft zur Teilnehmerin machen und ihr die Rechte nehmen, und befristete Ausbilder legen keine Teilnehmer-Konten "
              "an. Setzen: python3 scripts/hygiene-einrichten.py anwenden (mit Sicherung; nur aus einer bekannten Fassung).")
 

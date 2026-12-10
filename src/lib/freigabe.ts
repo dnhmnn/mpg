@@ -38,12 +38,13 @@ export interface Modul {
 export const MODULE: Modul[] = [
   // "dashboard" öffnet die Einstellungen (und MPG, wenn das Modul frei ist) — darf nie wegfallen
   { id: 'benutzer', name: 'Benutzerverwaltung', beschreibung: 'Benutzer anlegen, Rechte vergeben, Einstellungen', apps: ['unitarii', 'settings'], rechte: ['unitarii', 'dashboard'], formulare: [], immer: true },
-  { id: 'einsaetze', name: 'Einsätze', beschreibung: 'Einsätze aus Protokoll und Produktausgabe, Personen, Organisationen und Dokumente zuordnen', apps: ['einsaetze'], rechte: ['einsaetze'], formulare: [] },
+  { id: 'einsaetze', name: 'Einsätze', beschreibung: 'Einsätze aus Protokoll und Produktausgabe, wer dabei war („Ich war dabei“), Stunden, Einsatzbericht', apps: ['einsaetze'], rechte: ['einsaetze'], formulare: [] },
   { id: 'patienten', name: 'Patientendokumentation', beschreibung: 'Protokolle erfassen, prüfen, gegenzeichnen', apps: ['patienten'], rechte: ['patienten'], formulare: ['patienten'] },
   { id: 'dokumente', name: 'Vorgänge und CIRS', beschreibung: 'Formulare der Seite, eigene Vorlagen, CIRS-Meldungen', apps: ['dokumente'], rechte: ['dokumente'], formulare: ['cirs'] },
   { id: 'lager', name: 'Lager', beschreibung: 'Bestände, Ablaufdaten, Bestellungen, Produktausgabe', apps: ['lager'], rechte: ['lager', 'lager_verwalten', 'produktausgabe'], formulare: ['produktausgabe'], enthaelt: ['dateien', 'mpg', 'dokumente'] },
   { id: 'mpg', name: 'MPG', beschreibung: 'Medizinprodukte prüfen, Defektmeldungen', apps: ['mpg'], rechte: ['mpg_verwalten'], formulare: ['defektmeldung'] },
   { id: 'hygiene', name: 'Hygiene', beschreibung: 'Fahrzeuge, Räume, Rucksäcke und Geräte nach Intervall und Checkliste desinfizieren, Nachweise', apps: ['hygiene'], rechte: ['hygiene_verwalten'], formulare: [] },
+  { id: 'fahrzeuge', name: 'Fahrzeuge', beschreibung: 'Fahrzeuge, Fahrtenbuch und Mängel (ein Mangel sperrt nichts)', apps: ['fahrzeuge'], rechte: ['fahrzeuge_verwalten'], formulare: [] },
   { id: 'dateien', name: 'Dateien und Schreibstube', beschreibung: 'Gemeinsame Ablage, Office-Dokumente', apps: ['dateien', 'office'], rechte: ['dateien'], formulare: [] },
   { id: 'lernbar', name: 'Unitas und Lernbar', beschreibung: 'Persönliche Seite der Einsatzkräfte, Lernen, Termine', apps: ['lernbar'], rechte: ['lernbar'], formulare: [] },
   { id: 'ausbildungen', name: 'Ausbildungen', beschreibung: 'Termine, Teilnehmer, Lernmodule', apps: ['ausbildungen'], rechte: ['ausbildungen_manage'], formulare: [] },

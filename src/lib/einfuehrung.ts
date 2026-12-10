@@ -172,7 +172,7 @@ export interface EinfSchritt {
  */
 export const MODULE: { id: string; recht: string; name: string; satz: string }[] = [
   // Reihenfolge wie die Kacheln im Hub (lib/apps.ts)
-  { id: 'einsaetze', recht: 'einsaetze', name: 'Einsätze', satz: 'Die Einsätze deiner Organisation: entstehen aus Protokoll und Produktausgabe, dazu Personen, Organisationen und Dokumente.' },
+  { id: 'einsaetze', recht: 'dashboard', name: 'Einsätze', satz: 'Eintragen, bei welchem Einsatz du dabei warst, und deine Einsatzstunden sehen; wer Einsätze verwaltet, prüft die Einträge.' },
   { id: 'patienten', recht: 'patienten', name: 'Patienten', satz: 'Eingereichte Protokolle prüfen, Rückfragen stellen, gegenzeichnen und archivieren.' },
   { id: 'dokumente', recht: 'dokumente', name: 'Vorgänge', satz: 'Festlegen, welche Formulare auf der Seite deiner Organisation stehen, und CIRS-Meldungen bearbeiten.' },
   { id: 'lager', recht: 'lager', name: 'Lager', satz: 'Bestände je Standort ein- und ausbuchen, Ablaufdaten im Blick behalten und nachbestellen.' },
@@ -183,6 +183,7 @@ export const MODULE: { id: string; recht: string; name: string; satz: string }[]
   { id: 'unitarii', recht: 'unitarii', name: 'Benutzer', satz: 'Benutzer deiner Organisation anlegen und ihre Rechte vergeben.' },
   { id: 'mpg', recht: 'dashboard', name: 'MPG', satz: 'Medizinprodukte verwalten, nach Vorlage prüfen und Defekte melden.' },
   { id: 'hygiene', recht: 'dashboard', name: 'Hygiene', satz: 'Fahrzeuge, Räume, Rucksäcke und Geräte nach Plan desinfizieren und mit Checkliste nachweisen.' },
+  { id: 'fahrzeuge', recht: 'dashboard', name: 'Fahrzeuge', satz: 'Fahrten ins Fahrtenbuch eintragen und Mängel an Fahrzeugen melden.' },
   { id: 'chat', recht: 'chat', name: 'Chat', satz: 'Direktnachrichten an Personen deiner Organisation, auf deinem Gerät verschlüsselt.' },
   { id: 'notizen', recht: 'notizen', name: 'Notizen', satz: 'Notizen für dich oder mit deiner Organisation geteilt, mit Tags und Anpinnen.' },
 ]

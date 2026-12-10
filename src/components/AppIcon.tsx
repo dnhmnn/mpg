@@ -116,6 +116,16 @@ const icons: Record<string, JSX.Element> = {
       <path d="M15 7l3-2M17 9h3M15 4.5L17 3"/>
     </svg>
   ),
+  fahrzeug: (
+    <svg viewBox="0 0 24 24" {...s}>
+      <path d="M2.5 16.5V8a1 1 0 011-1H14v9.5"/>
+      <path d="M14 10h3.6l3.4 3.6v2.9h-1.5"/>
+      <path d="M2.5 16.5h2M9 16.5h6"/>
+      <circle cx="6.8" cy="17" r="1.9"/>
+      <circle cx="17.2" cy="17" r="1.9"/>
+      <line x1="6" y1="10.5" x2="10.5" y2="10.5"/>
+    </svg>
+  ),
   cross: (
     <svg viewBox="0 0 24 24" {...s}>
       <path d="M9 3h6v6h6v6h-6v6H9v-6H3v-6h6V3z"/>

@@ -3,9 +3,9 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // Sammlungen, deren Antworten nie in den Zwischenspeicher dürfen (Patienten- und
-// Gesundheitsdaten, Konten, Einsätze, Chat, Notizen). Dieselbe Liste steht in
+// Gesundheitsdaten, Konten, Einsätze, Chat, Notizen, Einsatzdokumentation). Dieselbe Liste steht in
 // src/lib/zwischenspeicherRegel.ts; ein Prüffall hält beide gleich.
-const OHNE_ZWISCHENSPEICHER_SAMMLUNGEN = ['patients', 'patient_docs_nacherfassung', 'access_logs', 'audit_logs', 'users', 'einsaetze', 'einsatz_personen', 'chat_messages', 'chat_channel_keys', 'user_keys', 'notizen']
+const OHNE_ZWISCHENSPEICHER_SAMMLUNGEN = ['patients', 'patient_docs_nacherfassung', 'access_logs', 'audit_logs', 'users', 'einsaetze', 'einsatz_personen', 'chat_messages', 'chat_channel_keys', 'user_keys', 'notizen', 'einsatz_berichte', 'einsatz_anwesenheit', 'fahrten', 'fahrzeug_maengel']
 const OHNE_ZWISCHENSPEICHER = new RegExp(`^https://api\\.responda\\.systems/api/collections/(${OHNE_ZWISCHENSPEICHER_SAMMLUNGEN.join('|')})/`, 'i')
 
 // Eine sichtbare Kennung der Fassung. Ohne sie laesst sich nicht

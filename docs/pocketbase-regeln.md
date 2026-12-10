@@ -342,9 +342,11 @@ Regel erlaubt:
   Rechte, die ein Teilnehmer-Konto schon hat, bleiben erlaubt. (Sonst legte
   er einen Teilnehmer mit selbst gewähltem Passwort und Benutzerverwaltung an
   und meldete sich damit an.) Kommt ein neues Recht dazu, gehört es in diese
-  Liste, und zwar an allen Stellen der Regel (zuletzt „Hygiene verwalten“,
-  `hygiene_verwalten`, siehe „Hygiene: API-Regeln“; `scripts/hygiene-einrichten.py
-  anwenden` setzt die Fassung unten). Befristete Rechte vergeben sie nicht, auch
+  Liste, und zwar an allen Stellen der Regel (zuletzt „Fahrzeuge verwalten“,
+  `fahrzeuge_verwalten`, siehe „Einsatzdokumentation: API-Regeln“, davor „Hygiene
+  verwalten“, `hygiene_verwalten`; `scripts/hygiene-einrichten.py anwenden` und
+  `scripts/einsatzdoku-einrichten.py anwenden` setzen die Fassung unten, Stand
+  05.12.2026). Befristete Rechte vergeben sie nicht, auch
   nicht beim Anlegen (`@request.body.temp_permissions:isset = false`).
 - **Warum die Liste so lang ist (PocketBase 0.23.4, gefunden 26.11.2026):** Einen
   Pfad in das JSON der Anfrage wie `@request.body.permissions.unitarii` wertet
@@ -365,7 +367,7 @@ Regel erlaubt:
 
 **Update**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && id != @request.auth.id && supervisor != true && role = "teilnehmer" && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true)))))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && id != @request.auth.id && supervisor != true && role = "teilnehmer" && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true) && ((@request.body.permissions.fahrzeuge_verwalten != true && (@request.body.permissions !~ '"fahrzeuge_verwalten"' || (@request.body.permissions ~ '"fahrzeuge_verwalten":false' && @request.body.permissions !~ '%"fahrzeuge_verwalten"%"fahrzeuge_verwalten"%'))) || permissions.fahrzeuge_verwalten = true)))))
 ```
 
 **Manage** (E-Mail eines anderen ohne altes Passwort setzen, etwa bei einer
@@ -379,7 +381,7 @@ legt jeder selbst fest“):
 **Create** — ohne passende Regel legt man sich sonst einfach ein zweites Konto
 mit Admin-Rechten an:
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && (@request.body.supervisor:isset = false || @request.body.supervisor = false)) || (@request.body.organization_id = @request.auth.organization_id && (@request.body.supervisor:isset = false || @request.body.supervisor = false) && ((@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) || (@request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && @request.body.role = "teilnehmer" && @request.body.zusatzrollen:isset = false && @request.body.temp_permissions:isset = false && permissions.dashboard != true && permissions.unitarii != true && permissions.patienten != true && permissions.dokumente != true && permissions.einsaetze != true && permissions.eks != true && permissions.lager != true && permissions.lager_verwalten != true && permissions.produktausgabe != true && permissions.dateien != true && permissions.ausbildungen_manage != true && permissions.mpg_verwalten != true && permissions.hygiene_verwalten != true && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && @request.body.permissions !~ '%"dashboard"%"dashboard"%' && @request.body.permissions !~ '%"unitarii"%"unitarii"%' && @request.body.permissions !~ '%"patienten"%"patienten"%' && @request.body.permissions !~ '%"dokumente"%"dokumente"%' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%' && @request.body.permissions !~ '%"eks"%"eks"%' && @request.body.permissions !~ '%"lager"%"lager"%' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%' && @request.body.permissions !~ '%"dateien"%"dateien"%' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))))))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && (@request.body.supervisor:isset = false || @request.body.supervisor = false)) || (@request.body.organization_id = @request.auth.organization_id && (@request.body.supervisor:isset = false || @request.body.supervisor = false) && ((@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) || (@request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && @request.body.role = "teilnehmer" && @request.body.zusatzrollen:isset = false && @request.body.temp_permissions:isset = false && permissions.dashboard != true && permissions.unitarii != true && permissions.patienten != true && permissions.dokumente != true && permissions.einsaetze != true && permissions.eks != true && permissions.lager != true && permissions.lager_verwalten != true && permissions.produktausgabe != true && permissions.dateien != true && permissions.ausbildungen_manage != true && permissions.mpg_verwalten != true && permissions.hygiene_verwalten != true && permissions.fahrzeuge_verwalten != true && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && @request.body.permissions !~ '%"dashboard"%"dashboard"%' && @request.body.permissions !~ '%"unitarii"%"unitarii"%' && @request.body.permissions !~ '%"patienten"%"patienten"%' && @request.body.permissions !~ '%"dokumente"%"dokumente"%' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%' && @request.body.permissions !~ '%"eks"%"eks"%' && @request.body.permissions !~ '%"lager"%"lager"%' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%' && @request.body.permissions !~ '%"dateien"%"dateien"%' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%' && @request.body.permissions !~ '%"fahrzeuge_verwalten"%"fahrzeuge_verwalten"%'))))))
 ```
 
 **Delete**
@@ -409,7 +411,7 @@ oder übergangsweise diese Update-Regel nehmen, die die Übernahme genau einmal
 zulässt (bis dahin kann sich ein solches Konto dabei aber beliebige Rechte
 geben):
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && id != @request.auth.id && supervisor != true && role = "teilnehmer" && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true)))) || (id = @request.auth.id && permissions_migrated != true && @request.body.permissions_migrated = true && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.zusatzrollen:isset = false))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && ((@request.auth.supervisor = true && @request.body.supervisor:isset = false) || (organization_id = @request.auth.organization_id && (@request.auth.role = "admin" || @request.auth.permissions.unitarii = true || (@request.auth.temp_permissions.unitarii.until ~ " " && @request.auth.temp_permissions.unitarii.until > @now)) && supervisor != true && @request.body.supervisor:isset = false && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)) || (id = @request.auth.id && @request.body.permissions:isset = false && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false) || (organization_id = @request.auth.organization_id && @request.auth.role != "teilnehmer" && (@request.auth.permissions.ausbildungen_manage = true || (@request.auth.temp_permissions.ausbildungen_manage.until ~ " " && @request.auth.temp_permissions.ausbildungen_manage.until > @now)) && id != @request.auth.id && supervisor != true && role = "teilnehmer" && (@request.body.role:isset = false || @request.body.role = "teilnehmer") && @request.body.temp_permissions:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.permissions_migrated:isset = false && @request.body.zusatzrollen:isset = false && (@request.body.permissions:isset = false || (@request.body.permissions !~ "\\u" && ((@request.body.permissions.dashboard != true && (@request.body.permissions !~ '"dashboard"' || (@request.body.permissions ~ '"dashboard":false' && @request.body.permissions !~ '%"dashboard"%"dashboard"%'))) || permissions.dashboard = true) && ((@request.body.permissions.unitarii != true && (@request.body.permissions !~ '"unitarii"' || (@request.body.permissions ~ '"unitarii":false' && @request.body.permissions !~ '%"unitarii"%"unitarii"%'))) || permissions.unitarii = true) && ((@request.body.permissions.patienten != true && (@request.body.permissions !~ '"patienten"' || (@request.body.permissions ~ '"patienten":false' && @request.body.permissions !~ '%"patienten"%"patienten"%'))) || permissions.patienten = true) && ((@request.body.permissions.dokumente != true && (@request.body.permissions !~ '"dokumente"' || (@request.body.permissions ~ '"dokumente":false' && @request.body.permissions !~ '%"dokumente"%"dokumente"%'))) || permissions.dokumente = true) && ((@request.body.permissions.einsaetze != true && (@request.body.permissions !~ '"einsaetze"' || (@request.body.permissions ~ '"einsaetze":false' && @request.body.permissions !~ '%"einsaetze"%"einsaetze"%'))) || permissions.einsaetze = true) && ((@request.body.permissions.eks != true && (@request.body.permissions !~ '"eks"' || (@request.body.permissions ~ '"eks":false' && @request.body.permissions !~ '%"eks"%"eks"%'))) || permissions.eks = true) && ((@request.body.permissions.lager != true && (@request.body.permissions !~ '"lager"' || (@request.body.permissions ~ '"lager":false' && @request.body.permissions !~ '%"lager"%"lager"%'))) || permissions.lager = true) && ((@request.body.permissions.lager_verwalten != true && (@request.body.permissions !~ '"lager_verwalten"' || (@request.body.permissions ~ '"lager_verwalten":false' && @request.body.permissions !~ '%"lager_verwalten"%"lager_verwalten"%'))) || permissions.lager_verwalten = true) && ((@request.body.permissions.produktausgabe != true && (@request.body.permissions !~ '"produktausgabe"' || (@request.body.permissions ~ '"produktausgabe":false' && @request.body.permissions !~ '%"produktausgabe"%"produktausgabe"%'))) || permissions.produktausgabe = true) && ((@request.body.permissions.dateien != true && (@request.body.permissions !~ '"dateien"' || (@request.body.permissions ~ '"dateien":false' && @request.body.permissions !~ '%"dateien"%"dateien"%'))) || permissions.dateien = true) && ((@request.body.permissions.ausbildungen_manage != true && (@request.body.permissions !~ '"ausbildungen_manage"' || (@request.body.permissions ~ '"ausbildungen_manage":false' && @request.body.permissions !~ '%"ausbildungen_manage"%"ausbildungen_manage"%'))) || permissions.ausbildungen_manage = true) && ((@request.body.permissions.mpg_verwalten != true && (@request.body.permissions !~ '"mpg_verwalten"' || (@request.body.permissions ~ '"mpg_verwalten":false' && @request.body.permissions !~ '%"mpg_verwalten"%"mpg_verwalten"%'))) || permissions.mpg_verwalten = true) && ((@request.body.permissions.hygiene_verwalten != true && (@request.body.permissions !~ '"hygiene_verwalten"' || (@request.body.permissions ~ '"hygiene_verwalten":false' && @request.body.permissions !~ '%"hygiene_verwalten"%"hygiene_verwalten"%'))) || permissions.hygiene_verwalten = true) && ((@request.body.permissions.fahrzeuge_verwalten != true && (@request.body.permissions !~ '"fahrzeuge_verwalten"' || (@request.body.permissions ~ '"fahrzeuge_verwalten":false' && @request.body.permissions !~ '%"fahrzeuge_verwalten"%"fahrzeuge_verwalten"%'))) || permissions.fahrzeuge_verwalten = true)))) || (id = @request.auth.id && permissions_migrated != true && @request.body.permissions_migrated = true && @request.body.temp_permissions:isset = false && @request.body.role:isset = false && @request.body.supervisor:isset = false && @request.body.organization_id:isset = false && @request.body.disabled:isset = false && @request.body.expires_at:isset = false && @request.body.zusatzrollen:isset = false))
 ```
 
 ## MPG: API-Regeln
@@ -943,6 +945,23 @@ Dazu (Owner, 22.11.2026), eingerichtet mit `python3 scripts/einsaetze-einrichten
   Beim Löschen räumt `einsaetze.pb.js` (nach `e.next()`) die Personen weg und löst `cirs_reports.einsatz_id`;
   Protokolle, Produktausgaben und CIRS-Meldungen bleiben.
 
+Nachtrag Einsatzdokumentation (Owner, 05.12.2026; „Einsatzdokumentation: API-Regeln“ unten):
+- Solange Einsatzzeiten (`einsatz_anwesenheit`) oder wirksame Fahrten (`fahrten`, Korrekturketten aufgelöst; eine
+  aufgehobene oder per Korrektur einem anderen Einsatz zugeordnete Fahrt zählt nicht) an einem Einsatz hängen, lehnt
+  `einsaetze.pb.js` das Löschen ab („Zu diesem Einsatz gibt es Einsatzzeiten, er bleibt als Nachweis. Offene Einträge
+  vorher entfernen.“ bzw. „… Fahrten im Fahrtenbuch … per Korrektur einem anderen Einsatz zuordnen oder aufheben.“),
+  vor `e.next()` und in `onRecordDelete` (auch beim Leeren und für den Superuser). Geht ein Einsatz, geht sein
+  Einsatzbericht (`einsatz_berichte`) mit. Dafür müssen `einsatzdoku-server.js` und `einsatzdoku-regeln.js` mit
+  `einsaetze.pb.js` in `/opt/pb_hooks` liegen.
+- Ändert die Führung Nummer, Stichwort oder Alarmzeit eines Einsatzes, zieht `einsaetze.pb.js` die Kopien an den
+  Einsatzzeiten (`einsatz_nummer`, `einsatz_stichwort`, `einsatz_beginn`) und an den Einsatzfahrten
+  (`einsatz_nummer`) nach `e.next()` nach (Durchsicht 10.12.2026: sonst druckten Bescheinigung und Fahrtenbuch die
+  alte Nummer). Nur bei Änderungen über die API, nicht bei Änderungen durch andere Hooks.
+- Ein Einsatz aus der Dokumentation bekommt `herkunft = "doku"` (fehlt das Feld noch, ignoriert PocketBase den Wert).
+- Nach `scripts/einsatzdoku-einrichten.py anwenden` (mit `JA`) lesen, legen an und ändern `einsaetze` nur noch, wer
+  Einsätze verwaltet; Einsatzkräfte bekommen Nummer, Stichwort und Zeiten über `GET /api/responda/einsatzdoku/einsaetze`.
+  Die Löschregel oben bleibt.
+
 ## EKS entfernt
 
 Owner, 22.11.2026: Die Einsatzführung (EKS) ist aus App, Rechten, Modulen und Hooks entfernt; `/eks` führt zu
@@ -978,6 +997,14 @@ Ab 21.11.2026 (Owner: Test kam an, echte Alarme nicht):
 
 Einspielen: `pb_hooks/alamos.pb.js` und `pb_hooks/alamos-regeln.js` nach `/opt/pb_hooks`, PocketBase neu
 starten. Geprüft gegen PocketBase 0.23.4 und 0.40.5 (21.11.2026).
+
+Nachtrag Einsatzdokumentation (Owner, 05.12.2026): Gibt es `einsatz_berichte`, schreibt der Eingang die Adresse
+nur noch in den Bericht (`adresse_alt`, höchstens 500 Zeichen), `einsaetze.adresse` bleibt leer (bei einer älteren
+Sammlung mit Pflichtfeld der Platzhalter „–“); dazu `herkunft = "alamos"` und `alarm_am` = Alarmzeit. Doppelte
+erkennt er dann über die Adresse im Bericht. Scheitert der Bericht, bleibt die Adresse wie bisher am Einsatz (sie
+geht nicht verloren; Log `[alamos] Bericht nicht angelegt`). Ohne die Sammlung wie bisher. Im Log steht beim Ort nur
+„im Bericht“, „am Einsatz“, „ja“ (ohne Berichte) oder „fehlt“, nie die Adresse. Alte Adressen zieht
+`scripts/einsatzdoku-einrichten.py adressen-umziehen` nach einer Sicherung in den Bericht um.
 
 Offen: Der Eingang braucht keinen Schlüssel; wer die Adresse samt Kennung der Organisation kennt, kann
 Einsätze anlegen.
@@ -2656,3 +2683,481 @@ gefälschtes `\"unitarii`, multipart und `@jsonPayload`. Die Leitung vergibt wei
 **Offen:** Steht auf dem Server noch die Übergangsregel, kann sich jedes Konto ohne `permissions_migrated` beim
 ersten Anmelden beliebige Rechte geben, auch ein neuer Teilnehmer eines Ausbildungs-Verwalters (bekannt, siehe
 „Rechte-Übernahme beim ersten Login“; das Skript sagt es). Nicht gegen 0.28.4 geprüft (läuft nicht in Produktion).
+
+## Einsatzdokumentation: API-Regeln
+
+Owner, 05.12.2026: Wer bei welchem Einsatz war („Ich war dabei“), Fahrzeuge, Fahrtenbuch, Mängel an Fahrzeugen und
+der Einsatzbericht. Grundlage dafür, dass später ein Einsatz auch aus FE2 entsteht und die Dokumentation daran hängt.
+Rechnung in der App `src/lib/einsatzdoku/` (Prüffälle `src/lib/__tests__/einsatzdoku.test.ts`), Zwilling am Server
+`pb_hooks/einsatzdoku-regeln.js` (Gleichlauf `einsatzdokuGleichlauf.test.ts`), Hook `pb_hooks/einsatzdoku.pb.js` mit
+`pb_hooks/einsatzdoku-server.js`, eingerichtet mit `scripts/einsatzdoku-einrichten.py`. **Keine Alarmierung:** nichts
+hier alarmiert, kein Push, und ein Mangel sperrt kein Fahrzeug („nicht einsatzbereit“ ist nur Anzeige).
+
+### Entscheidungen des Owners (05.12.2026)
+
+- **Einsatzbericht** (volle Adresse, Lage, Maßnahmen) sehen und bearbeiten nur, wer Einsätze verwaltet: Leitung
+  (`role = "admin"`), Recht `einsaetze` (auch befristet), Supervisor. Die Adresse steht nur noch in
+  `einsatz_berichte`, nie mehr in `einsaetze.adresse` (alte Werte zieht `adressen-umziehen` nach einer Sicherung
+  um). Karte nur aus dem Bericht und nur auf Tippen.
+- **Einsätze für alle Einsatzkräfte** (Grundrecht `dashboard`): eigene Einsätze, „Ich war dabei“, eigene Stunden;
+  keine Adresse, kein Bericht, keine fremden Einträge. Einsatzkräfte lesen `einsaetze` nicht direkt, sondern über
+  die Route `GET /api/responda/einsatzdoku/einsaetze` (Nummer, gesäubertes Stichwort, Beginn, Ende, Status). Das
+  Recht `einsaetze` heißt in der Oberfläche „Einsätze verwalten“.
+- Eigenes Recht **„Fahrzeuge verwalten“** (`fahrzeuge_verwalten`, auch befristet; Leitung und Supervisor immer):
+  Stammdaten, Zählerstand, Fahrten bestätigen, Mängel bearbeiten. Fahrten eintragen und Mängel melden darf jede
+  Einsatzkraft mit Zugang.
+- **Führungskräfte dürfen ihre eigene Einsatzzeit bestätigen**; der Eintrag trägt dann sichtbar „selbst bestätigt“
+  (`selbst_bestaetigt`, im Verlauf `selbst: true`), gesetzt vom Server.
+- Selbst eintragen bis **30 Tage** nach dem Einsatz, ein Eintrag höchstens **24 Stunden**, Beginn höchstens 6 Stunden
+  vor dem Einsatz, Ende höchstens 10 Minuten in der Zukunft. Die Führung trägt auch später nach.
+- **Einsatz löschen gesperrt**, solange Einsatzzeiten oder Fahrten daran hängen (offene Einträge vorher entfernen;
+  aufgehobene Fahrten zählen nicht).
+- **Fahrtenbuch** lesen alle mit Zugang (Kilometerstand, wer das Fahrzeug hat). Bei Einsatzfahrten anderer blendet
+  der Server aus, wer gefahren ist und wer eingetragen hat, samt freier Texte; sichtbar für die Führung, „Fahrzeuge
+  verwalten“, den Superuser und wer selbst gefahren ist oder eingetragen hat (Durchsicht 10.12.2026, abgeleitet aus
+  „keine fremden Einträge“; **vom Owner noch zu bestätigen**, ob Einsatzkräfte die Fahrer von Einsatzfahrten sehen
+  sollen).
+- **Kilometer rückwärts** (unter dem Stand der Fahrt davor oder über den der Fahrt danach) nur mit Begründung; die
+  Fahrt ist dann zur Prüfung markiert (`km_pruefen`). Pumpenlaufzeit nur bei Fahrzeugen mit Haken (`pumpe`).
+- Fahrten werden nie gelöscht. Nach der Bestätigung oder 24 Stunden nach dem Abschluss geht eine Änderung nur noch
+  als Korrektur (neue Fahrt mit `korrektur_von`, Grund Pflicht; `nichtig` hebt eine Fahrt auf). Korrigiert wird nur
+  die neueste Fassung; ist ein Glied der Kette bestätigt oder stammt es von der Verwaltung, korrigiert nur noch, wer
+  Fahrzeuge verwaltet. Aufgehobene, noch nicht bestätigte Fahrten stehen für die Verwaltung unter „Zu prüfen“ und
+  lassen sich dort bestätigen (Durchsicht 10.12.2026).
+- Einsatzkräfte sehen keine fremden Einsatzzeiten, auch nicht über `einsatz_personen` (eigene Zeile oder Führung).
+- Bescheinigung für den Arbeitgeber mit Datum, Zeiten und Nummer, ohne Stichwort (nur App).
+- Aufbewahrung: vorerst kein automatisches Löschen (offen). Namen bleiben als Kopie am Eintrag, auch wenn das Konto
+  gelöscht wird (Text-Kennungen, keine Relationen mit Löschen).
+- Nie Namen oder Adressen in Logs oder Fehlertexten; Fehler antworten mit `grund` und deutschem Text. Einzelne
+  Anfragen, keine Sammelbuchung (0.23.4 ersetzt dort die deutschen Meldungen).
+
+### Schritte auf dem Server
+
+Erst die Hooks, dann die Regeln, dann die App (Push auf `main`).
+
+1. Hooks kopieren und PocketBase neu starten. `einsaetze.pb.js` lädt beim Löschen eines Einsatzes
+   `einsatzdoku-server.js` und `einsatzdoku-regeln.js`, deshalb alle zusammen; `formular-regeln.js` und
+   `push-regeln.js` kennen das Modul `fahrzeuge` (`MODUL_IDS`):
+   ```bash
+   cd /opt/responda-quelle && git pull
+   cp pb_hooks/einsatzdoku.pb.js pb_hooks/einsatzdoku-server.js pb_hooks/einsatzdoku-regeln.js \
+      pb_hooks/einsaetze.pb.js pb_hooks/einsatz-regeln.js pb_hooks/alamos.pb.js pb_hooks/alamos-regeln.js \
+      pb_hooks/formular-regeln.js pb_hooks/push-regeln.js /opt/pb_hooks/
+   systemctl restart pocketbase
+   ```
+2. `python3 scripts/einsatzdoku-einrichten.py` (anzeigen, ändert nichts): prüft, dass der Hook läuft
+   (`GET /api/responda/einsatzdoku/einsaetze` ohne Anmeldung 401 mit `grund`, `GET /api/responda/einsatzdoku/stand`
+   als Superuser nennt Fassung und Teile; ohne Hook 404, dann ändert das Skript nichts), zeigt die heutigen Regeln
+   von `einsaetze` und `einsatz_personen` im Wortlaut, Zahlen (Einsätze, davon mit Adresse am Einsatz, mit
+   Alamos-Nummer, Einträge in `einsatz_personen`), welche Sammlungen und Felder fehlen und welche Regeln es setzen
+   würde (für `einsaetze` und `einsatz_personen` mit dem neuen Wortlaut). Zeigt nie Namen, Adressen oder Inhalte.
+3. `python3 scripts/einsatzdoku-einrichten.py anwenden`:
+   - legt `einsatz_berichte`, `fahrzeuge`, `einsatz_anwesenheit`, `fahrten` und `fahrzeug_maengel` an (alle Regeln
+     gesperrt, bis sie gesetzt sind) oder ergänzt fehlende Felder und Indizes; an `einsaetze` die Felder `alarm_am`,
+     `ende_am` und `herkunft`. Ist `adresse`, `keyword` oder `unit` an `einsaetze` Pflicht, hebt es das auf (die
+     Adresse steht künftig im Bericht). Felder mit anderem Typ oder anderer Auswahl zeigt es nur.
+   - sichert die bisherigen Regeln nach `~/einsatzdoku-regeln-vorher-<Zeit>.json` (überschreibt nie eine Sicherung;
+     Ordner mit `RESPONDA_SICHERUNG` änderbar) und setzt die Regeln der fünf Sammlungen, nur für Teile, die der Hook
+     meldet;
+   - `einsaetze` (List, View, Create, Update) und `einsatz_personen` (List, View) je nur nach der Eingabe `JA`, weil
+     der heutige Stand am Server unbekannt ist. Danach lesen nur noch Leitung, Recht Einsätze und Supervisor die
+     Einsätze direkt; die Löschregel von `einsaetze` bleibt (`scripts/einsaetze-einrichten.py`).
+   - `users`: „Fahrzeuge verwalten“ in die Liste der Rechte, die Ausbildungs-Verwalter nicht vergeben (Fassung im
+     Abschnitt „users: Rechte vergeben nur Verantwortliche“, Stand 05.12.2026, dieselbe wie
+     `scripts/hygiene-einrichten.py`), nur wenn die Regel am Server genau einer bekannten früheren Fassung
+     entspricht; sonst ändert es nichts und verweist auf den Abschnitt.
+   Beliebig oft ausführbar; ist nichts zu ändern, sichert es auch nichts.
+4. `python3 scripts/einsatzdoku-einrichten.py adressen-umziehen`: legt ein PocketBase-Backup
+   `vor-adressen-umzug-<Zeit>.zip` an (wartet, bis es da ist), fragt nach der Eingabe `UMZIEHEN` und schreibt dann je
+   Einsatz die Adresse aus `einsaetze.adresse` in den Bericht (`einsatz_berichte.adresse_alt`, höchstens 500
+   Zeichen; steht dort schon eine andere, kommen beide hinein) und leert sie am Einsatz; den Platzhalter „–“ leert
+   es nur. Gibt nur Zahlen aus. Zurück nur über das Backup.
+5. In der Benutzerverwaltung „Fahrzeuge verwalten“ an die vergeben, die außer der Leitung Fahrzeuge pflegen
+   (Gerätewart), und prüfen, wer „Einsätze verwalten“ hat: Diese Personen sehen Berichte samt Adresse.
+
+### Bausteine
+
+**Aktiv** (angemeldet, nicht gesperrt, nicht abgelaufen, keine Teilnehmenden):
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer"
+```
+
+**Organisation**: `organization_id = @request.auth.organization_id`; **neu in der eigenen Organisation**: `@request.body.organization_id = @request.auth.organization_id`.
+
+**Organisation bleibt**:
+```
+(@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id)
+```
+
+**Zugang** (Eintragen und Lesen, Grundrecht `dashboard`):
+```
+(@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now))
+```
+
+**Führung** (Einsätze verwalten: Supervisor, Leitung, Recht `einsaetze`, auch befristet):
+```
+(@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**Fahrzeuge verwalten**:
+```
+(@request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+```
+
+### Übersicht
+
+| Collection | List/View | Create | Update | Delete |
+|---|---|---|---|---|
+| `einsaetze` (nach `JA`) | Aktiv + Organisation + Führung | Aktiv + neu in der eigenen Organisation + Führung | Aktiv + Organisation, bleibt + Führung | wie bisher (Führung) |
+| `einsatz_berichte` | Aktiv + Organisation + Führung | Aktiv + neu in der eigenen Organisation + Führung | Aktiv + Organisation, bleibt + Einsatz bleibt + Führung | gesperrt |
+| `fahrzeuge` | Aktiv + Organisation + Zugang | Aktiv + neu in der eigenen Organisation + Fahrzeuge verwalten | Aktiv + Organisation, bleibt + Fahrzeuge verwalten | gesperrt |
+| `einsatz_anwesenheit` | Aktiv + Organisation + (eigene oder Führung) | Aktiv + neu + Zugang + (für sich und offen oder Führung) | Aktiv + Organisation, bleibt + Einsatz und Person bleiben + (eigene offen mit Zugang oder Führung) | Aktiv + Organisation + offen + (eigene oder Führung) |
+| `fahrten` | Aktiv + Organisation + Zugang | Aktiv + neu + Zugang + (kein Zählerstand oder Fahrzeuge verwalten) | Aktiv + Organisation, bleibt + Zugang + (Ersteller, Fahrer oder Fahrzeuge verwalten) | gesperrt |
+| `fahrzeug_maengel` | Aktiv + Organisation + Zugang | Aktiv + neu + Zugang + offen | Aktiv + Organisation, bleibt + Fahrzeuge verwalten | gesperrt |
+| `einsatz_personen` (nach `JA`) | Aktiv + Organisation des Einsatzes + (eigene Zeile oder Führung) | wie bisher | wie bisher | wie bisher |
+
+**Gesperrt** heißt: Schloss stehen lassen (null), nicht leeren Text eintragen — leer heißt „öffentlich“. Die Regeln
+lassen grob durch; was 0.23.4 in Regeln nicht prüfen kann (JSON, Zeiten, Kilometer, Verweise, wer was setzt), prüft
+der Hook. JSON wie `angabe` und `verlauf` schreibt nur der Server; die Regeln prüfen nur Felder der obersten Ebene
+(`status`, `user_id`, `art`, `einsatz_id`).
+
+### Regeln wörtlich
+
+**einsaetze List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsaetze Create**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsaetze Update**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsaetze Delete**: bleibt, wie in „Einsätze aus der Dokumentation“ (wortgleich mit List/Search).
+
+**einsatz_berichte List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsatz_berichte Create**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsatz_berichte Update**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.body.einsatz_id:isset = false || @request.body.einsatz_id = einsatz_id) && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsatz_berichte Delete**: gesperrt (null); der Bericht geht mit seinem Einsatz (Hook).
+
+**fahrzeuge List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now))
+```
+
+**fahrzeuge Create**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+```
+
+**fahrzeuge Update**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+```
+
+**fahrzeuge Delete**: gesperrt (null) — archivieren statt löschen.
+
+**einsatz_anwesenheit List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (user_id = @request.auth.id || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsatz_anwesenheit Create**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && ((@request.body.user_id = @request.auth.id && (@request.body.status:isset = false || @request.body.status = "offen")) || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsatz_anwesenheit Update**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.body.einsatz_id:isset = false || @request.body.einsatz_id = einsatz_id) && (@request.body.user_id:isset = false || @request.body.user_id = user_id) && ((user_id = @request.auth.id && status = "offen" && (@request.auth.permissions.dashboard = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && (@request.body.status:isset = false || @request.body.status = "offen")) || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**einsatz_anwesenheit Delete**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && status = "offen" && (user_id = @request.auth.id || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+**fahrten List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now))
+```
+
+**fahrten Create**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && (@request.body.art != "zaehlerstand" || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+```
+
+**fahrten Update**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && (eingetragen_von = @request.auth.id || fahrer_id = @request.auth.id || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now)) && (@request.body.art:isset = false || @request.body.art != "zaehlerstand" || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+```
+
+**fahrten Delete**: gesperrt (null) — Fahrten sind Nachweise.
+
+**fahrzeug_maengel List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now))
+```
+
+**fahrzeug_maengel Create**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && (@request.body.status:isset = false || @request.body.status = "offen")
+```
+
+**fahrzeug_maengel Update**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+```
+
+**fahrzeug_maengel Delete**: gesperrt (null).
+
+**einsatz_personen List/Search und View**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && einsatz_id.organization_id = @request.auth.organization_id && (user_id = @request.auth.id || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+```
+
+`users`: Update-, Übergangs- und Create-Regel in der Fassung im Abschnitt „users: Rechte vergeben nur
+Verantwortliche“ (Stand 05.12.2026, mit `fahrzeuge_verwalten`).
+
+### Felder
+
+Alle neuen Sammlungen: `organization_id` (Text, Pflicht, 15), `created`, `updated` (Autodate). Verweise sind
+Text-Kennungen (15 Zeichen) mit einer Kopie des Namens, die der Server setzt, nie Relationen mit Löschen: Einsatzzeiten
+und Fahrten verschwinden weder mit einem Konto noch mit einem Fahrzeug. Die Kennungen vergibt die App (ein erneutes
+Senden nach einem Funkloch legt nichts doppelt an).
+
+`einsaetze` (neu): `alarm_am` (Datum), `ende_am` (Datum), `herkunft` (Auswahl `hand`, `alarmtext`, `doku`, `alamos`,
+`fe2`). `adresse` bleibt als Feld, wird aber nicht mehr beschrieben.
+
+`einsatz_berichte`: `einsatz_id` (Text, Pflicht, 15, eindeutiger Index), `strasse` (120), `hausnummer` (15), `plz`
+(10), `ort` (80), `ortsteil` (80), `objekt` (120), `ort_zusatz` (200), `adresse_alt` (500, nur Umzug und Alamos;
+in der App nur leeren), `breite` (−90…90), `laenge` (−180…180), `ausgerueckt_am`, `eingetroffen_am`,
+`einsatzbereit_am` (Datum), `lage`, `massnahmen` (je 4000), `bearbeitet_von` (15), `bearbeitet_von_name` (200).
+Indizes `idx_einsatz_berichte_einsatz` (eindeutig, `einsatz_id`) und `idx_einsatz_berichte_org`.
+
+`fahrzeuge`: `name` (Pflicht, 40, je Organisation eindeutig unter den nicht archivierten), `funkrufname` (60),
+`kennzeichen` (15), `art` (Auswahl `kdow`, `elw`, `mtw`, `hlf`, `lf`, `tsf`, `tlf`, `dlk`, `rw`, `gw`, `wlf`, `rtw`,
+`ktw`, `nef`, `anhaenger`, `boot`, `sonstiges`, Pflicht), `standort` (120), `ohne_km`, `pumpe` (Haken),
+`lager_ort_id` (15), `lager_ort_name` (120), `reihenfolge` (ganz, 0…999), `bemerkung` (300), `archiviert` (Datum).
+Index `idx_fahrzeuge_org`.
+
+`einsatz_anwesenheit`: `einsatz_id`, `user_id` (Pflicht, 15), `einsatz_nummer` (60), `einsatz_stichwort` (60),
+`einsatz_beginn` (Datum), `user_name` (200), `funktion` (Auswahl `verbandsfuehrer`, `zugfuehrer`,
+`gruppenfuehrer`, `staffelfuehrer`, `fahrzeugfuehrer`, `teamfuehrer`, `truppfuehrer`, `truppmann`, `maschinist`,
+`melder`, `notfallsanitaeter`, `rettungssanitaeter`, `rettungsassistent`, `sanitaeter`, `fahrer`, `sonstiges`,
+Pflicht), `atemschutz` (Haken), `atemschutz_minuten` (ganz, 0…600), `fahrzeug_id` (15), `fahrzeug_name` (40),
+`ohne_fahrzeug` (Auswahl `geraetehaus`, `nachgerueckt`, `einsatzleitung`, `sonstiges`), `von`, `bis` (Datum,
+Pflicht), `status` (Auswahl `offen`, `bestaetigt`, `korrigiert`, `abgelehnt`, Pflicht), `angabe`, `verlauf` (JSON),
+`quelle` (Auswahl `selbst`, `fuehrung`, `protokoll`), `eingetragen_von` (15), `eingetragen_von_name` (200),
+`geprueft_von` (15), `geprueft_von_name` (200), `geprueft_am` (Datum), `selbst_bestaetigt` (Haken), `bemerkung`
+(300), `pruef_grund` (300). Indizes `idx_ed_anw_org_von`, `idx_ed_anw_einsatz`, `idx_ed_anw_person`.
+
+`fahrten`: `fahrzeug_id` (Pflicht, 15), `fahrzeug_name` (40), `art` (Auswahl `einsatz`, `uebung`, `werkstatt`,
+`bewegung`, `dienst`, `sonstiges`, `zaehlerstand`, Pflicht), `einsatz_id` (15), `einsatz_nummer` (60), `zweck` (120,
+nie eine Zieladresse), `fahrer_id` (Pflicht, 15), `fahrer_name` (200), `beginn` (Datum, Pflicht), `ende` (Datum,
+leer = Fahrt läuft), `km_beginn`, `km_ende` (ganz, 0…9 999 999), `pumpe_minuten` (ganz, 0…1440), `getankt_liter`
+(0…1000), `adblue_liter` (0…200), `km_hinweis` (200), `km_pruefen` (Haken), `bemerkung` (500), `korrektur_von`
+(15), `korrektur_grund` (200), `nichtig` (Haken), `eingetragen_von` (15), `eingetragen_von_name` (200),
+`abgeschlossen_am`, `bestaetigt_am` (Datum), `bestaetigt_von` (15), `bestaetigt_von_name` (200). Indizes
+`idx_fahrten_fz_beginn`, `idx_fahrten_einsatz`, `idx_fahrten_korrektur`.
+
+`fahrzeug_maengel`: `fahrzeug_id` (Pflicht, 15), `fahrzeug_name` (40), `fahrt_id` (15), `beschreibung` (Pflicht,
+1000), `schwere` (Auswahl `gering`, `eingeschraenkt`, `nicht_einsatzbereit`, Pflicht), `status` (Auswahl `offen`,
+`in_arbeit`, `behoben`, `kein_mangel`, Pflicht), `gemeldet_von` (15), `gemeldet_von_name` (200), `bearbeitet_von`
+(15), `bearbeitet_von_name` (200), `erledigt_am` (Datum), `notiz` (1000), `verlauf` (JSON). Indizes
+`idx_fz_maengel_status`, `idx_fz_maengel_fahrzeug`.
+
+Zwischenspeicher der App: `einsatz_berichte`, `einsatz_anwesenheit`, `fahrten` und `fahrzeug_maengel` stehen auf
+der Liste ohne Zwischenspeicher (`src/lib/zwischenspeicherRegel.ts`, `vite.config.ts`); `fahrzeuge` darf
+zwischengespeichert werden.
+
+### Hook `pb_hooks/einsatzdoku.pb.js`
+
+Die zweite Ebene hinter den Regeln. Rechnung in `einsatzdoku-regeln.js` (rein), Lesen und Schreiben in
+`einsatzdoku-server.js`. Nur angemeldet aus `users`, nur die eigene Organisation („nicht gefunden“ und „fremde
+Organisation“ sagen dasselbe); die Rechte liest `rechteAus` genau wie die Regeln (Aktiv, Zugang, Führung, Fahrzeuge
+verwalten, auch befristet). Der Superuser ist von den Feldprüfungen ausgenommen, nicht aber vom Löschschutz und von
+dem, was unveränderlich ist. Fehlertexte nennen nie einen Wert.
+
+- **Sammlungen:** Löschen, Leeren, Import mit „fehlende löschen“ und Umbenennen der fünf Sammlungen sind gesperrt.
+  **Nicht abgedeckt:** Felder in der Admin-Oberfläche entfernen.
+- **`einsatz_berichte`:** Der Einsatz gehört zur Organisation; je Einsatz ein Bericht (deutsch: „Zu diesem Einsatz
+  gibt es schon einen Bericht.“, bevor der eindeutige Index englisch antwortet; ein erneutes Senden derselben Kennung
+  meldet PocketBase als doppelt, die App erkennt daran „schon gespeichert“). Einsatz und Organisation bleiben.
+  Längen geprüft, Leerzeichen gesäubert; Koordinaten nur beide oder keine und in den Grenzen; Zeiten höchstens 10
+  Minuten in der Zukunft; `adresse_alt` lässt sich in der App nur leeren. `bearbeitet_von` und `_name` aus der
+  Anmeldung. Wird der Einsatz gelöscht, löscht `einsaetze.pb.js` den Bericht nach `e.next()`.
+- **`fahrzeuge`:** Name 1 bis 40 Zeichen, eindeutig unter den nicht archivierten der Organisation (ohne Rücksicht auf
+  Groß/Klein und Leerzeichen: „HLF 20“ = „hlf-20“; beim Anlegen zählt die gesendete Kennung selbst nicht), Art aus der Liste, Kennzeichen in Großbuchstaben; `lager_ort_id`
+  muss ein nicht archivierter Lager-Ort der Organisation sein, den Namen setzt der Server (fehlt die Sammlung, bleibt
+  das Feld leer); `archiviert` setzt der Server auf jetzt. Löschen (nur der Superuser) nur, solange keine Fahrten,
+  Einsatzzeiten oder Mängel darauf verweisen, auch beim Leeren.
+- **`einsatz_anwesenheit` anlegen:** Einsatz der Organisation; Nummer, Stichwort (gesäubert) und Beginn kopiert der
+  Server. Ohne Führung nur für sich selbst und `offen`; mit Führung für ein aktives Mitglied der Organisation (keine
+  Teilnehmenden, nicht gesperrt, nicht abgelaufen), `offen` oder `bestaetigt`. Funktion aus der Liste;
+  Atemschutz-Minuten nur mit Atemschutz (sonst 0), höchstens 600 und nicht länger als der Eintrag. Fahrzeug der
+  Organisation und nicht archiviert (Name vom Server), sonst `ohne_fahrzeug` Pflicht. Zeiten: `von` und `bis`
+  Pflicht, `bis` nach `von`, höchstens 24 Stunden, `von` höchstens 6 Stunden vor dem Einsatzbeginn (ist nur der Tag
+  bekannt, gilt der Tagesbeginn nach deutscher Zeit), `bis` höchstens 10 Minuten in der Zukunft; ohne Führung
+  höchstens 30 Tage nach dem Einsatzbeginn. Keine Überschneidung mit einem anderen, nicht abgelehnten Eintrag
+  derselben Person im selben Einsatz („Für diesen Einsatz bist du in dieser Zeit schon eingetragen.“). `user_name`
+  (Name, sonst „Unbekannt“, nie die E-Mail), `angabe`, `verlauf`, `quelle` (`selbst`, `fuehrung`, `protokoll` nur,
+  wenn die Person in `einsatz_personen` steht), `eingetragen_*`, `geprueft_*` und `selbst_bestaetigt` setzt der
+  Server; Gesendetes wird überschrieben.
+- **Wege in Einsätze in Filtern (alle Sammlungen):** PocketBase 0.23.4 prüft bei Filtern und Sortierungen über
+  Verweise die Regeln der Zielsammlung nicht. Über `einsatz_personen?filter=einsatz_id.adresse ~ "M%"` oder
+  `users?filter=einsatz_personen_via_user_id.einsatz_id = "…"` ließen sich Adresse, Vermerke, Stichwort und wer bei
+  welchem Einsatz war erraten, auch für Teilnehmende (Durchsicht 10.12.2026, lokal auf 0.23.4 nachgestellt). Deshalb
+  lehnt `onRecordsListRequest` (ohne Sammlungsnamen) Filter oder Sortierungen mit `einsatz_id.`, `einsaetze_via_` oder
+  `einsatz_personen_via_` ab (400 `nur_fuehrung`), außer für die Führung und den Superuser; ebenso
+  `onRealtimeSubscribeRequest` für Abos mit solchen Filtern. Die App braucht solche Wege nicht. `@collection.…` lehnt
+  PocketBase für Konten ohnehin ab, `expand` hält die Regeln ein.
+- **`fahrten` lesen:** Bei Einsatzfahrten (Art `einsatz` oder mit `einsatz_id`) anderer blendet `onRecordEnrich`
+  `fahrer_id`, `fahrer_name`, `eingetragen_von`, `eingetragen_von_name`, `bestaetigt_von`, `bestaetigt_von_name`,
+  `bemerkung`, `km_hinweis` und `korrektur_grund` aus (Liste, Ansicht, Realtime), außer für die Führung, „Fahrzeuge
+  verwalten“, den Superuser und wer selbst gefahren ist oder eingetragen hat. Filter und Sortierungen über diese
+  Felder lehnt der Hook dann ab (400 `nur_fuehrung`), auch in Realtime-Abos; sonst ließen sie sich erraten. Im
+  Zweifel (Fehler im Hook) ausgeblendet.
+- **`einsatz_anwesenheit` ändern:** `organization_id`, `einsatz_id` und `user_id` bleiben (auch für den
+  Superuser), ebenso `quelle`, `eingetragen_*`, die Kopien vom Einsatz, `angabe`, `verlauf`, `selbst_bestaetigt` und
+  `geprueft_*` (der Superuser ändert nur die Werte, etwa die Bemerkung). Die Person selbst nur, solange `offen`
+  (dieselben Prüfungen; `angabe` wird nachgeführt). Die Führung: Werte gleich der Angabe ergibt `bestaetigt`,
+  ungleich `korrigiert` (der Server entscheidet), `abgelehnt` nur mit Grund, zurück auf `offen` setzt die Angabe
+  wieder ein; dazu `geprueft_von`, `_name`, `_am` und ein Eintrag im `verlauf` (höchstens 50). Prüft eine
+  Führungskraft ihren eigenen Eintrag, steht `selbst_bestaetigt` (und `selbst: true` im Verlauf); prüft danach eine
+  andere Führungskraft, fällt der Vermerk weg. Die Zeitgrenzen gelten auch für die Führung, die 30 Tage nicht.
+- **`einsatz_anwesenheit` löschen:** nur `offen`, eigene oder mit Führung; geprüfte Einträge sind Nachweise, auch
+  für den Superuser und beim Leeren.
+- **`fahrten` anlegen:** Fahrzeug der Organisation, nicht archiviert (Name vom Server). `zaehlerstand` nur mit
+  „Fahrzeuge verwalten“ und mit Grund. Art `einsatz`: Einsatz der Organisation Pflicht, Nummer vom Server; sonst
+  `einsatz_id` leer. Fahrer ist ein Mitglied der Organisation (Name vom Server), ohne Angabe die anmeldende Person.
+  `beginn` höchstens 10 Minuten in der Zukunft, ohne „Fahrzeuge verwalten“ höchstens 30 Tage zurück; `ende` nach
+  `beginn`, höchstens 72 Stunden. Kilometer (nur ohne `ohne_km`): `km_beginn` Pflicht, `km_ende` Pflicht, sobald
+  `ende` gesetzt ist, nicht kleiner als `km_beginn`, höchstens 2000 km je Fahrt; gegen die wirksamen Fahrten davor
+  und danach (Korrekturen aufgelöst, ein Zählerstand setzt die Basis neu) nur mit Begründung (`km_hinweis`), dann
+  `km_pruefen`. `pumpe_minuten` nur bei Fahrzeugen mit `pumpe`, sonst 0. Korrektur: `korrektur_von` ist eine Fahrt
+  der Organisation, Grund Pflicht. Korrigiert wird nur die neueste Fassung (das letzte Glied der Kette; sonst „Diese
+  Fahrt wurde schon korrigiert. Es gilt die neueste Fassung; bitte diese korrigieren.“, auch für die Verwaltung).
+  Korrigieren dürfen „Fahrzeuge verwalten“ sowie Ersteller und Fahrer der Fassung, Letztere nur, solange kein Glied
+  der Kette bestätigt ist und keines von der Verwaltung stammt (eingetragen von jemandem, der das Glied davor weder
+  eingetragen hat noch gefahren ist; Durchsicht 10.12.2026: über die unbestätigte Urfahrt oder eine Korrektur der
+  Verwaltung ließ sich eine bestätigte Fahrt still ändern oder aufheben). Mit `nichtig` werden keine Werte verlangt.
+  `abgeschlossen_am` setzt der Server, `bestaetigt_*` werden beim Anlegen geleert. Ein erneutes Senden derselben
+  Kennung meldet PocketBase als doppelt (die App erkennt daran „schon gespeichert“).
+- **`fahrten` ändern:** Ist die Fahrt bestätigt oder vor mehr als 24 Stunden abgeschlossen: „Diese Fahrt ist
+  abgeschlossen. Bitte eine Korrektur eintragen.“ (auch für den Superuser, der außerdem `eingetragen_*` nicht ändert).
+  Hat sie schon eine Korrektur, gilt die neueste Fassung (ändern und bestätigen nur dort). Ersteller oder Fahrer im
+  Fenster ändern mit denselben Prüfungen, nicht aber, wenn ein Glied davor bestätigt ist oder von der Verwaltung
+  stammt; `eingetragen_*`, `korrektur_von` und `bestaetigt_*` bleiben. „Fahrzeuge verwalten“ bestätigt
+  (`bestaetigen: true`, alle übrigen Felder bleiben gleich, keine laufende Fahrt); Fahrten anderer ändert sie nur als
+  Korrektur.
+- **`fahrten` löschen:** immer abgelehnt, auch für den Superuser und beim Leeren („Fahrten sind Nachweise. Bitte als
+  nichtig korrigieren.“).
+- **`fahrzeug_maengel`:** Anlegen mit Fahrzeug der Organisation (eine angegebene Fahrt muss zur Organisation und zum
+  selben Fahrzeug gehören), Beschreibung 3 bis 1000 Zeichen, Status `offen`; `gemeldet_*` und der erste Eintrag im
+  Verlauf vom Server. Ändern nur mit „Fahrzeuge verwalten“: Beschreibung, Fahrzeug, Fahrt und Meldung bleiben (auch
+  für den Superuser); Status frei (auch zurück auf `offen`), eine geänderte Schwere steht im Verlauf;
+  `erledigt_am` und `bearbeitet_*` vom Server. Löschen immer abgelehnt. Ein Mangel sperrt nichts.
+- **`einsaetze` löschen** (`pb_hooks/einsaetze.pb.js`): abgelehnt, solange `einsatz_anwesenheit` mit dieser
+  `einsatz_id` besteht oder eine wirksame Fahrt (Korrekturketten aufgelöst, aufgehobene zählen nicht) auf den Einsatz
+  zeigt, mit je eigener Meldung, vor `e.next()` und noch einmal in `onRecordDelete` (auch beim Leeren, auch für den
+  Superuser). Fehlt eine Sammlung, zählt sie nicht.
+- **`einsaetze` ändern** (`pb_hooks/einsaetze.pb.js`): nach `e.next()` die Kopien an Einsatzzeiten und
+  Einsatzfahrten nachführen (Nummer, Stichwort gesäubert, Beginn).
+
+Muss ein Nachweis ausnahmsweise wirklich weg (etwa Datenschutz): Datei vorübergehend entfernen, neu starten,
+löschen, Datei zurück, neu starten — und den Vorgang festhalten.
+
+### Routen
+
+`GET /api/responda/einsatzdoku/einsaetze?tage=30` — für Einsatzkräfte („Ich war dabei“). Nur angemeldete, aktive
+Konten aus `users` (sonst 401 `nicht_angemeldet`), keine Teilnehmenden und nur mit Zugang (sonst 403
+`nicht_berechtigt`, auch für den Superuser ohne Konto). Nur die eigene Organisation, Einsätze mit Beginn (Alarmzeit,
+sonst Datum) in den letzten `tage` Tagen (1 bis 90, sonst 30), neueste zuerst, höchstens 200:
+```json
+{ "einsaetze": [{ "id": "…", "nummer": "…", "stichwort": "…", "beginn": "…", "ende": "…", "status": "…" }] }
+```
+Das Stichwort ist gesäubert (`stichwortKurz`: eine Zeile, höchstens 60 Zeichen; wirkt es nach Adresse oder Person,
+ist es leer: Postleitzahl, Straßen samt „…str“ ohne Punkt, ein Wort mit Hausnummer wie „Hauptstr 12“, ein Name nach
+„Patient“, „Fam.“, „Herr“, „Frau“ oder „bei“, ein Alter wie „84 J“, Felder wie „Ort:“, E-Mail, Links, mehr als 12
+Wörter wie ein ganzer Alarmtext von Alamos; Durchsicht 10.12.2026). Ein Beginn genau um 12:00:00.000 UTC bedeutet
+„nur der Tag bekannt“ (so schreibt die Dokumentation ein Datum); eine Alarmzeit, die zufällig darauf fällt, steht in
+der Route und in den Kopien als 12:00:00.001 UTC. Nie Adresse, Vermerke, Karte, Organisationen, Verknüpfungen oder
+Alamos-Nummer. Antworten mit `grund` und deutschem `message`, `Cache-Control: no-store`.
+
+`GET /api/responda/einsatzdoku/stand` — für das Skript: nur der Superuser bekommt
+`200 { "fassung": 1, "regeln": 1, "teile": ["bericht", "fahrzeuge", "anwesenheit", "fahrten", "maengel"], "sammlungen": […] }` (ohne
+Anmeldung 401 `nicht_angemeldet`, andere Konten 403). Ohne Hook 404; dann setzt das Skript keine Regeln. Die
+Rauchprobe (`scripts/hooks-rauchprobe.mjs`) prüft, dass die Route ohne Anmeldung 401 mit `grund` liefert.
+
+### Rücknahme
+
+Regeln mit `python3 scripts/einsatzdoku-einrichten.py zurueck <Sicherung>` zurück (die fünf Sammlungen sind dann
+wieder gesperrt, `einsaetze` und `einsatz_personen` wie vorher); es setzt nur Regeln zurück, die seitdem niemand
+geändert hat. Danach `einsatzdoku.pb.js` aus `/opt/pb_hooks` entfernen und neu starten; `einsatzdoku-server.js` und
+`einsatzdoku-regeln.js` bleiben liegen, solange `einsaetze.pb.js` sie lädt (sonst auch den vorherigen
+`einsaetze.pb.js` kopieren). Die Sammlungen und Felder bleiben. **`users` bleibt auf der neuen Fassung** (sie schadet
+ohne Einsatzdokumentation nicht); nur mit `… zurueck <Sicherung> users` auch `users`, und nur, wenn dort noch genau
+die neue Fassung steht. Umgezogene Adressen kommen nur über das Backup `vor-adressen-umzug-…zip` zurück an den
+Einsatz.
+
+### Geprüft
+
+Gegen **PocketBase 0.23.4** (Produktion) und **0.40.5**, je ein frisches Verzeichnis mit zwei Organisationen
+(Feuerwehr Musterstadt, Feuerwehr Beispielhausen) und nur erfundenen Daten (05.12.2026). Zuerst das Skript:
+Anzeigen (ändert nichts, zeigt die Regeln von `einsaetze` und `einsatz_personen`), `anwenden` mit `JA` (Sammlungen,
+Felder, Indizes, Regeln, `users` von der Fassung 04.12.2026 auf die neue), zweiter Lauf ohne Änderung und ohne
+Sicherung, `adressen-umziehen` zweimal (Backup, Berichte angelegt und ergänzt, Platzhalter geleert; der zweite Lauf
+findet nichts mehr), auf 0.23.4 dazu `zurueck` (ohne und mit `users`) und das Skript ohne Hook (legt nichts an, setzt
+keine Regel, sichert nichts). `scripts/hygiene-einrichten.py` erkennt die neue Fassung von `users` als „wie in der
+Doku“.
+Dann je Version 183 Prüfungen, alle bestanden: Leitung, Einsatzkraft, Führung (Recht Einsätze, befristet gültig und
+abgelaufen), Gerätewart mit „Fahrzeuge verwalten“ (auch befristet), ohne Zugang, Teilnehmende mit Häkchen, gesperrt
+mit altem Token, Konto ohne Namen, Leitung und Einsatzkraft der anderen Organisation, ohne Anmeldung, Superuser —
+Route (Fenster 30/60/90 Tage, nur die eigene Organisation, nur die sechs Felder, Stichwort mit Adresse leer, nur der
+Tag bekannt), Bericht (nur Führung lesen und schreiben, einer je Einsatz auf Deutsch, Einsatz bleibt, Grenzen),
+Fahrzeuge (Rechte, Name doppelt, Lager-Ort fremd und archiviert, Archivieren), „Ich war dabei“ (nur für sich, fremde
+Organisation, 30 Tage, 24 Stunden, 6 Stunden vor dem Einsatz, Zukunft, Überschneidung, Fahrzeug archiviert, ohne
+Fahrzeug, Atemschutz), Prüfen (bestätigt, korrigiert mit Angabe, abgelehnt nur mit Grund, zurück auf offen,
+„selbst bestätigt“ beim Anlegen und später, durch eine andere Führung wieder weg), Löschen (nur offen, Leeren
+abgelehnt), Fahrten (Kilometer rückwärts nur mit Begründung und markiert, über 2000 km, Ende vor Beginn, Einsatzfahrt,
+Anhänger ohne Kilometer, Pumpe nur mit Haken, Zählerstand nur verwalten und mit Grund, Fahrer fremd, 30 Tage, ändern im
+Fenster, nach 24 Stunden und nach der Bestätigung nur Korrektur, Korrektur fremd und bestätigt, nichtig, Löschen und
+Leeren abgelehnt), Mängel (melden, nur offen, Fahrt eines anderen Fahrzeugs, bearbeiten nur verwalten, Beschreibung
+bleibt, Schwere im Verlauf, Löschen abgelehnt), Einsatz löschen (mit Nachweisen gesperrt, auch für den Superuser und
+beim Leeren; ohne Nachweise geht der Bericht mit), Sammlungen löschen und umbenennen abgelehnt, Alamos (Adresse nur
+im Bericht, Doppelte über die Adresse im Bericht erkannt), `einsatz_personen` (eigene Zeile, Führung alle, andere
+Organisation nichts), `users` (Ausbildungs-Verwalter vergibt „Fahrzeuge verwalten“ nicht, auch nicht als Text; die
+Leitung schon).
+Nach der Durchsicht vom 10.12.2026 erneut, je Version 258 Prüfungen, alle bestanden; dazu: Filter und Sortierungen über
+`einsatz_id.…` und `einsatz_personen_via_…` (Einsatzkraft, Teilnehmende, ohne Zugang, abgelaufene Führung: 400;
+Führung, befristete Führung, Superuser: 200; Rückverweis über `users`; Realtime-Abo mit solchem Filter), Fahrtenbuch
+(fremde Einsatzfahrt ohne Fahrer und freie Texte für die Einsatzkraft, eigene und Übungsfahrten mit Namen, Führung,
+Verwaltung und Superuser mit Namen; Filter, Sortierung und Realtime über Fahrer gesperrt, die Filter der App
+erlaubt), Korrekturketten (Korrektur der Verwaltung an einer bestätigten Fahrt ändert und korrigiert der Fahrer nicht,
+eine bestätigte Korrektur lässt sich nicht über die Urfahrt aufheben, nur die neueste Fassung, auch für die
+Verwaltung), erneutes Senden (Bericht, Fahrzeug, Korrektur, Eintrag: doppelte Kennung statt einer anderen Meldung),
+Route (Stichwort „… bei Mustermann“ leer, Alarm um 12:00 UTC als 12:00:00.001Z, Kopie im Eintrag ebenso), Kopien
+nachgeführt (Nummer und Stichwort an Eintrag und Fahrt), Einsatz mit aufgehobener Fahrt löschbar, das Aufheben
+bestätigt nur die Verwaltung (danach korrigiert der Fahrer nicht mehr), was nur der Server
+setzt, ändert auch der Superuser nicht (Fahrt nach 24 Stunden, `eingetragen_von`, Herkunft, Verlauf, Prüfung).
+Gegenprobe auf 0.23.4 mit gesetzten Regeln, aber ohne `einsatzdoku.pb.js`: 184 der 258 Prüfungen schlagen an (die
+Regeln allein lassen zu viel durch). Die Rauchprobe besteht auf 0.23.4 und 0.40.5. Gegen 0.28.4 lokal nicht geprüft
+(nur in der CI).

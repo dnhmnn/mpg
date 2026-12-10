@@ -88,8 +88,12 @@ describe('wahlQuelle', () => {
 })
 
 describe('erlaubteApps und befristeteApps', () => {
-  it('Grundrechte: Unitas, MPG, Hygiene, Chat, Notizen, Einstellungen in ALL_APPS-Reihenfolge', () => {
-    expect(erlaubteApps(nutzer({ permissions: grund }), JETZT)).toEqual(['lernbar', 'mpg', 'hygiene', 'chat', 'notizen', 'settings'])
+  it('Grundrechte: Einsätze, Unitas, MPG, Hygiene, Fahrzeuge, Chat, Notizen, Einstellungen in ALL_APPS-Reihenfolge', () => {
+    // Einsätze und Fahrzeuge für alle Einsatzkräfte (Owner 05.12.2026): „Ich war dabei“, Fahrtenbuch, Mängel
+    expect(erlaubteApps(nutzer({ permissions: grund }), JETZT)).toEqual(['einsaetze', 'lernbar', 'mpg', 'hygiene', 'fahrzeuge', 'chat', 'notizen', 'settings'])
+    // Gebuchte Module ohne Einsätze und Fahrzeuge: die Kacheln erscheinen nicht
+    const org = { id: 'o', org_name: 'Feuerwehr Musterstadt', freigeschaltet: ['mpg', 'hygiene', 'chat', 'notizen', 'lernbar'] }
+    expect(erlaubteApps(nutzer({ permissions: grund, organization: org }), JETZT)).toEqual(['lernbar', 'mpg', 'hygiene', 'chat', 'notizen', 'settings'])
   })
   it('Supervisor alles; Leitung hat die Benutzerverwaltung auch ohne Häkchen', () => {
     expect(erlaubteApps(nutzer({ supervisor: true }), JETZT)).toEqual(Object.keys(ALL_APPS))

@@ -41,6 +41,7 @@ const OrgSchnelldoku = lazy(() => import('./pages/public/OrgSchnelldoku'))
 const Chat = seite('/chat')
 const Supervisor = seite('/supervisor')
 const Einsaetze = seite('/einsaetze')
+const Fahrzeuge = seite('/fahrzeuge')
 const Hygiene = seite('/hygiene')
 const Vorgaenge = seite('/vorgaenge')
 const AVV = lazy(() => import('./pages/AVV'))
@@ -204,6 +205,8 @@ function App() {
         <Route path="/chat" element={<Chat />} />
         <Route path="/supervisor" element={<Supervisor />} />
         <Route path="/einsaetze" element={<Einsaetze />} />
+        {/* Fester Pfad: hat Vorrang vor einer Organisation mit dem Code „fahrzeuge“ */}
+        <Route path="/fahrzeuge" element={<Fahrzeuge />} />
         <Route path="/hygiene" element={<Hygiene />} />
         <Route path="/vorgaenge" element={<Vorgaenge />} />
         <Route path="/avv" element={<AVV />} />

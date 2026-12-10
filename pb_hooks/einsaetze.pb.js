@@ -28,12 +28,18 @@ onRecordAfterUpdateSuccess((e) => {
 }, "patients")
 
 // 2. Einsatz löschen (Owner, 22.11.2026: Leitung und Recht Einsätze, Regel deleteRule der Sammlung):
-// Protokolle, Produktausgaben und CIRS-Meldungen bleiben. Weg sind danach die Personen des Einsatzes, und
-// CIRS-Meldungen verlieren den Verweis (Feld einsatz_id, das nur CIRS-Berechtigte sehen und das die
-// Löschende vielleicht selbst nicht ändern dürfte). Nach e.next(): in PocketBase 0.23.4 scheitert jeder
-// Datenbankzugriff in onRecordAfterDeleteSuccess.
+// Protokolle, Produktausgaben und CIRS-Meldungen bleiben. Weg sind danach die Personen des Einsatzes, sein
+// Einsatzbericht (einsatz_berichte), und CIRS-Meldungen verlieren den Verweis (Feld einsatz_id, das nur
+// CIRS-Berechtigte sehen und das die Löschende vielleicht selbst nicht ändern dürfte). Nach e.next(): in
+// PocketBase 0.23.4 scheitert jeder Datenbankzugriff in onRecordAfterDeleteSuccess.
+// Owner, 05.12.2026 (Einsatzdokumentation): Solange Einsatzzeiten (einsatz_anwesenheit) oder Fahrten (fahrten)
+// an dem Einsatz hängen, bleibt er als Nachweis; offene Einträge vorher entfernen. Die Prüfung steht vor
+// e.next() und noch einmal in onRecordDelete (auch beim Leeren der Sammlung); dafür müssen
+// einsatzdoku-regeln.js und einsatzdoku-server.js in /opt/pb_hooks liegen.
 onRecordDeleteRequest((e) => {
   const id = e.record.id
+  const nachweise = require(`${__hooks}/einsatzdoku-server.js`).einsatzLoeschen(e.app, require(`${__hooks}/einsatzdoku-regeln.js`), id)
+  if (nachweise) throw new BadRequestError(nachweise.fehler)
   // Vorher merken: Ist einsatz_id ein Verweis ohne cascadeDelete, leert PocketBase ihn beim Löschen,
   // danach fände der Filter nichts mehr (Durchsicht 22.11.2026)
   let personen = []
@@ -55,5 +61,29 @@ onRecordDeleteRequest((e) => {
   } catch (err) {
     // Ohne Feld einsatz_id an cirs_reports gibt es nichts zu lösen
   }
+  try {
+    require(`${__hooks}/einsatzdoku-server.js`).berichtWeg($app, id)
+  } catch (err) {
+    $app.logger().warn("[einsatz] Bericht nicht aufgeräumt", "einsatz", id, "fehler", String(err).slice(0, 200))
+  }
   $app.logger().info("[einsatz] gelöscht", "einsatz", id)
+}, "einsaetze")
+
+// 3. Einsatz geändert (Durchsicht 10.12.2026): Nummer, Stichwort und Beginn stehen als Kopie an den Einsatzzeiten
+// (einsatz_anwesenheit), die Nummer an den Einsatzfahrten (fahrten). Ändert die Führung sie am Einsatz, ziehen die
+// Kopien nach e.next() nach (nur diese Felder). Ein Fehler hier hält das Speichern des Einsatzes nicht auf.
+onRecordUpdateRequest((e) => {
+  e.next()
+  try {
+    require(`${__hooks}/einsatzdoku-server.js`).kopienNachfuehren($app, require(`${__hooks}/einsatzdoku-regeln.js`), e.record)
+  } catch (err) {
+    $app.logger().warn("[einsatz] Kopien nicht nachgeführt", "einsatz", e.record.id, "fehler", String(err).slice(0, 200))
+  }
+}, "einsaetze")
+
+// Auch ohne API-Anfrage (Leeren der Sammlung, Admin-Oberfläche): ein Einsatz mit Einsatzzeiten oder Fahrten bleibt
+onRecordDelete((e) => {
+  const nachweise = require(`${__hooks}/einsatzdoku-server.js`).einsatzLoeschen(e.app, require(`${__hooks}/einsatzdoku-regeln.js`), e.record.id)
+  if (nachweise) throw new BadRequestError(nachweise.fehler)
+  return e.next()
 }, "einsaetze")

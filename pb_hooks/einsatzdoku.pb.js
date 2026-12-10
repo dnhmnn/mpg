@@ -1,0 +1,245 @@
+// PocketBase hook: Einsatzdokumentation  (läuft ab PocketBase 0.23.4)
+//
+// Owner, 05.12.2026: wer bei welchem Einsatz war („Ich war dabei“), Fahrzeuge, Fahrtenbuch, Mängel und der
+// Einsatzbericht. Keine Alarmierung: nichts hier alarmiert, und ein Mangel sperrt kein Fahrzeug.
+//   einsatz_berichte     Adresse, Lage, Maßnahmen; nur, wer Einsätze verwaltet (Leitung, Recht einsaetze auch
+//                        befristet, Supervisor). Ein Bericht je Einsatz; geht mit dem Einsatz.
+//   fahrzeuge            Stammdaten, „Fahrzeuge verwalten“ (Leitung immer); archivieren statt löschen.
+//   einsatz_anwesenheit  Selbst eintragen bis 30 Tage nach dem Einsatz, ein Eintrag höchstens 24 Stunden; die
+//                        Führung bestätigt, korrigiert oder lehnt ab. Bestätigt eine Führungskraft ihren eigenen
+//                        Eintrag, steht „selbst bestätigt“ daran (selbst_bestaetigt, im Verlauf selbst).
+//                        Geprüfte Einträge sind Nachweise und werden nicht gelöscht.
+//   fahrten              Fahrtenbuch; nie löschen. Nach der Bestätigung oder 24 Stunden nach dem Abschluss nur
+//                        noch als Korrektur (korrektur_von). Kilometer rückwärts nur mit Begründung (km_pruefen).
+//   fahrzeug_maengel     Melden mit Zugang, bearbeiten mit „Fahrzeuge verwalten“; nie löschen.
+// Rechnung: pb_hooks/einsatzdoku-regeln.js (rein, Zwilling von src/lib/einsatzdoku/*.ts); Lesen und Schreiben:
+// pb_hooks/einsatzdoku-server.js. Beide müssen mit dieser Datei in /opt/pb_hooks liegen.
+//
+// Die API-Regeln sperren das meiste bereits (docs/pocketbase-regeln.md, „Einsatzdokumentation: API-Regeln“,
+// eingerichtet mit scripts/einsatzdoku-einrichten.py). Dieser Hook ist die zweite Ebene: Er prüft, was Regeln auf
+// 0.23.4 nicht können (JSON, Zeiten, Kilometer, Verweise), und setzt, was nur der Server setzt (Namen, Kopien vom
+// Einsatz, Status, Verlauf, Zeitpunkte). Superuser sind von den Feldprüfungen ausgenommen, nicht aber vom
+// Löschschutz und von dem, was unveränderlich ist. Einzelne Anfragen, keine Sammelbuchung (0.23.4 ersetzt dort
+// die deutschen Meldungen).
+//
+// Routen:
+//   GET /api/responda/einsatzdoku/einsaetze?tage=30  Einsätze der eigenen Organisation für Einsatzkräfte (Zugang):
+//                                                    nur Kennung, Nummer, Stichwort (gesäubert), Beginn, Ende, Status
+//   GET /api/responda/einsatzdoku/stand              Stand dieses Hooks für das Skript (nur Superuser)
+//
+// Hinweis: PocketBase führt jeden Handler für sich aus — alles Gemeinsame steht in den beiden Dateien oben.
+
+// ── Fehler ausgeben ─────────────────────────────────────────────────────────
+// (in jedem Handler: f = { status, grund, fehler } aus einsatzdoku-server.js)
+// Beim Anlegen zuerst: Gibt es die gesendete Kennung schon (erneutes Senden nach verlorener Antwort), antwortet der
+// Hook wie PocketBase mit einer doppelten Kennung (id: validation_not_unique); die App erkennt daran „schon gespeichert“.
+
+// ── Einsatzbericht ──────────────────────────────────────────────────────────
+
+onRecordCreateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  if (S.doppelt(e.app, "einsatz_berichte", e)) throw new BadRequestError("Schon gespeichert.", { id: new ValidationError("validation_not_unique", "Value must be unique.") })
+  const f = S.bericht(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), true)
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "einsatz_berichte")
+
+onRecordUpdateRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).bericht(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), false)
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "einsatz_berichte")
+
+// ── Fahrzeuge ───────────────────────────────────────────────────────────────
+
+onRecordCreateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  if (S.doppelt(e.app, "fahrzeuge", e)) throw new BadRequestError("Schon gespeichert.", { id: new ValidationError("validation_not_unique", "Value must be unique.") })
+  const f = S.fahrzeug(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), true)
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrzeuge")
+
+onRecordUpdateRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).fahrzeug(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), false)
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrzeuge")
+
+// Löschen nur ohne Fahrten, Einsatzzeiten und Mängel (sonst archivieren). Zweimal: Beim Löschen über die API
+// ersetzt PocketBase die Meldung aus onRecordDelete durch eine allgemeine; onRecordDelete greift auch beim Leeren.
+onRecordDeleteRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).fahrzeugLoeschen(e.app, require(`${__hooks}/einsatzdoku-regeln.js`), e.record)
+  if (f) throw new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrzeuge")
+
+onRecordDelete((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).fahrzeugLoeschen(e.app, require(`${__hooks}/einsatzdoku-regeln.js`), e.record)
+  if (f) throw new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrzeuge")
+
+// ── Anwesenheit („Ich war dabei“) ───────────────────────────────────────────
+
+onRecordCreateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  if (S.doppelt(e.app, "einsatz_anwesenheit", e)) throw new BadRequestError("Schon gespeichert.", { id: new ValidationError("validation_not_unique", "Value must be unique.") })
+  const f = S.anwesenheitAnlegen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "einsatz_anwesenheit")
+
+onRecordUpdateRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).anwesenheitAendern(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "einsatz_anwesenheit")
+
+onRecordDeleteRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).anwesenheitLoeschen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "einsatz_anwesenheit")
+
+// Auch ohne API-Anfrage (Leeren in der Admin-Oberfläche): geprüfte Einsatzzeiten bleiben
+onRecordDelete((e) => {
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const x = R.loeschenAnwesenheit({ status: e.record.getString("status") }, null)
+  if (!x.ok) throw new BadRequestError(x.fehler)
+  return e.next()
+}, "einsatz_anwesenheit")
+
+// ── Fahrtenbuch ─────────────────────────────────────────────────────────────
+
+onRecordCreateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  if (S.doppelt(e.app, "fahrten", e)) throw new BadRequestError("Schon gespeichert.", { id: new ValidationError("validation_not_unique", "Value must be unique.") })
+  const f = S.fahrtAnlegen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrten")
+
+onRecordUpdateRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).fahrtAendern(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrten")
+
+// Fahrten sind Nachweise: nie löschen, auch nicht als Superuser oder beim Leeren
+onRecordDeleteRequest((e) => {
+  throw new BadRequestError(require(`${__hooks}/einsatzdoku-regeln.js`).fahrtLoeschen().fehler)
+}, "fahrten")
+
+onRecordDelete((e) => {
+  throw new BadRequestError(require(`${__hooks}/einsatzdoku-regeln.js`).fahrtLoeschen().fehler)
+}, "fahrten")
+
+// ── Mängel ──────────────────────────────────────────────────────────────────
+
+onRecordCreateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  if (S.doppelt(e.app, "fahrzeug_maengel", e)) throw new BadRequestError("Schon gespeichert.", { id: new ValidationError("validation_not_unique", "Value must be unique.") })
+  const f = S.mangelAnlegen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrzeug_maengel")
+
+onRecordUpdateRequest((e) => {
+  const f = require(`${__hooks}/einsatzdoku-server.js`).mangelAendern(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  return e.next()
+}, "fahrzeug_maengel")
+
+onRecordDeleteRequest((e) => {
+  throw new BadRequestError(require(`${__hooks}/einsatzdoku-regeln.js`).mangelLoeschen().fehler)
+}, "fahrzeug_maengel")
+
+onRecordDelete((e) => {
+  throw new BadRequestError(require(`${__hooks}/einsatzdoku-regeln.js`).mangelLoeschen().fehler)
+}, "fahrzeug_maengel")
+
+// ── Sammlungen bleiben und behalten ihren Namen ─────────────────────────────
+// (auch beim Import mit „fehlende löschen“; umbenannt griffe keiner dieser Hooks mehr)
+
+onCollectionDelete((e) => {
+  if (["einsatz_berichte", "fahrzeuge", "einsatz_anwesenheit", "fahrten", "fahrzeug_maengel"].includes(e.collection.name)) {
+    throw new BadRequestError("Diese Sammlung enthält Nachweise der Einsatzdokumentation und bleibt.")
+  }
+  e.next()
+})
+
+onCollectionDeleteRequest((e) => {
+  if (["einsatz_berichte", "fahrzeuge", "einsatz_anwesenheit", "fahrten", "fahrzeug_maengel"].includes(e.collection.name)) {
+    throw new BadRequestError("Diese Sammlung enthält Nachweise der Einsatzdokumentation und bleibt.")
+  }
+  e.next()
+})
+
+onCollectionUpdate((e) => {
+  const namen = ["einsatz_berichte", "fahrzeuge", "einsatz_anwesenheit", "fahrten", "fahrzeug_maengel"]
+  let bisher = ""
+  try { bisher = e.app.findCollectionByNameOrId(e.collection.id).name } catch (err) { bisher = "" }
+  if (namen.includes(bisher) && e.collection.name !== bisher) {
+    throw new BadRequestError("Diese Sammlung enthält Nachweise der Einsatzdokumentation und behält ihren Namen.")
+  }
+  e.next()
+})
+
+// ── Wege in Einsätze in Filtern, wer bei einem Einsatz gefahren ist ─────────
+// PocketBase 0.23.4 prüft bei Filtern über Verweise die Regeln der Zielsammlung nicht: Über
+// einsatz_personen?filter=einsatz_id.adresse ~ "M%" (oder users?filter=einsatz_personen_via_user_id.einsatz_id…) ließen
+// sich Adresse, Vermerke und wer bei welchem Einsatz war erraten (Durchsicht 10.12.2026). Solche Wege in Filter oder
+// Sortierung nur für die Führung (Einsätze verwalten) und den Superuser; die App braucht sie nicht. Ohne
+// Sammlungsnamen: alle Sammlungen. Auch Realtime-Abos mit solchen Filtern.
+// Das Fahrtenbuch lesen alle mit Zugang (Kilometerstand, wer das Fahrzeug hat). Bei Einsatzfahrten anderer blendet
+// der Server aus, wer gefahren ist und wer eingetragen hat, samt freier Texte (Owner 05.12.2026: Einsatzkräfte sehen
+// nicht, wer sonst beim Einsatz war) — außer für die Führung, „Fahrzeuge verwalten“ und den Superuser; Filter über
+// diese Felder ebenso. Im Zweifel ausblenden.
+
+onRecordsListRequest((e) => {
+  let gesperrt = false
+  try {
+    const S = require(`${__hooks}/einsatzdoku-server.js`)
+    gesperrt = S.abfrageGesperrt(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), S.listParameter(e))
+  } catch (err) {
+    try { $app.logger().error("[einsatzdoku] Prüfung der Liste nicht möglich", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
+  if (gesperrt) return e.json(400, { status: 400, grund: "nur_fuehrung", message: "Diese Abfrage ist nur für die Führung oder die Fahrzeugverwaltung möglich.", data: {} })
+  return e.next()
+})
+
+onRealtimeSubscribeRequest((e) => {
+  let gesperrt = false
+  try {
+    const S = require(`${__hooks}/einsatzdoku-server.js`)
+    gesperrt = S.abfrageGesperrt(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), S.realtimeThemen(e))
+  } catch (err) { /* weiter */ }
+  if (gesperrt) return e.json(400, { status: 400, grund: "nur_fuehrung", message: "Diese Abfrage ist nur für die Führung oder die Fahrzeugverwaltung möglich.", data: {} })
+  return e.next()
+})
+
+onRecordEnrich((e) => {
+  try {
+    require(`${__hooks}/einsatzdoku-server.js`).fahrtEnrich(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  } catch (err) {
+    // Im Zweifel ausblenden (bei Einsatzfahrten)
+    let einsatz = true
+    try { einsatz = e.record.getString("art") === "einsatz" || e.record.getString("einsatz_id") !== "" } catch (err2) { einsatz = true }
+    if (einsatz) {
+      const namen = ["fahrer_id", "fahrer_name", "eingetragen_von", "eingetragen_von_name", "bestaetigt_von", "bestaetigt_von_name", "bemerkung", "km_hinweis", "korrektur_grund"]
+      for (let i = 0; i < namen.length; i++) { try { e.record.hide(namen[i]) } catch (err3) { /* Feld fehlt */ } }
+    }
+  }
+  return e.next()
+}, "fahrten")
+
+// ── Routen ──────────────────────────────────────────────────────────────────
+
+routerAdd("GET", "/api/responda/einsatzdoku/einsaetze", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeEinsaetze(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+})
+
+routerAdd("GET", "/api/responda/einsatzdoku/stand", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeStand(e, require(`${__hooks}/einsatzdoku-regeln.js`))
+})

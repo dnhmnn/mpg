@@ -90,3 +90,29 @@ describe('Besatzung aus dem Protokoll (Owner 22.11.2026)', () => {
     }
   })
 })
+
+describe('ausDoku: neuer Einsatz (mit nachgebautem PocketBase)', () => {
+  it('Nummer, Datum, Art, Herkunft „doku“; nie Name oder Adresse (Einsatzdokumentation, Owner 05.12.2026)', () => {
+    const gespeichert: Record<string, unknown>[] = []
+    const app = {
+      findRecordsByFilter() { return [] },
+      findCollectionByNameOrId(name: string) { return { name } },
+      save(r: Record<string, unknown>) { r.id = 'e' + gespeichert.length; gespeichert.push(r) },
+      logger() { return { info() {}, warn() {}, error() {} } },
+    }
+    const rec = {
+      collection: () => ({ name: 'patients' }),
+      getString(k: string) {
+        return ({
+          organization_id: 'org1', created: '2026-11-19 09:41:00.000Z',
+          payload: JSON.stringify({ einsatz_nr: '2026-0417', einsatz_datum: '2026-11-19', einsatz_art: 'Notfall', name: 'Mustermann', strasse: 'Musterweg 1' }),
+        } as Record<string, string>)[k] ?? ''
+      },
+    }
+    const neu = () => ({ set(k: string, v: unknown) { (this as Record<string, unknown>)[k] = v }, getString(k: string) { return String((this as Record<string, unknown>)[k] ?? '') } })
+    R.ausDoku(app, rec, true, neu)
+    expect(gespeichert).toHaveLength(1)
+    expect(gespeichert[0]).toMatchObject({ unit: '2026-0417', keyword: 'Notfall', adresse: '', datum: '2026-11-19T12:00:00.000Z', status: 'abgeschlossen', organization_id: 'org1', herkunft: 'doku' })
+    expect(JSON.stringify(gespeichert[0])).not.toMatch(/Mustermann|Musterweg/)
+  })
+})

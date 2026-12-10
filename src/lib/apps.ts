@@ -2,7 +2,8 @@ import type { App, User } from '../types'
 import { appFrei, rechtFrei } from './freigabe'
 
 export const ALL_APPS: Record<string, App> = {
-  einsaetze:    { id: 'einsaetze',    name: 'Einsätze',      icon: 'siren',      url: '/einsaetze',                permission: 'einsaetze',           color: '#600812', isInternal: true },
+  // Einsätze für alle Einsatzkräfte (Owner 05.12.2026: „Ich war dabei“, eigene Stunden); verwalten mit dem Recht einsaetze
+  einsaetze:    { id: 'einsaetze',    name: 'Einsätze',      icon: 'siren',      url: '/einsaetze',                permission: 'dashboard',           color: '#600812', isInternal: true },
   patienten:    { id: 'patienten',    name: 'Patienten',     icon: 'clipboard',  url: '/patienten',                 permission: 'patienten',           color: '#600812', isInternal: true },
   dokumente:    { id: 'dokumente',    name: 'Vorgänge',      icon: 'file',       url: '/vorgaenge',                 permission: 'dokumente',           color: '#7a1020', isInternal: true },
   lager:        { id: 'lager',        name: 'Lager',         icon: 'package',    url: '/lager',                     permission: 'lager',               color: '#5c3800', isInternal: true },
@@ -13,6 +14,8 @@ export const ALL_APPS: Record<string, App> = {
   unitarii:     { id: 'unitarii',     name: 'Benutzer',      icon: 'users',      url: '/unitarii',                  permission: 'unitarii',            color: '#3d0408', isInternal: true },
   mpg:          { id: 'mpg',          name: 'MPG',           icon: 'mpg',        url: '/mpg',                       permission: 'dashboard',           color: '#600812', isInternal: true },
   hygiene:      { id: 'hygiene',      name: 'Hygiene',       icon: 'hygiene',    url: '/hygiene',                   permission: 'dashboard',           color: '#600812', isInternal: true },
+  // Fahrtenbuch und Mängel für alle Einsatzkräfte; Stammdaten mit „Fahrzeuge verwalten“ (Owner 05.12.2026)
+  fahrzeuge:    { id: 'fahrzeuge',    name: 'Fahrzeuge',     icon: 'fahrzeug',   url: '/fahrzeuge',                 permission: 'dashboard',           color: '#600812', isInternal: true },
   chat:         { id: 'chat',         name: 'Chat',          icon: 'chat',       url: '/chat',                      permission: 'chat',                color: '#3d5c6e', isInternal: true },
   notizen:      { id: 'notizen',      name: 'Notizen',       icon: 'note',       url: '/notizen',                   permission: 'notizen',             color: '#5c3800', isInternal: true },
   settings:     { id: 'settings',     name: 'Einstellungen', icon: 'settings',   url: '#settings',                  permission: 'dashboard',           color: '#8a7a68', isInternal: true },
@@ -67,7 +70,7 @@ export function zeitpunktBefristung(bis: string): number {
 const GRUND = { dashboard: true, lernbar: true, chat: true, notizen: true }
 export const ROLES: Record<string, { permissions: Record<string, boolean> }> = {
   // Leitung: alle Rechte samt Benutzerverwaltung, fest. Rechte gesperrter Module wirken erst, wenn das Modul frei ist.
-  admin:     { permissions: { ...GRUND, mpg_verwalten: true, hygiene_verwalten: true, einsaetze: true, lager: true, lager_verwalten: true, produktausgabe: true, ausbildungen_manage: true, dokumente: true, patienten: true, dateien: true, qr: true, unitarii: true } },
+  admin:     { permissions: { ...GRUND, mpg_verwalten: true, hygiene_verwalten: true, fahrzeuge_verwalten: true, einsaetze: true, lager: true, lager_verwalten: true, produktausgabe: true, ausbildungen_manage: true, dokumente: true, patienten: true, dateien: true, qr: true, unitarii: true } },
   benutzer:  { permissions: { ...GRUND } },
   fuehrung:  { permissions: { ...GRUND, einsaetze: true, dateien: true } },
   medizin:   { permissions: { ...GRUND, patienten: true } },
@@ -86,8 +89,8 @@ export const FESTE_ROLLEN = ['admin', 'teilnehmer']
  */
 export const ROLLEN: { id: string; name: string; hinweis: string }[] = [
   { id: 'admin',      name: 'Leitung (Admin)',      hinweis: 'Alle Rechte, immer mit Benutzerverwaltung.' },
-  { id: 'benutzer',   name: 'Einsatzkraft',         hinweis: 'Grundrolle: Unitas, Geräte prüfen und Defekte melden, Einstellungen, Chat und Notizen.' },
-  { id: 'fuehrung',   name: 'Führung',              hinweis: 'Einsätze und Dateien. Für Gruppen-, Zug- und Bereitschaftsführung.' },
+  { id: 'benutzer',   name: 'Einsatzkraft',         hinweis: 'Grundrolle: Unitas, Geräte prüfen und Defekte melden, eigene Einsätze und Fahrten eintragen, Einstellungen, Chat und Notizen.' },
+  { id: 'fuehrung',   name: 'Führung',              hinweis: 'Einsätze verwalten (Einsatzzeiten prüfen, Berichte) und Dateien. Für Gruppen-, Zug- und Bereitschaftsführung.' },
   { id: 'medizin',    name: 'Medizinische Leitung', hinweis: 'Patientenprotokolle einsehen, prüfen und freigeben.' },
   { id: 'mpg',        name: 'Medizinprodukte',      hinweis: 'Geräte verwalten, sperren und freigeben, dazu Lager und Dateien.' },
   { id: 'lager',      name: 'Material & Lager',     hinweis: 'Lager und Bestand verwalten, Dateien und Vorgänge.' },
@@ -107,7 +110,7 @@ export const MAX_DOCK_RECENT = 5
 export const PERM_LABELS: { key: string; label: string }[] = [
   { key: 'lernbar',            label: 'Unitas' },
   { key: 'patienten',          label: 'Patienten' },
-  { key: 'einsaetze',          label: 'Einsätze' },
+  { key: 'einsaetze',          label: 'Einsätze verwalten' },
   { key: 'dokumente',          label: 'Vorgänge' },
   { key: 'lager',              label: 'Lager' },
   { key: 'lager_verwalten',    label: 'Lager verwalten' },
@@ -118,6 +121,7 @@ export const PERM_LABELS: { key: string; label: string }[] = [
   { key: 'dashboard',          label: 'MPG-Dashboard' },
   { key: 'mpg_verwalten',      label: 'MPG verwalten' },
   { key: 'hygiene_verwalten',  label: 'Hygiene verwalten' },
+  { key: 'fahrzeuge_verwalten',label: 'Fahrzeuge verwalten' },
   { key: 'chat',               label: 'Chat' },
   { key: 'notizen',            label: 'Notizen' },
 ]
@@ -131,8 +135,8 @@ export function vergebbareRechte(org: unknown): { key: string; label: string }[]
   return PERM_LABELS
     .filter(p => rechtFrei(org, p.key))
     .map(p => {
-      // "dashboard" öffnet MPG und die Einstellungen — der Name sagt, was davon freigeschaltet ist
-      if (p.key === 'dashboard') return { ...p, label: [appFrei(org, 'mpg') && 'MPG', appFrei(org, 'hygiene') && 'Hygiene', 'Einstellungen'].filter(Boolean).join(' & ').replace(/ & (?=.* & )/g, ', ') }
+      // "dashboard" öffnet MPG, Hygiene, Einsätze, Fahrzeuge und die Einstellungen — der Name sagt, was davon freigeschaltet ist
+      if (p.key === 'dashboard') return { ...p, label: [appFrei(org, 'mpg') && 'MPG', appFrei(org, 'hygiene') && 'Hygiene', appFrei(org, 'einsaetze') && 'Einsätze', appFrei(org, 'fahrzeuge') && 'Fahrzeuge', 'Einstellungen'].filter(Boolean).join(' & ').replace(/ & (?=.* & )/g, ', ') }
       // "dateien" öffnet auch die Schreibstube
       if (p.key === 'dateien') return { ...p, label: 'Dateien & Schreibstube' }
       return p

@@ -23,8 +23,9 @@
 #    vergeben dürfen (Update, Create, Übergangsregel), und zwar in der Fassung, die auch auf PocketBase 0.23.4
 #    wirkt (die bisherige wirkt dort nicht, siehe unten). Seit 04.12.2026 dazu: Ausbildungs-Verwalter ändern nur
 #    Konten, die schon Teilnehmende sind (Mitglieder behalten ihre Rolle), und „Ausbildungen verwalten“ gilt
-#    auch befristet. Nur wenn die Regel genau einer bekannten Fassung in docs/pocketbase-regeln.md entspricht;
-#    sonst nichts ändern und auf die Doku verweisen.
+#    auch befristet. Seit 05.12.2026 (Einsatzdokumentation) steht auch „Fahrzeuge verwalten“ (fahrzeuge_verwalten)
+#    in der Liste (Fassung NEU3; scripts/einsatzdoku-einrichten.py setzt dieselbe). Nur wenn die Regel genau einer
+#    bekannten Fassung in docs/pocketbase-regeln.md entspricht; sonst nichts ändern und auf die Doku verweisen.
 # Beliebig oft ausführbar. Zeigt nie Namen oder Daten, nur Zahlen und Regeln.
 # Gesperrt heißt null (Schloss), nie "" (das hieße öffentlich).
 import getpass, json, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -172,16 +173,18 @@ def einmal(x):
     return f"@request.body.permissions !~ '%\"{x}\"%\"{x}\"%'"
 
 
-def wirksam_update():
+def wirksam_update(rechte=None):
+    rechte = RECHTE if rechte is None else rechte
     pro = " && ".join(
         f"((@request.body.permissions.{x} != true && (@request.body.permissions !~ '\"{x}\"' || "
-        f"(@request.body.permissions ~ '\"{x}\":false' && {einmal(x)}))) || permissions.{x} = true)" for x in RECHTE)
+        f"(@request.body.permissions ~ '\"{x}\":false' && {einmal(x)}))) || permissions.{x} = true)" for x in rechte)
     return f"(@request.body.permissions:isset = false || ({KEIN_ESCAPE} && {pro}))"
 
 
-def wirksam_create():
-    return ("".join(f" && permissions.{x} != true" for x in RECHTE)
-            + f" && (@request.body.permissions:isset = false || ({KEIN_ESCAPE} && " + " && ".join(einmal(x) for x in RECHTE) + "))")
+def wirksam_create(rechte=None):
+    rechte = RECHTE if rechte is None else rechte
+    return ("".join(f" && permissions.{x} != true" for x in rechte)
+            + f" && (@request.body.permissions:isset = false || ({KEIN_ESCAPE} && " + " && ".join(einmal(x) for x in rechte) + "))")
 
 
 def ersetzt(regel, alt, neu):
@@ -215,19 +218,31 @@ NEU2_UPDATE = ersetzt(ersetzt(NEU_UPDATE, AUSB_ROLLE_BISHER, AUSB_ROLLE), AUSB_R
 NEU2_UEBERGANG = ersetzt(ersetzt(NEU_UEBERGANG, AUSB_ROLLE_BISHER, AUSB_ROLLE), AUSB_RECHT_BISHER, AUSB_RECHT)
 NEU2_CREATE = ersetzt(NEU_CREATE, AUSB_RECHT_BISHER, AUSB_RECHT)
 
+# Einsatzdokumentation (Owner, 05.12.2026): neues Recht „Fahrzeuge verwalten“ (fahrzeuge_verwalten). Auch das vergeben
+# Ausbildungs-Verwalter nicht: in die Liste, in der Fassung, die auf 0.23.4 wirkt (Update, Übergangsregel, Create).
+RECHTE3 = RECHTE + ["fahrzeuge_verwalten"]
+NEU3_UPDATE = ersetzt(NEU2_UPDATE, wirksam_update(RECHTE), wirksam_update(RECHTE3))
+NEU3_UEBERGANG = ersetzt(NEU2_UEBERGANG, wirksam_update(RECHTE), wirksam_update(RECHTE3))
+NEU3_CREATE = ersetzt(NEU2_CREATE, wirksam_create(RECHTE), wirksam_create(RECHTE3))
+
 # Regel → (bekannte frühere Fassungen: Name, Text, Ersatz), (neue Fassungen: Name, Text). Die neue Fassung (wörtlich in
-# docs/pocketbase-regeln.md) ist NEU2; NEU (Liste mit hygiene_verwalten, Stand 26.11.2026) ist jetzt eine frühere.
+# docs/pocketbase-regeln.md) ist NEU3; NEU2 (Stand 04.12.2026) und NEU (Liste mit hygiene_verwalten, Stand 26.11.2026)
+# sind jetzt frühere. scripts/einsatzdoku-einrichten.py lädt USERS von hier.
 USERS = {
-    "updateRule": ([("Update-Regel", ALT_UPDATE, NEU2_UPDATE), ("Update-Regel (Zwischenstand)", ZW_UPDATE, NEU2_UPDATE),
-                    ("Update-Regel (Stand 26.11.2026)", NEU_UPDATE, NEU2_UPDATE),
-                    ("Übergangsregel", ALT_UEBERGANG, NEU2_UEBERGANG), ("Übergangsregel (Zwischenstand)", ZW_UEBERGANG, NEU2_UEBERGANG),
-                    ("Übergangsregel (Stand 26.11.2026)", NEU_UEBERGANG, NEU2_UEBERGANG)],
-                   [("Update-Regel", NEU2_UPDATE), ("Übergangsregel", NEU2_UEBERGANG)]),
-    "createRule": ([("Create-Regel", ALT_CREATE, NEU2_CREATE), ("Create-Regel (Zwischenstand)", ZW_CREATE, NEU2_CREATE),
-                    ("Create-Regel (Stand 26.11.2026)", NEU_CREATE, NEU2_CREATE)],
-                   [("Create-Regel", NEU2_CREATE)]),
+    "updateRule": ([("Update-Regel", ALT_UPDATE, NEU3_UPDATE), ("Update-Regel (Zwischenstand)", ZW_UPDATE, NEU3_UPDATE),
+                    ("Update-Regel (Stand 26.11.2026)", NEU_UPDATE, NEU3_UPDATE),
+                    ("Update-Regel (Stand 04.12.2026)", NEU2_UPDATE, NEU3_UPDATE),
+                    ("Übergangsregel", ALT_UEBERGANG, NEU3_UEBERGANG), ("Übergangsregel (Zwischenstand)", ZW_UEBERGANG, NEU3_UEBERGANG),
+                    ("Übergangsregel (Stand 26.11.2026)", NEU_UEBERGANG, NEU3_UEBERGANG),
+                    ("Übergangsregel (Stand 04.12.2026)", NEU2_UEBERGANG, NEU3_UEBERGANG)],
+                   [("Update-Regel", NEU3_UPDATE), ("Übergangsregel", NEU3_UEBERGANG)]),
+    "createRule": ([("Create-Regel", ALT_CREATE, NEU3_CREATE), ("Create-Regel (Zwischenstand)", ZW_CREATE, NEU3_CREATE),
+                    ("Create-Regel (Stand 26.11.2026)", NEU_CREATE, NEU3_CREATE),
+                    ("Create-Regel (Stand 04.12.2026)", NEU2_CREATE, NEU3_CREATE)],
+                   [("Create-Regel", NEU3_CREATE)]),
 }
-UEBERGANG = {ALT_UEBERGANG, ZW_UEBERGANG, NEU_UEBERGANG, NEU2_UEBERGANG}
+UEBERGANG = {ALT_UEBERGANG, ZW_UEBERGANG, NEU_UEBERGANG, NEU2_UEBERGANG, NEU3_UEBERGANG}
+USERS_STAND = "Stand 05.12.2026: nur Teilnehmer-Konten, auch befristet, mit Fahrzeuge verwalten"
 
 
 def anfrage(methode, pfad, body=None, mit_token=True):
@@ -394,20 +409,20 @@ def main():
         ok(name + ": zu setzen: " + ", ".join(k + " (bisher " + wie(alt[k]) + ")" for k in anders))
         aenderungen.append((name, regeln, name + ": Regeln gesetzt (" + ", ".join(anders) + ")"))
 
-    print("\n6. users: Ausbildungs-Verwalter (Rechte nicht vergeben, auch auf 0.23.4; nur Teilnehmer-Konten; auch befristet)")
+    print("\n6. users: Ausbildungs-Verwalter (Rechte nicht vergeben, auch auf 0.23.4; nur Teilnehmer-Konten; auch befristet; mit Fahrzeuge verwalten)")
     for k, (fruehere, neue) in USERS.items():
         jetzt = u.get(k)
         schon = next((t for t, n in neue if jetzt == n), None)
         treffer = next(((t, n) for t, a, n in fruehere if jetzt == a), None)
         if schon:
-            ok(k + ": " + schon + " wie in docs/pocketbase-regeln.md (Stand 04.12.2026)")
+            ok(k + ": " + schon + " wie in docs/pocketbase-regeln.md (" + USERS_STAND + ")")
         elif treffer is None:
             warn(k + ": weicht von den bekannten Fassungen in docs/pocketbase-regeln.md ab, nicht angefasst. Auf PocketBase "
                  "0.23.4 wirkt die Liste der Rechte im Zweig der Ausbildungs-Verwalter nur in der neuen Fassung: von Hand "
                  "mit dem Abschnitt „users: Rechte vergeben nur Verantwortliche“ vergleichen und ersetzen.")
         else:
             ok(k + ": " + treffer[0] + " wie in der Doku, wird durch die neue Fassung ersetzt")
-            aenderungen.append(("users", {k: treffer[1]}, k + ": " + treffer[0] + " durch die neue Fassung ersetzt (Stand 04.12.2026: nur Teilnehmer-Konten, auch befristet)"))
+            aenderungen.append(("users", {k: treffer[1]}, k + ": " + treffer[0] + " durch die neue Fassung ersetzt (" + USERS_STAND + ")"))
     if u.get("updateRule") in UEBERGANG:
         warn("Als Update-Regel steht die Übergangsregel: Konten ohne permissions_migrated (auch neue Teilnehmer) können "
              "sich damit beim ersten Anmelden beliebige Rechte geben. Abschnitt „users: Rechte vergeben nur Verantwortliche“, "

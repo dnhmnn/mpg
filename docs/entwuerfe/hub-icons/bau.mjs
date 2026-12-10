@@ -240,6 +240,19 @@ const MOTIVE = {
     A(kreisD(16.5, 16.5, 2.6) + kreisD(13, 23.5, 2.2) + kreisD(16.5, 30.5, 2.6)),
   ],
 
+  // Fahrzeuge: Einsatzfahrzeug von der Seite — Aufbau mit Rollläden (Ton), Fahrerhaus mit Scheibe und
+  // Radlauf, zwei Räder, Kennleuchte auf dem Dach in Messing (Owner 05.12.2026: Fahrtenbuch und Mängel)
+  fahrzeuge: ['oliva',
+    T(rr(13, 27, 50, 37, 4), {
+      schnitte: schnittLinie('M25 34 V55 M38 34 V55 M51 34 V55', 2.6) + schnitt(kreisD(30, 67, 12)),
+    }),
+    V('M61 64 V41 Q61 37 65 37 H75 Q78.5 37 80.3 40 L85.4 49.2 Q87 52 87 55.2 V60 Q87 64 83 64 Z', {
+      schnitte: schnitt('M66 42.5 H74.4 Q76 42.5 76.8 43.9 L80.6 51 H66 Z') + schnitt(kreisD(73, 67, 12)),
+    }),
+    V(kreisD(30, 67, 9) + kreisD(73, 67, 9), { schnitte: schnitt(kreisD(30, 67, 3.4)) + schnitt(kreisD(73, 67, 3.4)) }),
+    A(rr(65, 31, 10, 5, 2)),
+  ],
+
   // Unitas: aufgeschlagenes Buch
   lernbar: ['senape',
     T('M18 35 V77 C31.5 73.5 42 75 50 80 C58 75 68.5 73.5 82 77 V35 Z', { fw: 3.5 }),

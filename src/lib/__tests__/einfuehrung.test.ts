@@ -136,8 +136,8 @@ describe('Einführung: welche Schritte jemand sieht', () => {
 
   it('ein befristetes Recht zählt im Überblick wie ein dauerhaftes (die Seiten öffnen auch befristet)', () => {
     const bis = new Date(Date.now() + 864e5).toISOString()
-    const u = nutzer({ permissions: {}, temp_permissions: { einsaetze: { until: bis }, patienten: { until: bis } } })
-    expect(schritte(u, ['basis']).find((s) => s.id === 'module')?.module).toEqual(['einsaetze', 'patienten'])
+    const u = nutzer({ permissions: {}, temp_permissions: { ausbildungen_manage: { until: bis }, patienten: { until: bis } } })
+    expect(schritte(u, ['basis']).find((s) => s.id === 'module')?.module).toEqual(['patienten', 'ausbildungen'])
   })
 
   it('nur, was zu den eigenen Rechten passt — wer nur die Lernbar hat, bekommt kein Hub erklärt', () => {
@@ -152,9 +152,11 @@ describe('Einführung: welche Schritte jemand sieht', () => {
 
   it('der Modulüberblick nennt nur die eigenen Module', () => {
     const modul = schritte(nutzer({ permissions: { dashboard: true, patienten: true } }), ['basis']).find((s) => s.id === 'module')
-    // MPG und Hygiene hängen am Recht "dashboard" — wer das hat, sieht sie auch
-    expect(modul?.module).toEqual(['patienten', 'mpg', 'hygiene'])
-    expect(modul?.punkte?.[0]).toMatch(/^Patienten: /)
+    // Einsätze, MPG, Hygiene und Fahrzeuge hängen am Recht "dashboard" — wer das hat, sieht sie auch
+    // (Einsätze für alle Einsatzkräfte seit 05.12.2026: „Ich war dabei“, eigene Stunden)
+    expect(modul?.module).toEqual(['einsaetze', 'patienten', 'mpg', 'hygiene', 'fahrzeuge'])
+    expect(modul?.punkte?.[0]).toMatch(/^Einsätze: /)
+    expect(modul?.punkte?.[1]).toMatch(/^Patienten: /)
     expect(schritte(nutzer({ permissions: { patienten: true } }), ['basis']).find((s) => s.id === 'module')?.module).toEqual(['patienten'])
   })
 

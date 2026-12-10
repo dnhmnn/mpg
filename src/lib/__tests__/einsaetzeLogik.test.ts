@@ -114,6 +114,8 @@ describe('Durchsicht 22.11.2026', () => {
     expect(datumText('2026-11-22 12:00:00.000Z')).not.toMatch(/Uhr/)
     expect(datumText('2026-11-22 08:55:00.000Z')).toMatch(/Uhr/)
     expect(datumText('')).toBe('')
+    // Eine Alarmzeit um 12:00 UTC ist genau (13:00 deutscher Winterzeit), Durchsicht 10.12.2026
+    expect(datumText('2026-11-22 12:00:00.000Z', true)).toMatch(/Uhr/)
   })
   it('vergebene Nummern erkennen und neue Nummern ohne Doppelte', () => {
     const alle = [ez({ id: 'a', unit: 'E-2026-10000' }), ez({ id: 'b', unit: '2026 - 0417' })]

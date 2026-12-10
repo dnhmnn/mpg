@@ -118,7 +118,8 @@ describe('GET-Aufrufe', () => {
 })
 
 describe('eingang (mit nachgebautem PocketBase)', () => {
-  function app(vorhanden: Record<string, unknown>[] = [], orgDa = true) {
+  // berichte: Gibt es die Sammlung einsatz_berichte (Einsatzdokumentation)? berichtScheitert: Speichern des Berichts schlägt fehl.
+  function app(vorhanden: Record<string, unknown>[] = [], orgDa = true, o: { berichte?: boolean; berichtScheitert?: boolean; vorhandeneBerichte?: Record<string, unknown>[] } = {}) {
     const gespeichert: Record<string, unknown>[] = []
     const log: string[] = []
     const rec = (felder: Record<string, unknown>) => ({ ...felder, set(k: string, v: unknown) { (this as Record<string, unknown>)[k] = v }, getString(k: string) { return String((this as Record<string, unknown>)[k] ?? '') } })
@@ -129,12 +130,28 @@ describe('eingang (mit nachgebautem PocketBase)', () => {
         const r = vorhanden.find((x) => x.id === id); if (!r) throw new Error('nicht da'); return rec(r)
       },
       findRecordsByFilter() { return vorhanden.map(rec) },
-      findCollectionByNameOrId() { return {} },
-      save(r: Record<string, unknown>) { r.id = r.id || 'neu' + gespeichert.length; gespeichert.push(r) },
+      findFirstRecordByFilter(c: string, _f: string, p: { e: string }) {
+        const b = c === 'einsatz_berichte' ? (o.vorhandeneBerichte ?? []).find((x) => x.einsatz_id === p.e) : undefined
+        if (!b) throw new Error('nicht da')
+        return rec(b)
+      },
+      findCollectionByNameOrId(name: string) {
+        if (name === 'einsatz_berichte' && !o.berichte) throw new Error('fehlt')
+        return { name }
+      },
+      save(r: Record<string, unknown>) {
+        if (r._sammlung === 'einsatz_berichte' && o.berichtScheitert) throw new Error('kaputt')
+        r.id = r.id || 'neu' + gespeichert.length
+        if (!gespeichert.includes(r)) gespeichert.push(r)
+      },
       logger() { const f = (m: string, ...rest: unknown[]) => log.push([m, ...rest].join(' ')); return { info: f, warn: f, error: f } },
     }
   }
-  const neu = () => ({ set(k: string, v: unknown) { (this as Record<string, unknown>)[k] = v } })
+  const neu = (c?: { name?: string }) => ({
+    _sammlung: c?.name,
+    set(k: string, v: unknown) { (this as Record<string, unknown>)[k] = v },
+    getString(k: string) { return String((this as Record<string, unknown>)[k] ?? '') },
+  })
   it('legt einen Einsatz an, Log ohne Werte', () => {
     const a = app()
     const r = R.eingang(a, 'org1', R.bodyLesen('{"unit":"HLF 20/1","keyword":"B3 Wohnungsbrand","address":"Musterweg 1"}'), 'text/plain', JETZT, neu, 'POST')
@@ -159,5 +176,51 @@ describe('eingang (mit nachgebautem PocketBase)', () => {
     const r = R.eingang(a, 'org1', R.bodyLesen('{"unit":"DLK 23","keyword":"B3","address":"Musterweg 1"}'), 'application/json', JETZT, neu, 'POST')
     expect(r.json).toMatchObject({ duplicate: true, id: 'e1' })
     expect(a.gespeichert[0]).toMatchObject({ id: 'e1', unit: 'HLF 20/1, DLK 23' })
+  })
+
+  // Einsatzdokumentation (Owner 05.12.2026): Die Adresse steht nur im Einsatzbericht, nie am Einsatz
+  it('mit Einsatzberichten: Adresse nur im Bericht, Einsatz ohne Adresse, Herkunft und Alarmzeit', () => {
+    const a = app([], true, { berichte: true })
+    const r = R.eingang(a, 'org1', R.bodyLesen('{"unit":"HLF 20/1","keyword":"B3 Wohnungsbrand","address":"Musterweg 1, 86150 Musterstadt","alarmzeit":"2026-11-21T13:58:00Z"}'), 'application/json', JETZT, neu, 'POST')
+    expect(r.status).toBe(200)
+    expect(a.gespeichert).toHaveLength(2)
+    const [einsatz, bericht] = a.gespeichert
+    expect(einsatz).toMatchObject({ _sammlung: 'einsaetze', adresse: '', herkunft: 'alamos', alarm_am: '2026-11-21T13:58:00.000Z', datum: '2026-11-21T13:58:00.000Z', organization_id: 'org1' })
+    expect(bericht).toMatchObject({ _sammlung: 'einsatz_berichte', organization_id: 'org1', einsatz_id: einsatz.id, adresse_alt: 'Musterweg 1, 86150 Musterstadt' })
+    expect(a.log.join('\n')).not.toMatch(/Musterweg|Musterstadt|Wohnungsbrand/)
+    expect(a.log.join('\n')).toContain('im Bericht')
+  })
+  it('mit Einsatzberichten: ohne Ort kein Bericht', () => {
+    const a = app([], true, { berichte: true })
+    R.eingang(a, 'org1', R.bodyLesen('{"unit":"unit1","keyword":"B3"}'), 'application/json', JETZT, neu, 'POST')
+    expect(a.gespeichert).toHaveLength(1)
+    expect(a.gespeichert[0]).toMatchObject({ _sammlung: 'einsaetze', adresse: '', herkunft: 'alamos' })
+  })
+  it('mit Einsatzberichten: lange Adresse auf 500 Zeichen, doppelt über die Adresse im Bericht', () => {
+    const lang = 'Musterweg 1, ' + 'x'.repeat(700)
+    const a = app([], true, { berichte: true })
+    R.eingang(a, 'org1', { body: { keyword: 'B3', address: lang }, art: 'json' }, '', JETZT, neu, 'POST')
+    expect(String(a.gespeichert[1].adresse_alt)).toHaveLength(R.ADRESSE_ALT_MAX)
+    const vor = new Date(JETZT - 60000).toISOString().replace('T', ' ')
+    const b = app([{ id: 'e1', unit: 'HLF 20/1', keyword: 'B3', adresse: '', alamos_id: '', created: vor }], true,
+      { berichte: true, vorhandeneBerichte: [{ einsatz_id: 'e1', adresse_alt: lang.slice(0, R.ADRESSE_ALT_MAX) }] })
+    const r = R.eingang(b, 'org1', { body: { unit: 'DLK 23', keyword: 'B3', address: lang }, art: 'json' }, '', JETZT, neu, 'POST')
+    expect(r.json).toMatchObject({ duplicate: true, id: 'e1' })
+  })
+  it('mit Einsatzberichten: anderer Ort im Bericht ist ein neuer Alarm', () => {
+    const vor = new Date(JETZT - 60000).toISOString().replace('T', ' ')
+    const a = app([{ id: 'e1', unit: 'HLF 20/1', keyword: 'B3', adresse: '', alamos_id: '', created: vor }], true,
+      { berichte: true, vorhandeneBerichte: [{ einsatz_id: 'e1', adresse_alt: 'Am Markt 3' }] })
+    const r = R.eingang(a, 'org1', R.bodyLesen('{"unit":"DLK 23","keyword":"B3","address":"Musterweg 1"}'), 'application/json', JETZT, neu, 'POST')
+    expect(r.json.duplicate).toBeUndefined()
+    expect(a.gespeichert[0]).toMatchObject({ _sammlung: 'einsaetze', adresse: '' })
+  })
+  it('Bericht scheitert: Die Adresse bleibt wie bisher am Einsatz (geht nicht verloren)', () => {
+    const a = app([], true, { berichte: true, berichtScheitert: true })
+    const r = R.eingang(a, 'org1', R.bodyLesen('{"unit":"HLF 20/1","keyword":"B3","address":"Musterweg 1"}'), 'application/json', JETZT, neu, 'POST')
+    expect(r.status).toBe(200)
+    expect(a.gespeichert).toHaveLength(1)
+    expect(a.gespeichert[0]).toMatchObject({ _sammlung: 'einsaetze', adresse: 'Musterweg 1' })
+    expect(a.log.join('\n')).not.toMatch(/Musterweg/)
   })
 })
