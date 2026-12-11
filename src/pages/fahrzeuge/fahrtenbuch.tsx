@@ -1,5 +1,7 @@
 // Fahrtenbuch eines Fahrzeugs je Jahr (deutsche Zeit): nur wirksame Fahrten (Korrekturen ersetzen, aufgehobene fehlen),
 // Summen je Art (fahrtenJahr), CSV und Druck. Das Jahr wird beim Öffnen samt Korrekturen nachgeladen.
+// Automatische Entwürfe (Kilometer fehlen) und Fahrten von Probealarmen stehen in der Liste, zählen aber in keiner
+// Summe, keiner CSV und keinem Druck (Owner 10.12.2026).
 import { useEffect, useState } from 'react'
 import { druckFensterOeffnen } from '../../lib/cirsDruck'
 import { herunterladen } from '../../lib/csv'
@@ -9,7 +11,7 @@ import { FAHRT_ARTEN } from '../../lib/einsatzdoku/typen'
 import { berlinTeile, datumBerlin } from '../../lib/einsatzdoku/zeit'
 import { Abschnitt, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { fahrtenbuchHtml } from './druck'
-import { dateiName, fahrtenbuchCsv, fahrtenbuchZeilen, literText, minutenText, stundenText } from './rechnung'
+import { dateiName, fahrtenbuchCsv, fahrtenbuchZeilen, istEntwurf, istProbeFahrt, literText, minutenText, stundenText } from './rechnung'
 import { FahrtZeile, NichtEingerichtet, Sym, type FzProps } from './teile'
 
 export function Fahrtenbuch(p: FzProps & { fz: string; jahr: number }) {
@@ -38,8 +40,10 @@ export function Fahrtenbuch(p: FzProps & { fz: string; jahr: number }) {
       </Seite>
     )
   }
-  const j = fahrtenJahr(d.wirksame, jahr, fz.id)
-  const liste = j.fahrten.slice().reverse()
+  const j = fahrtenJahr(d.wirksame.filter(f => !istEntwurf(f) && !istProbeFahrt(f)), jahr, fz.id)
+  // In der Liste auch Entwürfe und Proben (markiert); gezählt wird ohne sie
+  const liste = fahrtenJahr(d.wirksame, jahr, fz.id).fahrten.slice().reverse()
+  const ohneSumme = liste.length - j.fahrten.length
   const g = j.gesamt
   const summen = [
     { titel: 'Fahrten', wert: String(g.anzahl) },
@@ -93,7 +97,7 @@ export function Fahrtenbuch(p: FzProps & { fz: string; jahr: number }) {
             : liste.map(f => <FahrtZeile key={f.id} f={f as Parameters<typeof FahrtZeile>[0]['f']} fz={fz} onClick={() => oeffne('fahrt', { id: f.id || '' })} />)}
         </div>
         {stand === 'fehler' && liste.length > 0 && <Hinweis>Keine Verbindung: Es steht der zuletzt geladene Stand da.</Hinweis>}
-        <Hinweis>Korrigierte Fahrten stehen mit ihren geltenden Angaben da, aufgehobene fehlen. Zählerstände stehen in der Liste, zählen aber in keiner Summe.</Hinweis>
+        <Hinweis>Korrigierte Fahrten stehen mit ihren geltenden Angaben da, aufgehobene fehlen. Zählerstände stehen in der Liste, zählen aber in keiner Summe.{ohneSumme > 0 ? ' Automatische Einträge ohne Kilometer und Fahrten von Probealarmen zählen ebenfalls nicht.' : ''}</Hinweis>
       </>}
     </Seite>
   )

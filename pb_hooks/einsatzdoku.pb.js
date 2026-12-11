@@ -22,10 +22,26 @@
 // Löschschutz und von dem, was unveränderlich ist. Einzelne Anfragen, keine Sammelbuchung (0.23.4 ersetzt dort
 // die deutschen Meldungen).
 //
+// Owner, 10.12.2026 (Paket 2): Die Organisation legt fest, wer die Anwesenheit einträgt (jede Person selbst oder der
+// Führer eines Fahrzeugs die Besatzung, dann sofort bestätigt); Standortprüfung beim eigenen Eintrag (nur „im Bereich“
+// und der Name des Standorts werden gespeichert, nie die Position; das Gerät meldet seinen Standort selbst, eine Hürde,
+// kein Beweis); je Einsatz und Fahrzeug genau eine automatische Einsatzfahrt als Entwurf (herausnehmbar, solange nicht
+// ausgefüllt); Eingang aus Alamos FE2 und Probealarm des Supervisors auf demselben Weg. Responda alarmiert nie.
+//   einsatz_einstellungen  Modus, Standorte, FE2-Schlüssel (nur als SHA-256), letzte Meldung; alle API-Regeln
+//                          gesperrt, nur über die Routen unten.
+//
 // Routen:
 //   GET /api/responda/einsatzdoku/einsaetze?tage=30  Einsätze der eigenen Organisation für Einsatzkräfte (Zugang):
-//                                                    nur Kennung, Nummer, Stichwort (gesäubert), Beginn, Ende, Status
+//                                                    Kennung, Nummer, Stichwort (gesäubert), Beginn, Ende, Status, ob
+//                                                    Probealarm, zugeordnete Fahrzeuge
 //   GET /api/responda/einsatzdoku/stand              Stand dieses Hooks für das Skript (nur Superuser)
+//   GET  /api/responda/einsatzdoku/einstellungen     Einstellungen (Mitglieder ohne Koordinaten; Leitung, Supervisor alles)
+//   POST /api/responda/einsatzdoku/einstellungen     Einstellungen speichern (Leitung, Supervisor)
+//   POST /api/responda/alarm/schluessel              FE2-Schlüssel erzeugen oder abschalten (Leitung, Supervisor)
+//   GET|POST /api/responda/alarm/{schluessel}        Eingang aus FE2 (Plugin „URL öffnen“); Adresse nur per POST
+//   GET  /api/responda/alarm/probe                   Fahrzeuge und Probealarme einer Organisation (Supervisor)
+//   POST /api/responda/alarm/probe                   Probealarm (Supervisor), derselbe Weg wie FE2, Herkunft „probe“
+//   POST /api/responda/alarm/probe/loeschen          Probealarm samt Einträgen und Fahrten löschen (Leitung, Supervisor)
 //
 // Hinweis: PocketBase führt jeden Handler für sich aus — alles Gemeinsame steht in den beiden Dateien oben.
 
@@ -85,27 +101,55 @@ onRecordDelete((e) => {
 onRecordCreateRequest((e) => {
   const S = require(`${__hooks}/einsatzdoku-server.js`)
   if (S.doppelt(e.app, "einsatz_anwesenheit", e)) throw new BadRequestError("Schon gespeichert.", { id: new ValidationError("validation_not_unique", "Value must be unique.") })
-  const f = S.anwesenheitAnlegen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = S.anwesenheitAnlegen(e, R, Date.now())
   if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
-  return e.next()
+  e.next()
+  // Mit Fahrzeug: das Fahrzeug an den Einsatz und seine automatische Einsatzfahrt (Owner 10.12.2026). Ein Fehler hier
+  // hält den Eintrag nicht auf, er ist schon gespeichert.
+  try { S.nachAnwesenheit(e.app, R, e.record, Date.now(), (c) => new Record(c)) } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Fahrzeug am Einsatz nicht nachgetragen", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
 }, "einsatz_anwesenheit")
 
 onRecordUpdateRequest((e) => {
-  const f = require(`${__hooks}/einsatzdoku-server.js`).anwesenheitAendern(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = S.anwesenheitAendern(e, R, Date.now())
   if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
-  return e.next()
+  const vorher = e.record.original().getString("fahrzeug_id")
+  e.next()
+  if (e.record.getString("fahrzeug_id") !== vorher) {
+    try { S.nachAnwesenheit(e.app, R, e.record, Date.now(), (c) => new Record(c)) } catch (err) {
+      try { e.app.logger().warn("[einsatzdoku] Fahrzeug am Einsatz nicht nachgetragen", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+    }
+  }
+  // Eintrag eines Führers abgelehnt oder geändert: seine selbst bestätigte Besatzung außerhalb seiner Zeit zurück auf offen
+  try { S.besatzungNachfuehren(e.app, R, e.record.getString("einsatz_id"), e.record.getString("user_id"), Date.now()) } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Besatzung nicht nachgeführt", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
 }, "einsatz_anwesenheit")
 
 onRecordDeleteRequest((e) => {
-  const f = require(`${__hooks}/einsatzdoku-server.js`).anwesenheitLoeschen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = S.anwesenheitLoeschen(e, R, Date.now())
   if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
-  return e.next()
+  const einsatzId = e.record.getString("einsatz_id")
+  const userId = e.record.getString("user_id")
+  e.next()
+  // Ein Führer nimmt seinen eigenen (offenen) Eintrag zurück: seine selbst bestätigte Besatzung zurück auf offen
+  try { S.besatzungNachfuehren(e.app, R, einsatzId, userId, Date.now()) } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Besatzung nicht nachgeführt", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
 }, "einsatz_anwesenheit")
 
-// Auch ohne API-Anfrage (Leeren in der Admin-Oberfläche): geprüfte Einsatzzeiten bleiben
+// Auch ohne API-Anfrage (Leeren in der Admin-Oberfläche): geprüfte Einsatzzeiten bleiben, außer zu einem Probealarm
 onRecordDelete((e) => {
   const R = require(`${__hooks}/einsatzdoku-regeln.js`)
-  const x = R.loeschenAnwesenheit({ status: e.record.getString("status") }, null)
+  let probe = false
+  try { probe = e.record.getBool("einsatz_probe") } catch (err) { probe = false }
+  const x = R.loeschenAnwesenheit({ status: e.record.getString("status"), einsatz_probe: probe }, null)
   if (!x.ok) throw new BadRequestError(x.fehler)
   return e.next()
 }, "einsatz_anwesenheit")
@@ -126,14 +170,72 @@ onRecordUpdateRequest((e) => {
   return e.next()
 }, "fahrten")
 
-// Fahrten sind Nachweise: nie löschen, auch nicht als Superuser oder beim Leeren
+// Fahrten sind Nachweise: nie löschen, auch nicht als Superuser oder beim Leeren. Ausnahmen (Owner 10.12.2026): ein
+// automatischer Entwurf lässt sich herausnehmen (danach merkt sich der Einsatz das Fahrzeug, der Entwurf entsteht nicht
+// neu), und Fahrten eines Probealarms gehen mit ihm.
 onRecordDeleteRequest((e) => {
-  throw new BadRequestError(require(`${__hooks}/einsatzdoku-regeln.js`).fahrtLoeschen().fehler)
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = S.fahrtHerausnehmen(e, R, Date.now())
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  const einsatzId = e.record.getString("einsatz_id")
+  const fahrzeugId = e.record.getString("fahrzeug_id")
+  e.next()
+  try { S.merkerSetzen(e.app, R, einsatzId, fahrzeugId) } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Merker nicht gesetzt", "einsatz", einsatzId, "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
 }, "fahrten")
 
 onRecordDelete((e) => {
-  throw new BadRequestError(require(`${__hooks}/einsatzdoku-regeln.js`).fahrtLoeschen().fehler)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = require(`${__hooks}/einsatzdoku-server.js`).alsObjekt(e.record, "fahrten")
+  if (!R.fahrtLoeschbar(f)) throw new BadRequestError(R.fahrtLoeschen().fehler)
+  return e.next()
 }, "fahrten")
+
+// ── Einsätze (Paket 2): Herkunft, Fahrzeuge am Einsatz, Entwürfe, Probealarm löschen ─────────────
+// einsaetze.pb.js läuft zuerst (Kopien nachführen, Löschsperre, Aufräumen); hier kommen Prüfung und Nacharbeit dazu.
+
+onRecordCreateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = S.einsatzPruefen(e, R, Date.now(), true)
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  e.next()
+  try { S.nachEinsatz(e.app, R, e.record, Date.now(), (c) => new Record(c)) } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Entwürfe nicht angelegt", "einsatz", e.record.id, "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
+}, "einsaetze")
+
+onRecordUpdateRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const f = S.einsatzPruefen(e, R, Date.now(), false)
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : f.status === 401 ? new UnauthorizedError(f.fehler) : new BadRequestError(f.fehler)
+  e.next()
+  try { S.nachEinsatz(e.app, R, e.record, Date.now(), (c) => new Record(c)) } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Entwürfe nicht angelegt", "einsatz", e.record.id, "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
+}, "einsaetze")
+
+// Löschen über die API: einsaetze.pb.js prüft die Sperre (Einsatzzeiten, Fahrten) und räumt Personen, Bericht und
+// CIRS-Verweise auf. Hier: Einen Probealarm mit Einträgen oder Fahrten löschen nur Leitung und Supervisor; danach gehen
+// seine Einträge und Fahrten mit, bei echten Einsätzen nur die automatischen Entwürfe.
+onRecordDeleteRequest((e) => {
+  const S = require(`${__hooks}/einsatzdoku-server.js`)
+  const R = require(`${__hooks}/einsatzdoku-regeln.js`)
+  const id = e.record.id
+  const probe = e.record.getString("herkunft") === "probe"
+  const f = S.einsatzLoeschen(e.app, R, id, S.darfProbeLoeschen(e, R, Date.now()))
+  if (f) throw f.status === 403 ? new ForbiddenError(f.fehler) : new BadRequestError(f.fehler)
+  e.next()
+  try {
+    const z = S.kinderWeg(e.app, R, id, probe)
+    if (probe) e.app.logger().info("[einsatzdoku] Probealarm gelöscht", "einsatz", id, "eintraege", z.eintraege, "fahrten", z.fahrten)
+  } catch (err) {
+    try { e.app.logger().warn("[einsatzdoku] Einträge oder Entwürfe nicht aufgeräumt", "einsatz", id, "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
+  }
+}, "einsaetze")
 
 // ── Mängel ──────────────────────────────────────────────────────────────────
 
@@ -234,6 +336,22 @@ onRecordEnrich((e) => {
   return e.next()
 }, "fahrten")
 
+// Einsatzzeiten: Grund, Verlauf und wer geprüft hat nur für die Person selbst, die Führung und den Superuser (auch nicht
+// für den Führer, der die Besatzung eingetragen hat; Durchsicht 11.12.2026). Im Zweifel ausblenden, außer für die Person.
+onRecordEnrich((e) => {
+  try {
+    require(`${__hooks}/einsatzdoku-server.js`).anwesenheitEnrich(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+  } catch (err) {
+    let eigen = false
+    try { eigen = !!e.requestInfo && !!e.requestInfo.auth && e.requestInfo.auth.id === e.record.getString("user_id") } catch (err2) { eigen = false }
+    if (!eigen) {
+      const namen = ["pruef_grund", "verlauf", "geprueft_von", "geprueft_von_name"]
+      for (let i = 0; i < namen.length; i++) { try { e.record.hide(namen[i]) } catch (err3) { /* Feld fehlt */ } }
+    }
+  }
+  return e.next()
+}, "einsatz_anwesenheit")
+
 // ── Routen ──────────────────────────────────────────────────────────────────
 
 routerAdd("GET", "/api/responda/einsatzdoku/einsaetze", (e) => {
@@ -242,4 +360,39 @@ routerAdd("GET", "/api/responda/einsatzdoku/einsaetze", (e) => {
 
 routerAdd("GET", "/api/responda/einsatzdoku/stand", (e) => {
   return require(`${__hooks}/einsatzdoku-server.js`).routeStand(e, require(`${__hooks}/einsatzdoku-regeln.js`))
+})
+
+routerAdd("GET", "/api/responda/einsatzdoku/einstellungen", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeEinstellungen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+})
+
+routerAdd("POST", "/api/responda/einsatzdoku/einstellungen", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeEinstellungenSpeichern(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), (c) => new Record(c))
+})
+
+// Feste Pfade vor dem Muster {schluessel}: der genauere Pfad gewinnt (Router von PocketBase ab 0.23)
+routerAdd("POST", "/api/responda/alarm/schluessel", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeSchluessel(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), (c) => new Record(c))
+})
+
+routerAdd("GET", "/api/responda/alarm/probe", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeProbeListe(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+})
+
+routerAdd("POST", "/api/responda/alarm/probe", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeProbe(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), (c) => new Record(c))
+})
+
+routerAdd("POST", "/api/responda/alarm/probe/loeschen", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeProbeLoeschen(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now())
+})
+
+// Eingang aus Alamos FE2 (Plugin „URL öffnen“): GET mit Platzhaltern in der Abfrage, POST auch mit Adresse im Body.
+// Nie eine Alarmierung, nie ein Push.
+routerAdd("GET", "/api/responda/alarm/{schluessel}", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeAlarm(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), "GET", (c) => new Record(c))
+})
+
+routerAdd("POST", "/api/responda/alarm/{schluessel}", (e) => {
+  return require(`${__hooks}/einsatzdoku-server.js`).routeAlarm(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), "POST", (c) => new Record(c))
 })

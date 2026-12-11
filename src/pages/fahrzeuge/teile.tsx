@@ -9,7 +9,7 @@ import type { EdFahrt, EdFahrzeug, EdMangel } from '../../lib/einsatzdoku/typen'
 import type { User } from '../../types'
 import { Icon } from '../benutzer/bausteine'
 import type { FahrzeugDaten } from './daten'
-import { fahrtLage, fahrtTitel, kmText, LAGE_MARKE, mangelKlasse, mangelStatusName, schwereName, zeitraumText, zeitText } from './rechnung'
+import { entwurfDarf, fahrtLage, fahrtTitel, istEntwurf, istProbeFahrt, kmText, LAGE_MARKE, mangelKlasse, mangelStatusName, schwereName, zeitraumText, zeitText } from './rechnung'
 
 export interface FzProps {
   d: FahrzeugDaten
@@ -26,6 +26,14 @@ export interface FzProps {
   ersetze: (seite: string, p?: Record<string, string>) => void
   zurueck: () => void
   zurHub: () => void
+}
+
+/**
+ * Darf diese Person einen automatischen Entwurf ausfüllen oder herausnehmen? Wer Fahrzeuge oder Einsätze verwaltet, die
+ * Leitung, oder wer bei diesem Einsatz auf diesem Fahrzeug eingetragen ist (eigene Einsatzzeiten). Der Server prüft dasselbe.
+ */
+export function darfEntwurf(p: Pick<FzProps, 'r' | 'user' | 'd'>, f: Partial<EdFahrt> | null | undefined): boolean {
+  return entwurfDarf(f, { fahrzeugeVerwalten: p.r.fahrzeugeVerwalten, fuehrung: p.r.fuehrung, leitung: p.user?.role === 'admin' }, p.d.eigeneZeiten || [])
 }
 
 export const LAGE_NAME: Record<FahrzeugLage, string> = { einsatzbereit: 'Einsatzbereit', mangel: 'Mit Mangel', nicht_einsatzbereit: 'Nicht einsatzbereit' }
@@ -79,7 +87,7 @@ export function KeineVerbindung({ nochmal }: { nochmal: () => void }) {
 export function FahrzeugZeile({ fz, d, onClick }: { fz: EdFahrzeug; d: FahrzeugDaten; onClick: () => void }) {
   const lage = fahrzeugLage(fz.id, d.maengel)
   const stand = fz.ohne_km ? null : letzterStand(d.wirksame, fz.id)
-  const laeuft = d.wirksame.some(f => f.fahrzeug_id === fz.id && !f.ende && f.art !== 'zaehlerstand')
+  const laeuft = d.wirksame.some(f => f.fahrzeug_id === fz.id && !f.ende && f.art !== 'zaehlerstand' && !istEntwurf(f))
   const unter = [fz.funkrufname, fz.kennzeichen].filter(Boolean).join(' · ')
   return (
     <button type="button" className="bv-z" onClick={onClick}>
@@ -105,7 +113,9 @@ export function FahrtZeile({ f, fz, mitFahrzeug, onClick, knopf }: {
   f: WirksameFahrt | EdFahrt; fz: Partial<EdFahrzeug> | null; mitFahrzeug?: boolean; onClick: () => void; knopf?: React.ReactNode
 }) {
   const lage = fahrtLage(f, fz)
-  const wer = [mitFahrzeug ? f.fahrzeug_name : '', f.art === 'zaehlerstand' ? '' : f.fahrer_name].filter(Boolean).join(' · ')
+  const entwurf = lage === 'entwurf'
+  const probe = istProbeFahrt(f)
+  const wer = [mitFahrzeug ? f.fahrzeug_name : '', f.art === 'zaehlerstand' || entwurf ? '' : f.fahrer_name].filter(Boolean).join(' · ')
   const inhalt = (
     <>
       <span className={`fz-strich ${lage}`} aria-hidden="true" />
@@ -113,9 +123,14 @@ export function FahrtZeile({ f, fz, mitFahrzeug, onClick, knopf }: {
         <b>{fahrtTitel(f)}</b>
         {wer && <small>{wer}</small>}
         <small className="fz-zeit">{f.art === 'zaehlerstand' ? zeitText(f.beginn) : zeitraumText(f.beginn, f.ende)}</small>
-        {kmText(f) && <small>{kmText(f)}</small>}
+        {entwurf ? <small className="fz-entwurf-text">Automatisch, Kilometer fehlen</small> : kmText(f) && <small>{kmText(f)}</small>}
       </span>
-      {lage !== 'offen' && !(knopf && lage === 'laeuft') && <span className="fz-marken"><span className={`fz-marke ${lage}`}>{LAGE_MARKE[lage]}</span></span>}
+      {(probe || (lage !== 'offen' && !(knopf && (lage === 'laeuft' || entwurf)))) && (
+        <span className="fz-marken">
+          {probe && <span className="fz-marke probe">Probe</span>}
+          {lage !== 'offen' && !(knopf && (lage === 'laeuft' || entwurf)) && <span className={`fz-marke ${lage}`}>{LAGE_MARKE[lage]}</span>}
+        </span>
+      )}
     </>
   )
   if (knopf) {

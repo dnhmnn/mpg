@@ -12,13 +12,44 @@ import { pb } from '../../lib/pocketbase'
 import { pbFehlerText } from '../../lib/pbFehler'
 import { pbOptionen, pbSchreiber, schreibeZusammen, SchreibFehler, type Anfrage, type Server } from '../../lib/mpg/schreiben'
 import { einsatzKurz } from '../../lib/einsatzdoku/einsatz'
+import { planeEintrag, type EintragWerte } from '../../lib/einsatzdoku/anwesenheit'
 import { fahrzeugListe } from '../../lib/einsatzdoku/fahrzeuge'
 import { wirksameFahrten, type WirksameFahrt } from '../../lib/einsatzdoku/kilometer'
 import type { EdRechte } from '../../lib/einsatzdoku/rechte'
 import type { EdAnwesenheit, EdBericht, EdEinsatz, EdEinsatzKurz, EdFahrt, EdFahrzeug, VerlaufEintrag } from '../../lib/einsatzdoku/typen'
 import type { User } from '../../types'
 import type { Einsatz } from './logik'
-import { berichtSuchtext, kurzAlsEinsatz, kurzAusEintrag } from './rechnung'
+import { berichtSuchtext, istProbe, kurzAlsEinsatz, kurzAusEintrag } from './rechnung'
+import { EINSTELLUNGEN_VORGABE, einstellungenLesen, geoFehlerAusCode, type AnwModus, type EdEinstellungen, type GeoFehler } from './einstellung'
+
+// ── Namen der Routen und Felder des Servers (Paket vom 10.12.2026) an einer Stelle ──────────────────
+// Gruppenführer-Modus, Standortprüfung, FE2-Eingang und Probealarm. Ändert der Server einen Namen, nur hier anpassen.
+export const ED_API = {
+  /** GET: Einstellungen der eigenen Organisation (Mitglieder ohne Koordinaten); POST: speichern (Leitung, Supervisor) */
+  einstellungen: '/api/responda/einsatzdoku/einstellungen',
+  /** POST { aktion: 'erzeugen' | 'aus' }: FE2-Schlüssel erzeugen oder erneuern (Klartext nur in dieser Antwort), abschalten */
+  fe2Schluessel: '/api/responda/alarm/schluessel',
+  /** Eingang für FE2 (GET und POST), hier nur zum Anzeigen der Adresse */
+  fe2Eingang: '/api/responda/alarm/',
+  /** Feld im Body beim eigenen Eintrag „Ich war dabei“: Standort des Geräts { lat, lng, genauigkeit } (nie gespeichert) */
+  standortFeld: 'geo',
+  /** Feld mit der Kennung der Organisation, wenn der Supervisor für eine andere Organisation einstellt */
+  orgFeld: 'organization_id',
+  /**
+   * Feld im Body „Besatzung eintragen“ (Modus „gruppenfuehrer“): Der Führer eines Fahrzeugs trägt eine andere Person auf
+   * SEINEM Fahrzeug ein; der Server prüft das und setzt Quelle „gruppenfuehrer“ und „bestätigt“.
+   */
+  besatzungFeld: 'besatzung',
+} as const
+
+/**
+ * Besatzung eintragen (Gruppenführer-Modus): ein neuer Eintrag für eine andere Person, gleich bestätigt (der Server
+ * setzt Status, Quelle und Vermerk selbst und prüft, dass der Absender dieses Fahrzeug bei diesem Einsatz führt).
+ */
+export function planeBesatzung(o: { id: string; organization_id: string; einsatz_id: string; werte: Partial<EintragWerte> }): Anfrage[] {
+  const [a] = planeEintrag({ id: o.id, neu: true, organization_id: o.organization_id, einsatz_id: o.einsatz_id, werte: o.werte, status: 'bestaetigt' })
+  return [{ ...a, body: { ...a.body, [ED_API.besatzungFeld]: true } }]
+}
 
 export type Ausgang = 'ok' | 'unklar' | 'fehler' | 'belegt'
 export type Stand = 'laedt' | 'ok' | 'fehlt' | 'fehler'
@@ -50,6 +81,104 @@ export function eintragLesen(e: EdAnwesenheit): EdAnwesenheit {
 }
 
 export interface Mitglied { id: string; name: string }
+
+/**
+ * Text einer Ablehnung: Der Hook antwortet auch bei 403 mit einem deutschen Satz (etwa „Du bist nicht in der Nähe eines
+ * Standorts …“); pbFehlerText setzt für 403 einen allgemeinen Satz. Hier gilt der Satz des Hooks, wenn es einer ist.
+ */
+export function ablehnungText(e: unknown): string {
+  const u = (e instanceof SchreibFehler ? e.ursache : e) as { status?: number; response?: { message?: string } } | null
+  const satz = (u?.response?.message || '').trim()
+  if (satz && (u?.status === 403 || u?.status === 400) && !/^(The |Only |You |Failed |Something |Missing |Not |Invalid |Bad )/i.test(satz)) return satz
+  return e instanceof SchreibFehler ? e.message : pbFehlerText(e)
+}
+
+// ── Einstellungen, FE2-Schlüssel ─────────────────────────────────────────────────────────────────
+
+/** Einstellungen laden; orgId nur für den Supervisor (andere Organisation). 'fehlt': Route am Server noch nicht da. */
+export async function einstellungenLaden(orgId?: string): Promise<{ stand: 'ok'; e: EdEinstellungen } | { stand: 'fehlt' | 'fehler' }> {
+  try {
+    const a = await pb.send(ED_API.einstellungen, { method: 'GET', query: orgId ? { [ED_API.orgFeld]: orgId } : {}, ...pbOptionen() })
+    return { stand: 'ok', e: einstellungenLesen(a) }
+  } catch (e) {
+    const s = (e as { status?: number } | null)?.status
+    return { stand: s === 404 ? 'fehlt' : 'fehler' }
+  }
+}
+
+/** Einstellungen speichern (Leitung, Supervisor). Wirft bei Ablehnung; der Text kommt über ablehnungText. */
+export async function einstellungenSpeichern(o: {
+  orgId?: string; modus: AnwModus; geofence: { an: boolean; standorte: { name: string; lat: number; lng: number; radius: number }[] }
+}): Promise<EdEinstellungen> {
+  const body: Record<string, unknown> = { modus: o.modus, geofence: o.geofence }
+  if (o.orgId) body[ED_API.orgFeld] = o.orgId
+  const a = await pb.send(ED_API.einstellungen, { method: 'POST', body, ...pbOptionen() })
+  return einstellungenLesen(a)
+}
+
+/** FE2-Schlüssel erzeugen oder erneuern (der Klartext steht nur in dieser Antwort) oder den Eingang abschalten. */
+export async function fe2SchluesselSetzen(aktion: 'erzeugen' | 'aus', orgId?: string): Promise<{ schluessel: string; an: boolean }> {
+  const body: Record<string, unknown> = { aktion }
+  if (orgId) body[ED_API.orgFeld] = orgId
+  const a = await pb.send<{ schluessel?: unknown; an?: unknown }>(ED_API.fe2Schluessel, { method: 'POST', body, ...pbOptionen() })
+  const schluessel = typeof a?.schluessel === 'string' ? a.schluessel : ''
+  return { schluessel, an: aktion === 'erzeugen' ? (a?.an === undefined ? !!schluessel : a.an === true) : false }
+}
+
+// ── Standort des Geräts (Standortprüfung beim eigenen Eintrag) ───────────────────────────────────
+
+export interface GeraeteStandort { lat: number; lng: number; genauigkeit: number }
+
+/**
+ * Den Standort des Geräts einmal abfragen (genau, höchstens 20 Sekunden, ein Wert bis 30 Sekunden alt gilt). Nie
+ * gespeichert, nie gemerkt: Er geht nur im Body des Eintrags an den Server, der die Entfernung prüft.
+ */
+export function geraeteStandort(): Promise<{ ok: true; pos: GeraeteStandort } | { ok: false; fehler: GeoFehler }> {
+  return new Promise(res => {
+    const g = typeof navigator !== 'undefined' ? navigator.geolocation : undefined
+    if (!g || typeof g.getCurrentPosition !== 'function') { res({ ok: false, fehler: 'kein_geraet' }); return }
+    let fertig = false
+    const ende = (x: { ok: true; pos: GeraeteStandort } | { ok: false; fehler: GeoFehler }) => { if (!fertig) { fertig = true; res(x) } }
+    // Manche Browser rufen bei verweigerter Abfrage gar nichts auf: nach 25 Sekunden selbst aufgeben
+    const uhr = window.setTimeout(() => ende({ ok: false, fehler: 'zeit' }), 25_000)
+    try {
+      g.getCurrentPosition(
+        p => {
+          window.clearTimeout(uhr)
+          const lat = Number(p.coords.latitude), lng = Number(p.coords.longitude), acc = Number(p.coords.accuracy)
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) ende({ ok: false, fehler: 'nicht_verfuegbar' })
+          else ende({ ok: true, pos: { lat, lng, genauigkeit: Number.isFinite(acc) && acc >= 0 ? Math.round(acc) : 9999 } })
+        },
+        err => { window.clearTimeout(uhr); ende({ ok: false, fehler: geoFehlerAusCode(err && err.code) }) },
+        { enableHighAccuracy: true, timeout: 20_000, maximumAge: 30_000 },
+      )
+    } catch {
+      window.clearTimeout(uhr)
+      ende({ ok: false, fehler: 'kein_geraet' })
+    }
+  })
+}
+
+/** Den Standort des Geräts an die (erste) Anfrage hängen; die Position wird am Server nie gespeichert. */
+export function mitStandort(plan: Anfrage[], pos: GeraeteStandort | null): Anfrage[] {
+  if (!pos || !plan.length) return plan
+  const [erste, ...rest] = plan
+  return [{ ...erste, body: { ...erste.body, [ED_API.standortFeld]: { lat: pos.lat, lng: pos.lng, genauigkeit: pos.genauigkeit } } }, ...rest]
+}
+
+// ── Gruppenführer: die von ihm eingetragene Besatzung ────────────────────────────────────────────
+
+/**
+ * Einträge, die jemand für andere an diesem Einsatz gemacht hat (Gruppenführer-Modus). Was die Regel nicht freigibt,
+ * fehlt einfach in der Liste (PocketBase filtert Listen still).
+ */
+export async function besatzungVon(org: string, einsatzId: string, uid: string): Promise<EdAnwesenheit[]> {
+  const l = await pb.collection('einsatz_anwesenheit').getFullList<EdAnwesenheit>({
+    filter: pb.filter('organization_id = {:o} && einsatz_id = {:e} && quelle = "gruppenfuehrer" && eingetragen_von = {:u} && user_id != {:u}', { o: org, e: einsatzId, u: uid }),
+    sort: 'von', batch: 500, ...pbOptionen(),
+  })
+  return l.map(eintragLesen)
+}
 
 // ── Ein Einsatz (Führung) ───────────────────────────────────────────────────────────────────────
 
@@ -109,6 +238,9 @@ export function useEinsatzDaten(user: User | null, r: EdRechte) {
   const [mitglieder, setMitglieder] = useState<Mitglied[] | null>(null)
   /** Zählt Änderungen an Einsatzzeiten (Echtzeit, eigenes Speichern): Seiten mit eigenen Daten laden dann neu */
   const [version, setVersion] = useState(0)
+  /** Einstellungen der Organisation (wer trägt ein, Standortprüfung); bis zur Antwort und ohne Route die Vorgabe */
+  const [einstellungen, setEinstellungen] = useState<EdEinstellungen>(EINSTELLUNGEN_VORGABE)
+  const [einstellungenStand, setEinstellungenStand] = useState<Stand>('laedt')
 
   const [meldung, setMeldung] = useState<{ text: string; fehler?: boolean } | null>(null)
   const zeit = useRef(0)
@@ -187,9 +319,16 @@ export function useEinsatzDaten(user: User | null, r: EdRechte) {
     }
   }, [org, fuehrung])
 
+  const ladeEinstellungen = useCallback(async () => {
+    if (!org || !zugang) { setEinstellungenStand('ok'); return }
+    const r = await einstellungenLaden()
+    if (r.stand === 'ok') { setEinstellungen(r.e); setEinstellungenStand('ok') }
+    else setEinstellungenStand(s => (r.stand === 'fehlt' ? 'fehlt' : s === 'ok' ? 'ok' : 'fehler'))
+  }, [org, zugang])
+
   const laden = useCallback(async () => {
-    await Promise.all([ladeEinsaetze(), ladeAnwesenheit(), ladeRoute(), ladeFahrzeuge(), ladeOrte()])
-  }, [ladeEinsaetze, ladeAnwesenheit, ladeRoute, ladeFahrzeuge, ladeOrte])
+    await Promise.all([ladeEinsaetze(), ladeAnwesenheit(), ladeRoute(), ladeFahrzeuge(), ladeOrte(), ladeEinstellungen()])
+  }, [ladeEinsaetze, ladeAnwesenheit, ladeRoute, ladeFahrzeuge, ladeOrte, ladeEinstellungen])
 
   useEffect(() => {
     if (!uid) return
@@ -237,7 +376,7 @@ export function useEinsatzDaten(user: User | null, r: EdRechte) {
       return 'ok'
     } catch (e) {
       const unklar = e instanceof SchreibFehler && (e.art === 'netz' || e.teilweise)
-      melden(unklar ? 'Keine Antwort vom Server: Ob es gespeichert wurde, ist offen. Bitte erneut senden.' : (e instanceof SchreibFehler ? e.message : pbFehlerText(e)), true)
+      melden(unklar ? 'Keine Antwort vom Server: Ob es gespeichert wurde, ist offen. Bitte erneut senden.' : ablehnungText(e), true)
       if (unklar) void ladeAnwesenheit()
       return unklar ? 'unklar' : 'fehler'
     } finally {
@@ -264,8 +403,25 @@ export function useEinsatzDaten(user: User | null, r: EdRechte) {
     return eig ? kurzAlsEinsatz(kurzAusEintrag(eig)) : null
   }, [fuehrung, einsaetze, route, eigene])
 
+  /** Ein Einsatz mit allen Feldern, die die App sieht (Führung: einsaetze; Einsatzkraft: die Route), für Fahrzeuge und Herkunft */
+  const einsatzRoh = useCallback((id: string): Record<string, unknown> | null => {
+    if (!id) return null
+    const e = fuehrung ? einsaetze.find(x => x.id === id) : route.find(x => x.id === id)
+    return e ? (e as unknown as Record<string, unknown>) : null
+  }, [fuehrung, einsaetze, route])
+
+  /** Kennungen der Probe-Einsätze (zählen in keiner Übersicht, Bescheinigung oder Statistik) */
+  const probeIds = useMemo(() => {
+    const m = new Set<string>()
+    for (const e of einsaetze) if (istProbe(e as unknown as Record<string, unknown>)) m.add(e.id)
+    for (const k of route) if (istProbe(k as unknown as Record<string, unknown>)) m.add(k.id)
+    return m as ReadonlySet<string>
+  }, [einsaetze, route])
+
   return {
     org, uid, fuehrung, zugang,
+    einstellungen, einstellungenStand, ladeEinstellungen, setEinstellungen,
+    einsatzRoh, probeIds,
     einsaetze, setEinsaetze, einsaetzeLaedt, ladeEinsaetze,
     offene, eigene, anwesenheit, ladeAnwesenheit, version,
     route, routeStand, kurz, einsatzFuer,

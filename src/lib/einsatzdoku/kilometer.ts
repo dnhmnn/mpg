@@ -8,14 +8,22 @@
 //   Begründung; dann markiert der Server die Fahrt zur Prüfung (km_pruefen). Ein Zählerstand (Tachotausch, nur
 //   „Fahrzeuge verwalten“) setzt die Basis neu. Fahrzeuge „ohne km“ (Anhänger, Boot) verlangen keine.
 //
+// - Owner, 10.12.2026: Hat ein Einsatz Fahrzeuge, legt der Server je Einsatz und Fahrzeug genau eine Einsatzfahrt als
+//   Entwurf an (automatisch, entwurf: Beginn = Alarmzeit, Ende = Einsatzende, ohne Kilometer und Fahrer). Entwürfe
+//   zählen in keiner Kilometer-Prüfung; wer sie ausfüllt, macht daraus eine normale Fahrt. Solange unbestätigt und
+//   nicht ausgefüllt, lassen sie sich herausnehmen (wirklich löschen); danach entstehen sie für das Paar nicht neu.
+//   Fahrten eines Probealarms (einsatz_probe) zählen ebenfalls nicht und gehen mit dem Probealarm.
+//
 // Zwilling der Prüfungen (wirksameFahrten, kmPruefen, ketteSperre, bearbeitbar, darfKorrigieren, fahrtAbgeschlossen,
-// pruefeFahrt, neueFahrt, aenderungFahrt, fahrtLoeschen): pb_hooks/einsatzdoku-regeln.js. Nur hier: letzterStand, fahrtenJahr
+// pruefeFahrt, neueFahrt, aenderungFahrt, fahrtLoeschen, istEntwurf, fahrtEntwurf, entwurfNachfuehren,
+// herausnehmenPruefen, fahrtLoeschbar): pb_hooks/einsatzdoku-regeln.js. Nur hier: letzterStand, fahrtenJahr
 // und die Pläne zum Schreiben. Prüffälle: selbsttest.ts, einsatzdokuGleichlauf.test.ts.
 
 import type { Anfrage } from '../mpg/schreiben'
 import { einzeilig, hat, mehrzeilig, nummerSauber, tausender, txt, wahr, zahl } from './text'
-import { FAHRT_ARTEN, GRENZEN, istFehler, KENNUNG, LAENGEN, type EdFahrt, type EdFahrzeug, type Setzen } from './typen'
-import { jahrGrenzen, MINUTE, pbZeit, STUNDE, TAG, zeitMs } from './zeit'
+import { FAHRT_ARTEN, GRENZEN, istFehler, KENNUNG, LAENGEN, type EdEinsatz, type EdFahrt, type EdFahrzeug, type Setzen } from './typen'
+import { istProbe } from './einsatz'
+import { einsatzBeginn, jahrGrenzen, MINUTE, pbZeit, STUNDE, TAG, zeitMs } from './zeit'
 
 const ART_IDS: string[] = FAHRT_ARTEN.map(a => a.id)
 
@@ -150,7 +158,8 @@ export function kmPruefen(wirksame: Partial<WirksameFahrt>[] | null | undefined,
     if (!w || txt(w.fahrzeug_id) !== fid) continue
     if (id && txt(w.id) === id) continue
     if (kv && (txt(w.id) === kv || txt(w.ur) === kv)) continue
-    if (wahr(w.nichtig) || !(zahl(w.km_beginn) > 0)) continue
+    // Entwürfe und Fahrten eines Probealarms zählen nicht (Owner 10.12.2026)
+    if (wahr(w.nichtig) || wahr(w.einsatz_probe) || istEntwurf(w) || !(zahl(w.km_beginn) > 0)) continue
     const wb = zeitMs(w.beginn)
     if (wb === null) continue
     if (wb <= b) {
@@ -224,8 +233,12 @@ export function ketteSperre(fahrt: Partial<EdFahrt> | null | undefined, vorgaeng
  * (ketteSperre). Wer Fahrzeuge verwaltet, korrigiert jede Fahrt (fremde auch im Fenster nur als Korrektur). Eine
  * aufhebende Korrektur selbst: nein. vorgaenger wie bei ketteSperre (ohne sie zählt nur die Fahrt selbst).
  */
-export function bearbeitbar(fahrt: Partial<EdFahrt>, jetzt: number, wer: { id: string; verwalten: boolean }, vorgaenger?: Partial<EdFahrt>[]): 'ja' | 'korrektur' | 'nein' {
+export function bearbeitbar(
+  fahrt: Partial<EdFahrt>, jetzt: number, wer: { id: string; verwalten: boolean; fuehrung?: boolean; beteiligt?: boolean }, vorgaenger?: Partial<EdFahrt>[],
+): 'ja' | 'korrektur' | 'nein' {
   if (!fahrt || wahr(fahrt.nichtig)) return 'nein'
+  // Automatischer Entwurf: ausfüllen, wer auf dem Fahrzeug dabei war (beteiligt), Einsätze oder Fahrzeuge verwaltet
+  if (istEntwurf(fahrt)) return wer.verwalten || wer.fuehrung === true || wer.beteiligt === true ? 'ja' : 'nein'
   const eigen = txt(fahrt.eingetragen_von) === wer.id || txt(fahrt.fahrer_id) === wer.id
   if (!eigen && !wer.verwalten) return 'nein'
   if (txt(fahrt.bestaetigt_am)) return wer.verwalten ? 'korrektur' : 'nein'
@@ -434,6 +447,10 @@ export interface NeueFahrtKontext extends FahrtKontext {
   einsatzNummer?: string
   /** Name der Person, die gefahren ist (aus users, nie die E-Mail) */
   fahrerName?: string
+  /** Der Einsatz der Fahrt ist ein Probealarm */
+  einsatzProbe?: boolean
+  /** Zu diesem Einsatz und Fahrzeug gibt es einen automatischen Entwurf (dann diesen ausfüllen) */
+  entwurfDa?: boolean
 }
 
 export interface FahrtSetzen extends FahrtWerte {
@@ -446,6 +463,9 @@ export interface FahrtSetzen extends FahrtWerte {
   bestaetigt_am: string
   bestaetigt_von: string
   bestaetigt_von_name: string
+  automatisch: boolean
+  entwurf: boolean
+  einsatz_probe: boolean
 }
 
 /** Anlegen (auch eine Korrektur): prüft und liefert alles, was der Server setzt. */
@@ -455,12 +475,15 @@ export function neueFahrt(eingabe: unknown, k: NeueFahrtKontext): Setzen<FahrtSe
   const w = p.werte
   if (w.korrektur_von) {
     if (!k.ur || txt(k.ur.id) !== w.korrektur_von) return nein('korrektur_von', 'Die zu korrigierende Fahrt gibt es nicht.')
+    if (istEntwurf(k.ur)) return nein('entwurf', 'Einen automatischen Eintrag bitte ausfüllen oder herausnehmen, nicht korrigieren.')
     // Nur das letzte Glied einer Kette lässt sich korrigieren (auch für die Verwaltung), sonst entstünden Zweige
     if (k.urKorrigiert) return nein('veraltet', TEXT_VERALTET)
     const d = darfKorrigieren(k.ur, k.wer, k.urVorgaenger)
     if (d === 'bestaetigt') return nein('korrektur_recht', 'Diese Fahrt ist bestätigt. Korrigieren kann sie jetzt, wer Fahrzeuge verwaltet.')
     if (d === 'verwaltung') return nein('korrektur_recht', TEXT_VERWALTUNG)
     if (d === 'fremd') return nein('korrektur_recht', 'Diese Fahrt kannst du nicht korrigieren.')
+  } else if (w.art === 'einsatz' && k.entwurfDa === true) {
+    return nein('entwurf_da', 'Für dieses Fahrzeug gibt es zu diesem Einsatz schon einen automatischen Eintrag. Bitte diesen ausfüllen.')
   }
   const werName = einzeilig(k.wer.name).slice(0, LAENGEN.PERSON_NAME).trim() || 'Unbekannt'
   return {
@@ -476,6 +499,9 @@ export function neueFahrt(eingabe: unknown, k: NeueFahrtKontext): Setzen<FahrtSe
       bestaetigt_am: '',
       bestaetigt_von: '',
       bestaetigt_von_name: '',
+      automatisch: false,
+      entwurf: false,
+      einsatz_probe: w.art === 'einsatz' && k.einsatzProbe === true,
     },
   }
 }
@@ -499,6 +525,10 @@ export interface AenderungFahrtKontext extends FahrtKontext {
   vorgaenger?: Partial<EdFahrt>[]
   /** Sie hat schon eine Korrektur (dann gilt die neueste Fassung, auch zum Bestätigen) */
   korrigiert?: boolean
+  /** Der Einsatz (bei geändertem Einsatz der neue) ist ein Probealarm; ohne Angabe bleibt es, wie es war */
+  einsatzProbe?: boolean
+  /** Bei einem automatischen Entwurf: die Person darf ihn ausfüllen (dabei gewesen, Einsätze oder Fahrzeuge verwalten) */
+  entwurfDarf?: boolean
 }
 
 /**
@@ -519,10 +549,56 @@ export function aenderungFahrt(alt: Partial<EdFahrt>, eingabe: unknown, k: Aende
     if (hat(e, f) && txt(e[f]) !== txt(a[f])) return nein('unveraenderlich', 'Diese Angabe lässt sich nicht ändern.')
   }
   const werName = einzeilig(k.wer.name).slice(0, LAENGEN.PERSON_NAME).trim() || 'Unbekannt'
+  const probeNeu = (art: string, eid: string): boolean => {
+    if (art !== 'einsatz') return false
+    if (eid === txt(a.einsatz_id) || k.einsatzProbe === undefined) return wahr(a.einsatz_probe)
+    return k.einsatzProbe === true
+  }
+  if (istEntwurf(a)) {
+    if (wahr(e.bestaetigen)) return nein('entwurf', 'Ein automatischer Eintrag lässt sich erst bestätigen, wenn er ausgefüllt ist.')
+    if (k.entwurfDarf !== true) {
+      return nein('nicht_eigen', 'Diesen automatischen Eintrag füllt aus, wer bei diesem Einsatz auf dem Fahrzeug eingetragen ist, oder wer Einsätze oder Fahrzeuge verwaltet.')
+    }
+    const bleibt = ['fahrzeug_id', 'art', 'einsatz_id']
+    for (const f of bleibt) {
+      if (hat(e, f) && txt(e[f]) !== txt(a[f])) {
+        return nein('unveraenderlich', 'Fahrzeug und Einsatz eines automatischen Eintrags bleiben. Für ein anderes Fahrzeug bitte herausnehmen und neu eintragen.')
+      }
+    }
+    const m0: Werte = { id: a.id, korrektur_von: '' }
+    for (const f of FAHRT_FELDER) m0[f] = hat(e, f) && bleibt.indexOf(f) < 0 ? e[f] : a[f]
+    const p0 = pruefeFahrt(m0, { ...k, alt })
+    if (istFehler(p0)) return p0
+    const w0 = p0.werte
+    const fahrerName0 = k.fahrerName !== undefined
+      ? einzeilig(k.fahrerName).slice(0, LAENGEN.PERSON_NAME).trim() || 'Unbekannt'
+      : (w0.fahrer_id === k.wer.id ? werName : 'Unbekannt')
+    return {
+      ok: true,
+      setzen: {
+        ...w0,
+        korrektur_von: '',
+        eingetragen_von: k.wer.id,
+        eingetragen_von_name: werName,
+        fahrzeug_name: einzeilig(k.fahrzeug && k.fahrzeug.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim() || txt(a.fahrzeug_name),
+        fahrer_name: fahrerName0,
+        einsatz_nummer: txt(a.einsatz_nummer),
+        abgeschlossen_am: fahrtAbgeschlossen(w0, k.fahrzeug) ? pbZeit(k.jetzt) : '',
+        bestaetigt_am: '',
+        bestaetigt_von: '',
+        bestaetigt_von_name: '',
+        automatisch: true,
+        entwurf: false,
+        einsatz_probe: wahr(a.einsatz_probe),
+      },
+    }
+  }
   const fest = {
     korrektur_von: txt(a.korrektur_von),
     eingetragen_von: txt(a.eingetragen_von),
     eingetragen_von_name: txt(a.eingetragen_von_name),
+    automatisch: wahr(a.automatisch),
+    entwurf: false,
   }
   if (wahr(e.bestaetigen)) {
     if (!k.wer.verwalten) return nein('bestaetigen_recht', 'Bestätigen kann, wer Fahrzeuge verwaltet.')
@@ -538,7 +614,7 @@ export function aenderungFahrt(alt: Partial<EdFahrt>, eingabe: unknown, k: Aende
       getankt_liter: zahl(a.getankt_liter), adblue_liter: zahl(a.adblue_liter), km_hinweis: txt(a.km_hinweis), km_pruefen: wahr(a.km_pruefen),
       bemerkung: txt(a.bemerkung), korrektur_grund: txt(a.korrektur_grund), nichtig: wahr(a.nichtig),
       fahrzeug_name: txt(a.fahrzeug_name), fahrer_name: txt(a.fahrer_name), einsatz_nummer: txt(a.einsatz_nummer),
-      abgeschlossen_am: txt(a.abgeschlossen_am), ...fest,
+      abgeschlossen_am: txt(a.abgeschlossen_am), einsatz_probe: wahr(a.einsatz_probe), ...fest,
       bestaetigt_am: pbZeit(k.jetzt), bestaetigt_von: k.wer.id, bestaetigt_von_name: werName,
     }
     return { ok: true, setzen: bisher }
@@ -570,6 +646,7 @@ export function aenderungFahrt(alt: Partial<EdFahrt>, eingabe: unknown, k: Aende
       fahrzeug_name: einzeilig(k.fahrzeug && k.fahrzeug.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(),
       fahrer_name: fahrerName,
       einsatz_nummer: nummer,
+      einsatz_probe: probeNeu(w.art, w.einsatz_id),
       abgeschlossen_am: txt(a.abgeschlossen_am) || (fahrtAbgeschlossen(w, k.fahrzeug) ? pbZeit(k.jetzt) : ''),
       bestaetigt_am: '',
       bestaetigt_von: '',
@@ -581,6 +658,88 @@ export function aenderungFahrt(alt: Partial<EdFahrt>, eingabe: unknown, k: Aende
 /** Fahrten werden nie gelöscht (auch nicht von der Verwaltung oder in der Admin-Oberfläche). */
 export function fahrtLoeschen(): Setzen<Record<string, never>> {
   return nein('nachweis', 'Fahrten sind Nachweise. Bitte als nichtig korrigieren.')
+}
+
+// ── Automatische Einsatzfahrten (Owner 10.12.2026) ─────────────────────────────────────────────
+
+/**
+ * Ein automatischer Entwurf: vom Server angelegt (automatisch, entwurf), noch von niemandem ausgefüllt, nicht
+ * bestätigt, nicht aufgehoben. Entwürfe zählen in keiner Kilometer-Prüfung und halten keinen Einsatz. Wer ihn ausfüllt,
+ * macht daraus eine normale Fahrt (entwurf false, eingetragen_von gesetzt); automatisch bleibt als Herkunft.
+ */
+export function istEntwurf(f: Partial<EdFahrt> | null | undefined): boolean {
+  const x = (f && typeof f === 'object' ? f : {}) as Werte
+  return wahr(x.automatisch) && wahr(x.entwurf) && !txt(x.bestaetigt_am) && !wahr(x.nichtig)
+}
+
+/**
+ * Die automatische Einsatzfahrt zu einem Einsatz und einem Fahrzeug: Art Einsatz, Beginn = Alarmzeit (sonst Beginn des
+ * Einsatzes, höchstens jetzt), Ende = Einsatzende, falls bekannt und passend (nach dem Beginn, höchstens 72 Stunden,
+ * nicht in der Zukunft), ohne Kilometer und ohne Fahrer, unbestätigt. Archivierte Fahrzeuge bekommen keine.
+ */
+export function fahrtEntwurf(einsatz: Partial<EdEinsatz> | null | undefined, fahrzeug: Partial<EdFahrzeug> | null | undefined, jetzt: number): Setzen<FahrtSetzen> {
+  const ein = (einsatz && typeof einsatz === 'object' ? einsatz : {}) as Partial<EdEinsatz>
+  const fz = (fahrzeug && typeof fahrzeug === 'object' ? fahrzeug : {}) as Partial<EdFahrzeug>
+  const eid = txt(ein.id)
+  const fid = txt(fz.id)
+  if (!KENNUNG.test(eid) || !KENNUNG.test(fid)) return nein('fehlt', 'Einsatz oder Fahrzeug fehlt.')
+  if (txt(fz.archiviert)) return nein('fahrzeug_archiviert', 'Dieses Fahrzeug ist archiviert.')
+  const b0 = einsatzBeginn(ein).ms
+  let b = b0 === null ? jetzt : b0
+  if (b > jetzt + GRENZEN.ZUKUNFT_MIN * MINUTE) b = jetzt
+  const en = zeitMs(ein.ende_am)
+  const ende = en !== null && en > b && en - b <= GRENZEN.FAHRT_MAX_H * STUNDE && en <= jetzt + GRENZEN.ZUKUNFT_MIN * MINUTE ? pbZeit(en) : ''
+  return {
+    ok: true,
+    setzen: {
+      fahrzeug_id: fid, fahrzeug_name: einzeilig(fz.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(), art: 'einsatz', einsatz_id: eid,
+      einsatz_nummer: nummerSauber(ein.unit), zweck: '', fahrer_id: '', fahrer_name: '', beginn: pbZeit(b), ende,
+      km_beginn: 0, km_ende: 0, pumpe_minuten: 0, getankt_liter: 0, adblue_liter: 0, km_hinweis: '', km_pruefen: false, bemerkung: '',
+      korrektur_von: '', korrektur_grund: '', nichtig: false, eingetragen_von: '', eingetragen_von_name: '', abgeschlossen_am: '',
+      bestaetigt_am: '', bestaetigt_von: '', bestaetigt_von_name: '', automatisch: true, entwurf: true, einsatz_probe: istProbe(ein),
+    },
+  }
+}
+
+/** Ändert sich der Einsatz (Alarmzeit, Ende, Nummer), zieht ein Entwurf nach: nur die geänderten Felder; sonst leer. */
+export function entwurfNachfuehren(fahrt: Partial<EdFahrt> | null | undefined, einsatz: Partial<EdEinsatz> | null | undefined, jetzt: number): Setzen<Partial<FahrtSetzen>> {
+  const f = (fahrt && typeof fahrt === 'object' ? fahrt : {}) as Partial<EdFahrt>
+  if (!istEntwurf(f)) return { ok: true, setzen: {} }
+  const x = fahrtEntwurf(einsatz, { id: f.fahrzeug_id, name: f.fahrzeug_name }, jetzt)
+  if (istFehler(x)) return { ok: true, setzen: {} }
+  const aus: Partial<FahrtSetzen> = {}
+  if (zeitMs(x.setzen.beginn) !== zeitMs(f.beginn)) aus.beginn = x.setzen.beginn
+  if (zeitMs(x.setzen.ende) !== zeitMs(f.ende)) aus.ende = x.setzen.ende
+  if (x.setzen.einsatz_nummer !== txt(f.einsatz_nummer)) aus.einsatz_nummer = x.setzen.einsatz_nummer
+  if (x.setzen.einsatz_probe !== wahr(f.einsatz_probe)) aus.einsatz_probe = x.setzen.einsatz_probe
+  return { ok: true, setzen: aus }
+}
+
+/**
+ * Einen automatischen Entwurf herausnehmen (wirklich löschen; danach entsteht er für dieses Paar nicht von selbst neu):
+ * nur Entwürfe ohne Korrektur; durch Einsätze verwalten, Fahrzeuge verwalten (Leitung ist beides) oder wer bei diesem
+ * Einsatz auf diesem Fahrzeug eingetragen ist (beteiligt).
+ */
+export function herausnehmenPruefen(
+  fahrt: Partial<EdFahrt> | null | undefined,
+  k: { wer?: { fuehrung?: boolean; verwalten?: boolean }; beteiligt?: boolean; korrigiert?: boolean } | null | undefined,
+): Setzen<Record<string, never>> {
+  const f = (fahrt && typeof fahrt === 'object' ? fahrt : {}) as Partial<EdFahrt>
+  const kk = (k && typeof k === 'object' ? k : {}) as { wer?: { fuehrung?: boolean; verwalten?: boolean }; beteiligt?: boolean; korrigiert?: boolean }
+  const wer = (kk.wer && typeof kk.wer === 'object' ? kk.wer : {}) as { fuehrung?: boolean; verwalten?: boolean }
+  if (!wahr(f.automatisch)) return nein('nicht_automatisch', 'Nur automatische Einträge lassen sich herausnehmen. Andere Fahrten bitte als nichtig korrigieren.')
+  if (txt(f.bestaetigt_am)) return nein('bestaetigt', 'Diese Fahrt ist bestätigt und bleibt ein Nachweis.')
+  if (!istEntwurf(f)) return nein('ausgefuellt', 'Dieser Eintrag ist schon ausgefüllt und bleibt im Fahrtenbuch. Bitte als nichtig korrigieren.')
+  if (kk.korrigiert === true) return nein('korrigiert', 'Zu diesem Eintrag gibt es eine Korrektur; er bleibt im Fahrtenbuch.')
+  if (!(wer.fuehrung === true || wer.verwalten === true || kk.beteiligt === true)) {
+    return nein('recht', 'Herausnehmen kann, wer bei diesem Einsatz auf dem Fahrzeug eingetragen ist, oder wer Einsätze oder Fahrzeuge verwaltet.')
+  }
+  return { ok: true, setzen: {} }
+}
+
+/** Darf diese Fahrt gelöscht werden (Herausnehmen, Löschen eines Probealarms)? Nur Entwürfe und Fahrten eines Probealarms. */
+export function fahrtLoeschbar(f: Partial<EdFahrt> | null | undefined): boolean {
+  return istEntwurf(f) || (!!f && typeof f === 'object' && wahr(f.einsatz_probe))
 }
 
 // ── Nur in der App ───────────────────────────────────────────────────────────────────────────

@@ -44,6 +44,31 @@ export const GRENZEN = {
   VERLAUF_MAX: 50,
   /** Reihenfolge der Fahrzeuge 0 bis so viel. */
   REIHENFOLGE_MAX: 999,
+  /** Standortprüfung (Owner 10.12.2026): Radius eines Standorts in Metern, kleinster, größter, Vorgabe. */
+  GEO_RADIUS_MIN: 50,
+  GEO_RADIUS_MAX: 5000,
+  GEO_RADIUS_VORGABE: 300,
+  /** Höchstens so viele Standorte je Organisation. */
+  GEO_STANDORTE_MAX: 10,
+  /** Die Genauigkeit des Geräts zählt höchstens mit so vielen Metern zum Radius. */
+  GEO_GENAUIGKEIT_MAX: 100,
+  /** Höchstens so viele Fahrzeuge an einem Einsatz (FE2, Probealarm, von Hand). */
+  ALARM_FAHRZEUGE_MAX: 30,
+  /** So viele Tage um die Alarmzeit gilt dieselbe Nummer als derselbe Einsatz. */
+  ALARM_GLEICH_TAGE: 60,
+  /** Ein Alarm, der mehr als so viele Tage zurückliegt, wird nicht angenommen. */
+  ALARM_ALT_TAGE: 30,
+  /**
+   * Bremse des Alarm-Eingangs: Fenster in Minuten; Meldungen je Schlüssel (schon bekannte zählen nicht; Durchsicht
+   * 11.12.2026: FE2 meldet je Einsatzmittel, bei Unwetter viele); Probealarme je Supervisor; falsche Schlüssel aller
+   * Absender zusammen (ein Zähler, damit der Speicher nicht je Absender wächst).
+   */
+  ALARM_BREMSE_MIN: 10,
+  ALARM_BREMSE_SCHLUESSEL: 300,
+  ALARM_BREMSE_ABSENDER: 30,
+  ALARM_BREMSE_FALSCH: 30,
+  /** Höchstens so viele Merker herausgenommener automatischer Fahrten je Einsatz. */
+  MERKER_MAX: 100,
 } as const
 
 /** Längen der Textfelder (der Hook prüft dieselben). */
@@ -75,6 +100,14 @@ export const LAENGEN = {
   ADRESSE_ALT: 500,
   LAGE: 4000,
   MASSNAHMEN: 4000,
+  /** Name eines Standorts der Standortprüfung */
+  GEO_NAME: 60,
+  /** Stichwort aus FE2 am Einsatz */
+  ALARM_STICHWORT: 200,
+  /** Ein Fahrzeug aus FE2 als Text */
+  ALARM_FAHRZEUG: 60,
+  /** Schlüssel des FE2-Eingangs (Zeichen) */
+  SCHLUESSEL: 32,
 } as const
 
 /**
@@ -125,13 +158,24 @@ export const ANWESENHEIT_STATUS: { id: AnwesenheitStatus; name: string }[] = [
   { id: 'abgelehnt', name: 'Abgelehnt' },
 ]
 
-/** Wer einen Eintrag angelegt hat: die Person selbst, die Führung, oder die Führung aus einem Protokoll. */
-export type Quelle = 'selbst' | 'fuehrung' | 'protokoll'
-export const QUELLEN: Quelle[] = ['selbst', 'fuehrung', 'protokoll']
+/**
+ * Wer einen Eintrag angelegt hat: die Person selbst, die Führung, die Führung aus einem Protokoll, oder der Führer
+ * eines Fahrzeugs für dessen Besatzung (Modus „gruppenfuehrer“, Owner 10.12.2026; sofort bestätigt).
+ */
+export type Quelle = 'selbst' | 'fuehrung' | 'protokoll' | 'gruppenfuehrer'
+export const QUELLEN: Quelle[] = ['selbst', 'fuehrung', 'protokoll', 'gruppenfuehrer']
 
-/** Woher ein Einsatz kommt (Feld einsaetze.herkunft). */
-export type Herkunft = 'hand' | 'alarmtext' | 'doku' | 'alamos' | 'fe2'
-export const HERKUNFT: Herkunft[] = ['hand', 'alarmtext', 'doku', 'alamos', 'fe2']
+/** Woher ein Einsatz kommt (Feld einsaetze.herkunft); fe2 und probe setzt nur der Server (Alarm-Eingang). */
+export type Herkunft = 'hand' | 'alarmtext' | 'doku' | 'alamos' | 'fe2' | 'probe'
+export const HERKUNFT: Herkunft[] = ['hand', 'alarmtext', 'doku', 'alamos', 'fe2', 'probe']
+
+/** Wer die Anwesenheit einträgt (Einstellung der Organisation, Owner 10.12.2026). */
+export type AnwModus = 'selbst' | 'gruppenfuehrer'
+export const MODI: AnwModus[] = ['selbst', 'gruppenfuehrer']
+
+/** Woher ein Fahrzeug am Einsatz kommt (einsaetze.einsatz_fahrzeuge). */
+export type FahrzeugQuelle = 'alarm' | 'anwesenheit' | 'hand'
+export const FAHRZEUG_QUELLEN: FahrzeugQuelle[] = ['alarm', 'anwesenheit', 'hand']
 
 export type FahrtArt = 'einsatz' | 'uebung' | 'werkstatt' | 'bewegung' | 'dienst' | 'sonstiges' | 'zaehlerstand'
 /** zaehlerstand: nur mit „Fahrzeuge verwalten“, setzt die Basis neu (Tachotausch). */
@@ -199,6 +243,22 @@ export interface EdEinsatz {
   ende_am?: string
   status?: string
   herkunft?: string
+  /** Fahrzeuge am Einsatz (aus FE2, Probealarm, Anwesenheit oder von Hand); nicht zugeordnete als Text */
+  einsatz_fahrzeuge?: EinsatzFahrzeug[] | string | null
+  /** Fahrzeuge, deren automatische Einsatzfahrt herausgenommen wurde (entsteht nicht neu); setzt nur der Server */
+  fahrt_merker?: string[] | string | null
+}
+
+/**
+ * Ein Fahrzeug am Einsatz: zugeordnet (Kennung, Name und Funkrufname vom Server) oder nur als Text aus dem Alarm
+ * (id leer). quelle: alarm, anwesenheit, hand.
+ */
+export interface EinsatzFahrzeug {
+  id: string
+  name?: string
+  funkrufname?: string
+  text?: string
+  quelle: FahrzeugQuelle
 }
 
 /** Was eine Einsatzkraft über die Route GET /api/responda/einsatzdoku/einsaetze sieht. */
@@ -209,6 +269,10 @@ export interface EdEinsatzKurz {
   beginn: string
   ende: string
   status: string
+  /** Ein Probealarm (zählt in keiner Statistik) */
+  probe: boolean
+  /** Zugeordnete Fahrzeuge am Einsatz (ohne Texte, die keinem Fahrzeug zugeordnet sind) */
+  fahrzeuge: { id: string; name: string; funkrufname: string }[]
 }
 
 /** Die eigene Angabe der Person: Kopie der Werte beim Eintragen (setzt der Server). */
@@ -230,6 +294,8 @@ export interface VerlaufEintrag {
   status: AnwesenheitStatus
   /** Die Führungskraft hat ihren eigenen Eintrag geprüft (Owner 05.12.2026: erlaubt, aber sichtbar) */
   selbst?: boolean
+  /** Vom Führer eines Fahrzeugs für die Besatzung eingetragen (sofort bestätigt, Owner 10.12.2026) */
+  gruppenfuehrer?: boolean
   grund?: string
   /** Bei „korrigiert“: die Werte nach der Korrektur */
   werte?: AnwesenheitWerte
@@ -263,6 +329,12 @@ export interface EdAnwesenheit {
   geprueft_am?: string
   /** Vom Server gesetzt: die Führungskraft hat ihre eigene Einsatzzeit bestätigt */
   selbst_bestaetigt?: boolean
+  /** Vom Server gesetzt: Eintrag zu einem Probealarm (zählt nicht in Stunden, Bescheinigung, Statistik) */
+  einsatz_probe?: boolean
+  /** Vom Server gesetzt: beim eigenen Eintrag im Bereich eines Standorts (nie die Position) */
+  geo_im_bereich?: boolean
+  /** Name des Standorts, an dem der eigene Eintrag gemacht wurde */
+  geo_standort?: string
   bemerkung?: string
   pruef_grund?: string
   created?: string
@@ -321,6 +393,12 @@ export interface EdFahrt {
   bestaetigt_am?: string
   bestaetigt_von?: string
   bestaetigt_von_name?: string
+  /** Vom Server angelegt (automatische Einsatzfahrt, Owner 10.12.2026); bleibt als Herkunft */
+  automatisch?: boolean
+  /** Noch nicht ausgefüllter automatischer Entwurf (ohne Kilometer, ohne Fahrer) */
+  entwurf?: boolean
+  /** Fahrt zu einem Probealarm */
+  einsatz_probe?: boolean
   created?: string
 }
 

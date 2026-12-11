@@ -2731,6 +2731,71 @@ hier alarmiert, kein Push, und ein Mangel sperrt kein Fahrzeug („nicht einsatz
 - Nie Namen oder Adressen in Logs oder Fehlertexten; Fehler antworten mit `grund` und deutschem Text. Einzelne
   Anfragen, keine Sammelbuchung (0.23.4 ersetzt dort die deutschen Meldungen).
 
+### Paket 2: Gruppenführer, Standortprüfung, Fahrtenbuch automatisch, FE2, Probealarm (Owner, 10.12.2026)
+
+- **Wer die Anwesenheit einträgt**, legt die Organisation fest (`einsatz_einstellungen.modus`): `selbst` (wie bisher:
+  jede Person „Ich war dabei“, die Führung bestätigt) oder `gruppenfuehrer`: Wer sich bei einem Einsatz mit einer
+  Funktion der Führungsebene (Verbands-, Zug-, Gruppen-, Staffel-, Fahrzeug-, Teamführer, `FUNKTIONEN` mit Ebene V, Z
+  oder U) auf einem Fahrzeug eingetragen hat (nicht abgelehnt), trägt danach die Besatzung **dieses** Fahrzeugs ein.
+  Diese Einträge gelten sofort als bestätigt: Quelle `gruppenfuehrer`, `eingetragen_von` und `geprueft_von` der
+  Führer, im Verlauf `gruppenfuehrer: true` (alles vom Server). Die Besatzung liegt zeitlich in der eigenen Zeit des
+  Führers auf diesem Fahrzeug, je Person und Fahrzeug ein Eintrag; wird sein Eintrag abgelehnt, entfernt oder
+  geändert, geht seine Besatzung außerhalb seiner Zeit zurück auf offen (Durchsicht 11.12.2026). Als Führer zählt auch
+  ein noch offener eigener Eintrag (so im Auftrag; mit dem Owner zu klären). Der eigene Eintrag des Führers folgt den
+  bisherigen Regeln (offen, mit „Einsätze verwalten“ auch „selbst bestätigt“). Ohne Führung trägt man sich im Modus
+  `gruppenfuehrer` selbst nur als Führer eines Fahrzeugs oder ohne Fahrzeug ein. Die Führung korrigiert in beiden
+  Modi alles. Einstellen dürfen nur Leitung (`role = "admin"`) und Supervisor.
+- **Standortprüfung beim eigenen Eintrag** (beide Modi, nur ohne „Einsätze verwalten“): Die Leitung legt bis zu 10
+  Standorte fest (Name, Breite, Länge, Radius 50 bis 5000 m, Vorgabe 300) oder schaltet die Prüfung aus. Die App
+  schickt den Standort des Geräts im Body mit (`geo: { lat, lng, genauigkeit }`); der Hook rechnet die Entfernung zum
+  nächsten Standort (Haversine) und nimmt an, wenn sie höchstens Radius plus Genauigkeit ist (Genauigkeit höchstens
+  100 m). Sonst deutsche Ablehnung (`standort_fehlt`, `standort_aussen`, `standort_ungenau`). Gespeichert wird **nie
+  die Position**, nur `geo_im_bereich` und der Name des Standorts (`geo_standort`). Ehrlich: **Das Gerät meldet seinen
+  Standort selbst.** Die Prüfung ist eine Hürde, kein Beweis; wer es darauf anlegt, kann einen Standort vortäuschen.
+  Mitglieder bekommen die Einstellungen ohne Koordinaten (Name, Radius, an/aus).
+- **Fahrtenbuch automatisch**: Hat ein Einsatz Fahrzeuge (aus FE2, dem Probealarm, von Hand am Einsatz oder sobald
+  ein Eintrag mit Fahrzeug entsteht), legt der Server je Einsatz und Fahrzeug **genau eine** Einsatzfahrt als Entwurf
+  an (`automatisch`, `entwurf`: Art Einsatz, Beginn = Alarmzeit, Ende = Einsatzende falls bekannt, ohne Kilometer,
+  ohne Fahrer, unbestätigt; feste Kennung aus Einsatz und Fahrzeug, auch bei gleichzeitigen Anfragen nur eine). Gibt
+  es zu dem Paar schon eine Fahrt (auch eine ausgefüllte oder aufgehobene), entsteht keine. Entwürfe zählen in keiner
+  Kilometer-Prüfung und halten keinen Einsatz. Ausfüllen dürfen „Fahrzeuge verwalten“, „Einsätze verwalten“ (Leitung
+  ist beides) und wer bei diesem Einsatz auf diesem Fahrzeug eingetragen ist; mit den Kilometern wird daraus eine
+  normale Fahrt dessen, der ausfüllt (dann gelten die bisherigen Regeln). Solange unbestätigt und nicht ausgefüllt,
+  lässt sich ein Entwurf **herausnehmen** (wirklich löschen) durch dieselben Personen; danach merkt sich der Einsatz
+  das Fahrzeug (`fahrt_merker`), und der Entwurf entsteht nicht von selbst neu. Eine Einsatzfahrt von Hand neben einem
+  Entwurf lehnt der Hook ab („Bitte diesen ausfüllen.“). Bestätigte und normale Fahrten bleiben „nie löschen“. Ändert
+  die Führung Alarmzeit, Ende oder Nummer des Einsatzes, ziehen die Entwürfe nach.
+- **FE2-Eingang** (Alamos FE2, Plugin „URL öffnen“): `GET` und `POST /api/responda/alarm/{schluessel}` mit `nummer`
+  (`&EXTERNE_ID&`), `stichwort` (`&STICHW&`), `fahrzeuge` (`&EINSATZMITTEL_EIGENE&`, getrennt durch Komma, Semikolon
+  oder Zeilenumbruch), `datum` (`&D&`, TT.MM.JJJJ) und `zeit` (`&U&`, HH:MM), deutsche Zeit. Je Organisation ein
+  Schlüssel (32 Zeichen), gespeichert **nur als SHA-256**, erzeugt oder erneuert von Leitung oder Supervisor; der
+  Klartext steht nur einmal in der Antwort. Abschaltbar. Gleiche Nummer (60 Tage um die Alarmzeit) = derselbe Einsatz,
+  dann kommen nur neue Fahrzeuge dazu. Fahrzeuge über den Funkrufnamen oder den Namen (ohne Rücksicht auf
+  Groß/Klein, Leerzeichen, Binde-, Schräg- und Unterstriche; nur ein eindeutiger Treffer zählt), nicht zuordenbare
+  bleiben als Text am Einsatz. **Nie eine Adresse über GET** (sie stünde im Log); eine Adresse nur im POST-Body
+  (`strasse`, `hausnummer`, `plz`, `ort`, `ortsteil`, `objekt`, `adresse`), dann nur in den Einsatzbericht. Herkunft
+  `fe2`. Antwort knapp `{ ok, grund }`, keine Daten. Bremse je Schlüssel (300 Meldungen in 10 Minuten; schon bekannte,
+  `unveraendert`, zählen nicht, weil FE2 je Einsatzmittel meldet) und ein gemeinsamer Zähler für alle falschen
+  Schlüssel (30 in 10 Minuten); nie ein Zähler je Absender, sonst wüchse der Speicher von PocketBase mit jeder Adresse
+  (Durchsicht 11.12.2026). Die Bremse steht im Speicher des Prozesses und beginnt nach einem Neustart neu (0.23.4 hat
+  kein `setFunc`). Wird gebremst, steht unter Einsätze → Einstellungen „gebremst“ mit dem Hinweis, fehlende Einsätze
+  von Hand nachzutragen. Im Log von PocketBase steht die Anfrage als
+  `/api/responda/alarm/-` (ohne Schlüssel und Abfrage), dazu eine Zeile `[alarm] FE2` nur mit Ergebnis und Zahlen.
+- **Probealarm** (nur Supervisor): Organisation, Stichwort, Nummer (leer: `PROBE-JJJJMMTT-HHMM`), Fahrzeuge, Zeit;
+  **derselbe Verarbeitungsweg** wie FE2, ohne Schlüssel, Herkunft `probe`. Die Nummer einer Probe beginnt **immer**
+  mit `PROBE-` (der Server stellt es voran: „17“ wird `PROBE-17`; Durchsicht 11.12.2026: eine Probe mit der Nummer
+  eines späteren echten Einsatzes zog dessen Protokolle und Alamos auf sich). Proben treffen nur Proben; die Nummer
+  eines echten Einsatzes ist für eine Probe belegt. Umgekehrt hängt sich nie ein Protokoll, eine Produktausgabe
+  (`einsatz-regeln.js`, `vorhanden`) oder ein Alarm aus Alamos (`alamos-regeln.js`, `doppelt`) an eine Probe. Die
+  Probealarm-Seite liest Fahrzeuge und Proben jeder Organisation über `GET /api/responda/alarm/probe` und löscht über
+  `POST /api/responda/alarm/probe/loeschen` (die Regeln der Sammlungen lassen nur die eigene Organisation zu). Probe-Einsätze sind überall markiert (`probe` in der Route,
+  `einsatz_probe` an Einträgen und Fahrten), zählen in keiner Stunden-Übersicht, Bescheinigung oder Statistik
+  (`src/lib/einsatzdoku/stunden.ts`, `ohneProbeEintraege`) und keiner Kilometer-Prüfung. Supervisor und Leitung
+  löschen sie samt Einträgen, automatischen und ausgefüllten Fahrten und Bericht (die Löschsperre gilt für Proben
+  nicht; „Einsätze verwalten“ allein nur eine Probe ohne Einträge und Fahrten). Herkunft `probe` setzt nur der
+  Server; ein echter Einsatz wird nie zur Probe und umgekehrt (auch nicht durch den Superuser).
+- **Responda alarmiert nie**: kein Push, keine Benachrichtigung aus FE2 oder dem Probealarm.
+
 ### Schritte auf dem Server
 
 Erst die Hooks, dann die Regeln, dann die App (Push auf `main`).
@@ -2774,6 +2839,15 @@ Erst die Hooks, dann die Regeln, dann die App (Push auf `main`).
    es nur. Gibt nur Zahlen aus. Zurück nur über das Backup.
 5. In der Benutzerverwaltung „Fahrzeuge verwalten“ an die vergeben, die außer der Leitung Fahrzeuge pflegen
    (Gerätewart), und prüfen, wer „Einsätze verwalten“ hat: Diese Personen sehen Berichte samt Adresse.
+6. **Paket 2 (10.12.2026)**: dieselben Hook-Dateien kopieren und neu starten (Schritt 1), dann wieder
+   `python3 scripts/einsatzdoku-einrichten.py` (anzeigen) und `… anwenden`. Das Skript legt `einsatz_einstellungen`
+   an (alle Regeln gesperrt), ergänzt an `einsaetze` `einsatz_fahrzeuge` und `fahrt_merker`, an `einsatz_anwesenheit`
+   `einsatz_probe`, `geo_im_bereich`, `geo_standort`, an `fahrten` `automatisch`, `entwurf`, `einsatz_probe`, hebt die
+   Pflicht von `fahrten.fahrer_id` auf (Entwürfe haben keinen Fahrer) und erweitert die Auswahl `quelle` um
+   `gruppenfuehrer` und `herkunft` um `probe` (nur dazu, nie weg). Die neuen Regeln von `einsatz_anwesenheit` und
+   `fahrten` setzt es erst, wenn der Hook Paket 2 meldet (`kann` in der Route `stand`); vorher sichert es wie immer.
+   Danach in der App unter Einsätze → Einstellungen den Modus und die Standorte setzen und, falls gewünscht, den
+   FE2-Schlüssel erzeugen (siehe „FE2 anbinden“).
 
 ### Bausteine
 
@@ -2811,8 +2885,9 @@ Erst die Hooks, dann die Regeln, dann die App (Push auf `main`).
 | `einsaetze` (nach `JA`) | Aktiv + Organisation + Führung | Aktiv + neu in der eigenen Organisation + Führung | Aktiv + Organisation, bleibt + Führung | wie bisher (Führung) |
 | `einsatz_berichte` | Aktiv + Organisation + Führung | Aktiv + neu in der eigenen Organisation + Führung | Aktiv + Organisation, bleibt + Einsatz bleibt + Führung | gesperrt |
 | `fahrzeuge` | Aktiv + Organisation + Zugang | Aktiv + neu in der eigenen Organisation + Fahrzeuge verwalten | Aktiv + Organisation, bleibt + Fahrzeuge verwalten | gesperrt |
-| `einsatz_anwesenheit` | Aktiv + Organisation + (eigene oder Führung) | Aktiv + neu + Zugang + (für sich und offen oder Führung) | Aktiv + Organisation, bleibt + Einsatz und Person bleiben + (eigene offen mit Zugang oder Führung) | Aktiv + Organisation + offen + (eigene oder Führung) |
-| `fahrten` | Aktiv + Organisation + Zugang | Aktiv + neu + Zugang + (kein Zählerstand oder Fahrzeuge verwalten) | Aktiv + Organisation, bleibt + Zugang + (Ersteller, Fahrer oder Fahrzeuge verwalten) | gesperrt |
+| `einsatz_anwesenheit` | Aktiv + Organisation + (eigene, selbst eingetragene oder Führung) | Aktiv + neu + Zugang + (für sich und offen, Besatzung (`besatzung: true`, prüft der Hook) oder Führung) | Aktiv + Organisation, bleibt + Einsatz und Person bleiben + (eigene offen mit Zugang oder Führung) | Aktiv + Organisation + offen + (eigene oder Führung) |
+| `fahrten` | Aktiv + Organisation + Zugang | Aktiv + neu + Zugang + (kein Zählerstand oder Fahrzeuge verwalten) | Aktiv + Organisation, bleibt + Zugang + (Ersteller, Fahrer, automatischer Entwurf oder Fahrzeuge verwalten) | Aktiv + Organisation + Zugang + automatischer, unbestätigter Entwurf |
+| `einsatz_einstellungen` | gesperrt | gesperrt | gesperrt | gesperrt |
 | `fahrzeug_maengel` | Aktiv + Organisation + Zugang | Aktiv + neu + Zugang + offen | Aktiv + Organisation, bleibt + Fahrzeuge verwalten | gesperrt |
 | `einsatz_personen` (nach `JA`) | Aktiv + Organisation des Einsatzes + (eigene Zeile oder Führung) | wie bisher | wie bisher | wie bisher |
 
@@ -2876,12 +2951,12 @@ der Hook. JSON wie `angabe` und `verlauf` schreibt nur der Server; die Regeln pr
 
 **einsatz_anwesenheit List/Search und View**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (user_id = @request.auth.id || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (user_id = @request.auth.id || (quelle = "gruppenfuehrer" && eingetragen_von = @request.auth.id) || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
 ```
 
 **einsatz_anwesenheit Create**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && ((@request.body.user_id = @request.auth.id && (@request.body.status:isset = false || @request.body.status = "offen")) || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.body.organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && ((@request.body.user_id = @request.auth.id && (@request.body.status:isset = false || @request.body.status = "offen")) || @request.body.besatzung = true || @request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.einsaetze = true || (@request.auth.temp_permissions.einsaetze.until ~ " " && @request.auth.temp_permissions.einsaetze.until > @now))
 ```
 
 **einsatz_anwesenheit Update**
@@ -2906,10 +2981,13 @@ der Hook. JSON wie `angabe` und `verlauf` schreibt nur der Server; die Regeln pr
 
 **fahrten Update**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && (eingetragen_von = @request.auth.id || fahrer_id = @request.auth.id || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now)) && (@request.body.art:isset = false || @request.body.art != "zaehlerstand" || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.body.organization_id:isset = false || @request.body.organization_id = @request.auth.organization_id) && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && (eingetragen_von = @request.auth.id || fahrer_id = @request.auth.id || (automatisch = true && entwurf = true) || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now)) && (@request.body.art:isset = false || @request.body.art != "zaehlerstand" || @request.auth.permissions.fahrzeuge_verwalten = true || @request.auth.role = "admin" || @request.auth.supervisor = true || (@request.auth.temp_permissions.fahrzeuge_verwalten.until ~ " " && @request.auth.temp_permissions.fahrzeuge_verwalten.until > @now))
 ```
 
-**fahrten Delete**: gesperrt (null) — Fahrten sind Nachweise.
+**fahrten Delete** (Paket 2: nur einen automatischen, unbestätigten Entwurf herausnehmen; wer darf, prüft der Hook)
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && organization_id = @request.auth.organization_id && (@request.auth.permissions.dashboard = true || @request.auth.supervisor = true || (@request.auth.temp_permissions.dashboard.until ~ " " && @request.auth.temp_permissions.dashboard.until > @now)) && automatisch = true && entwurf = true && bestaetigt_am = ""
+```
 
 **fahrzeug_maengel List/Search und View**
 ```
@@ -2983,6 +3061,20 @@ leer = Fahrt läuft), `km_beginn`, `km_ende` (ganz, 0…9 999 999), `pumpe_minut
 `in_arbeit`, `behoben`, `kein_mangel`, Pflicht), `gemeldet_von` (15), `gemeldet_von_name` (200), `bearbeitet_von`
 (15), `bearbeitet_von_name` (200), `erledigt_am` (Datum), `notiz` (1000), `verlauf` (JSON). Indizes
 `idx_fz_maengel_status`, `idx_fz_maengel_fahrzeug`.
+
+`einsatz_einstellungen` (Paket 2, eine je Organisation, alle Regeln gesperrt): `organization_id` (Pflicht, 15, eindeutiger
+Index `idx_ed_einst_org`), `modus` (Auswahl `selbst`, `gruppenfuehrer`), `geofence_an` (Haken), `standorte` (JSON:
+`[{ name, lat, lng, radius }]`), `fe2_hash` (64, SHA-256 des Schlüssels, Index `idx_ed_einst_fe2`), `fe2_an` (Haken),
+`fe2_erzeugt_am`, `fe2_letzte_am` (Datum), `fe2_letzte_ergebnis` (60, nur der Ergebniscode wie `neu`, `ergaenzt`,
+`unveraendert`, `leer`, `bremse`). Nie die Position eines Geräts, nie der Klartext des Schlüssels, nie Inhalte eines
+Alarms.
+
+Paket 2 an den bestehenden Sammlungen: `einsaetze.einsatz_fahrzeuge` (JSON: zugeordnet `{ id, name, funkrufname,
+quelle }`, nicht zugeordnet `{ id: "", text, quelle }`, `quelle` `alarm`, `anwesenheit` oder `hand`; höchstens 30),
+`einsaetze.fahrt_merker` (JSON, Kennungen der Fahrzeuge, deren Entwurf herausgenommen wurde; nur der Server),
+`einsaetze.herkunft` + `probe`; `einsatz_anwesenheit.einsatz_probe`, `geo_im_bereich` (Haken), `geo_standort` (60),
+`quelle` + `gruppenfuehrer`; `fahrten.automatisch`, `entwurf`, `einsatz_probe` (Haken), `fahrer_id` nicht mehr
+Pflicht.
 
 Zwischenspeicher der App: `einsatz_berichte`, `einsatz_anwesenheit`, `fahrten` und `fahrzeug_maengel` stehen auf
 der Liste ohne Zwischenspeicher (`src/lib/zwischenspeicherRegel.ts`, `vite.config.ts`); `fahrzeuge` darf
@@ -3082,6 +3174,35 @@ dem, was unveränderlich ist. Fehlertexte nennen nie einen Wert.
 - **`einsaetze` ändern** (`pb_hooks/einsaetze.pb.js`): nach `e.next()` die Kopien an Einsatzzeiten und
   Einsatzfahrten nachführen (Nummer, Stichwort gesäubert, Beginn).
 
+- **Paket 2 (10.12.2026):**
+  - `einsatz_anwesenheit` anlegen mit `besatzung: true` (Body): Besatzung durch den Führer (siehe oben); Person
+    aktives Mitglied der Organisation, Fahrzeug genau das, das die anmeldende Person bei diesem Einsatz führt
+    (`kein_fuehrer`, 403), nicht sie selbst, Zeiten wie beim eigenen Eintrag (30 Tage, 24 Stunden, Überschneidung)
+    und nur innerhalb der eigenen Zeit des Führers auf diesem Fahrzeug (400 `besatzung_zeit`), je Person und Fahrzeug
+    ein Eintrag (400 `besatzung_doppelt`). Wird der Eintrag eines Führers abgelehnt, gelöscht oder in Fahrzeug,
+    Funktion oder Zeit geändert, gehen seine selbst bestätigten Besatzungseinträge außerhalb seiner verbliebenen Zeit
+    zurück auf offen (`besatzungZuruecksetzen`, Verlauf „Responda“); was die Führung selbst geprüft hat, bleibt.
+    Modus `selbst`: 403 `modus`. Eigener Eintrag ohne Führung: Modus `gruppenfuehrer` mit Fahrzeug nur als Führer
+    (403 `modus_gruppenfuehrer`), Standortprüfung aus `geo` (400 `standort_*`), gespeichert nur `geo_im_bereich` und
+    `geo_standort`. `einsatz_probe` vom Einsatz. Nach dem Speichern: Fahrzeug an den Einsatz (Quelle `anwesenheit`)
+    und sein Entwurf (auch beim Ändern des Fahrzeugs).
+  - Lesen: Der Führer liest die Besatzung, die er eingetragen hat (Regel `quelle = "gruppenfuehrer" &&
+    eingetragen_von = @request.auth.id`; Durchsicht 11.12.2026: nicht mehr jeden Eintrag, den jemand einmal als
+    Führung für andere angelegt hat). Grund einer Ablehnung, Verlauf, Angabe und wer geprüft hat blendet der Hook für
+    alle außer der Person selbst und der Führung aus (`onRecordEnrich`, `ANWESENHEIT_PRUEF_FELDER`).
+  - `einsatz_anwesenheit` löschen: Einträge eines Probealarms gehen ohne Anfrage mit ihm (`onRecordDelete` mit
+    `einsatz_probe`); über die API gilt weiter „nur offen“.
+  - `fahrten`: Entwürfe ausfüllen (siehe oben, 403 `nicht_eigen` für Unbeteiligte; Fahrzeug, Art und Einsatz bleiben;
+    erst ausfüllen, dann bestätigen), Einsatzfahrt neben Entwurf 400 `entwurf_da`, Korrektur eines Entwurfs 400
+    `entwurf`. Löschen über die API nur für Entwürfe (Regel), der Hook prüft wer (`herausnehmenPruefen`, 403 `recht`)
+    und setzt danach den Merker; `onRecordDelete` lässt nur Entwürfe und Fahrten eines Probealarms durch. Der
+    Superuser ändert `automatisch`, `entwurf` und `einsatz_probe` nicht.
+  - `einsaetze` anlegen und ändern über die API (`einsatzPruefen`): Herkunft neu nur `hand` oder `alarmtext`, ändern
+    nur zwischen diesen; `fahrt_merker` nur der Server; `einsatz_fahrzeuge` nur Fahrzeuge der Organisation (Name und
+    Funkrufname vom Server; archivierte nur, wenn sie schon dastanden), Texte bleiben. Danach Entwürfe für die
+    zugeordneten Fahrzeuge. Löschen: ein Probealarm mit Einträgen oder Fahrten nur durch Leitung oder Supervisor
+    (403 `probe_recht`); danach gehen seine Einträge und Fahrten mit, bei echten Einsätzen nur die Entwürfe.
+
 Muss ein Nachweis ausnahmsweise wirklich weg (etwa Datenschutz): Datei vorübergehend entfernen, neu starten,
 löschen, Datei zurück, neu starten — und den Vorgang festhalten.
 
@@ -3092,7 +3213,8 @@ Konten aus `users` (sonst 401 `nicht_angemeldet`), keine Teilnehmenden und nur m
 `nicht_berechtigt`, auch für den Superuser ohne Konto). Nur die eigene Organisation, Einsätze mit Beginn (Alarmzeit,
 sonst Datum) in den letzten `tage` Tagen (1 bis 90, sonst 30), neueste zuerst, höchstens 200:
 ```json
-{ "einsaetze": [{ "id": "…", "nummer": "…", "stichwort": "…", "beginn": "…", "ende": "…", "status": "…" }] }
+{ "einsaetze": [{ "id": "…", "nummer": "…", "stichwort": "…", "beginn": "…", "ende": "…", "status": "…", "probe": false,
+  "fahrzeuge": [{ "id": "…", "name": "HLF 20", "funkrufname": "Florian Musterstadt 40/1" }] }] }
 ```
 Das Stichwort ist gesäubert (`stichwortKurz`: eine Zeile, höchstens 60 Zeichen; wirkt es nach Adresse oder Person,
 ist es leer: Postleitzahl, Straßen samt „…str“ ohne Punkt, ein Wort mit Hausnummer wie „Hauptstr 12“, ein Name nach
@@ -3100,14 +3222,79 @@ ist es leer: Postleitzahl, Straßen samt „…str“ ohne Punkt, ein Wort mit H
 Wörter wie ein ganzer Alarmtext von Alamos; Durchsicht 10.12.2026). Ein Beginn genau um 12:00:00.000 UTC bedeutet
 „nur der Tag bekannt“ (so schreibt die Dokumentation ein Datum); eine Alarmzeit, die zufällig darauf fällt, steht in
 der Route und in den Kopien als 12:00:00.001 UTC. Nie Adresse, Vermerke, Karte, Organisationen, Verknüpfungen oder
-Alamos-Nummer. Antworten mit `grund` und deutschem `message`, `Cache-Control: no-store`.
+Alamos-Nummer. `probe`: Probealarm; `fahrzeuge`: nur zugeordnete (Texte aus FE2 nicht). Antworten mit `grund` und
+deutschem `message`, `Cache-Control: no-store`.
 
 `GET /api/responda/einsatzdoku/stand` — für das Skript: nur der Superuser bekommt
-`200 { "fassung": 1, "regeln": 1, "teile": ["bericht", "fahrzeuge", "anwesenheit", "fahrten", "maengel"], "sammlungen": […] }` (ohne
+`200 { "fassung": 2, "regeln": 2, "teile": ["bericht", "fahrzeuge", "anwesenheit", "fahrten", "maengel", "einstellungen"], "sammlungen": […],
+"kann": ["gruppenfuehrer", "geofence", "entwuerfe", "fe2", "probe"] }` (ohne
 Anmeldung 401 `nicht_angemeldet`, andere Konten 403). Ohne Hook 404; dann setzt das Skript keine Regeln. Die
 Rauchprobe (`scripts/hooks-rauchprobe.mjs`) prüft, dass die Route ohne Anmeldung 401 mit `grund` liefert.
 
+Paket 2 (alle mit `grund` und deutschem `message`, `Cache-Control: no-store`; 401 `nicht_angemeldet` ohne gültige
+Anmeldung, 403 `nicht_berechtigt` ohne Recht oder für ein anderes Konto als `users`):
+
+- `GET /api/responda/einsatzdoku/einstellungen[?organization_id=…]` — Mitglieder (Zugang oder Führung) der eigenen
+  Organisation; eine andere Organisation nur der Supervisor.
+  ```json
+  { "eingerichtet": true, "modus": "gruppenfuehrer", "geofence": { "an": true, "standorte": [{ "name": "Gerätehaus", "radius": 300 }] },
+    "fe2": null, "darf_einstellen": false }
+  ```
+  Leitung (eigene Organisation) und Supervisor: Standorte mit `lat`, `lng`, dazu
+  `"fe2": { "an": true, "erzeugt_am": "…", "letzte": { "am": "…", "ergebnis": "neu" } }` und `darf_einstellen: true`.
+  Nie der Schlüssel oder sein Hash.
+- `POST /api/responda/einsatzdoku/einstellungen` `{ "organization_id"?: "…", "modus"?: "selbst" | "gruppenfuehrer",
+  "geofence"?: { "an"?: true, "standorte"?: [{ "name": "Gerätehaus", "lat": 49.3762, "lng": 10.1784, "radius": 300 }] } }`
+  — Leitung (eigene) und Supervisor (jede); nicht Gesendetes bleibt. Antwort wie GET (voll). 400 mit `grund`
+  `modus`, `geofence`, `standorte`, `standort`, `standort_name`, `standort_lat`, `standort_lng`, `standort_radius`;
+  503 `nicht_eingerichtet` ohne Sammlung.
+- `POST /api/responda/alarm/schluessel` `{ "organization_id"?: "…", "aktion": "erzeugen" | "aus" }` — Leitung (eigene),
+  Supervisor (jede). `erzeugen`: `{ "ok": true, "an": true, "schluessel": "<32 Zeichen>", "pfad": "/api/responda/alarm/<…>",
+  "vorlage": "/api/responda/alarm/<…>?nummer=&EXTERNE_ID&&stichwort=&STICHW&&fahrzeuge=&EINSATZMITTEL_EIGENE&&datum=&D&&zeit=&U&" }`
+  (der Klartext nur hier; ein früherer Schlüssel gilt nicht mehr). `aus`: `{ "ok": true, "an": false }`.
+- `GET|POST /api/responda/alarm/{schluessel}` — FE2 (siehe „FE2 anbinden“). Antwort `{ "ok": true, "grund": "neu" |
+  "ergaenzt" | "unveraendert" }` (bei GET mit Adresse `…_adresse_ignoriert`), sonst `{ "ok": false, "grund": … }` mit 400
+  `leer` / `zu_alt` / `zeit`, 403 `schluessel` (unbekannt, abgeschaltet, falsches Format), 429 `bremse`, 500 `fehler`,
+  503 `nicht_eingerichtet`. Jeden gespeicherten Code übersetzt die App (`FE2_ERGEBNISSE` in
+  `src/pages/einsaetze/einstellung.ts`; ein Prüffall liest die Codes aus Hook und Rechnung).
+- `POST /api/responda/alarm/probe` `{ "organization_id": "…", "nummer": "" , "stichwort": "Probe THL 1",
+  "fahrzeuge": "Florian Musterstadt 40/1; …", "datum": "TT.MM.JJJJ", "zeit": "HH:MM" }` — nur Supervisor. Antwort
+  `{ "ok": true, "grund": "neu" | "ergaenzt" | "unveraendert", "einsatz_id": "…", "nummer": "PROBE-…", "neu": true,
+  "zugeordnet": [{ "id", "name", "funkrufname" }], "unbekannt": ["…"], "entwuerfe": 1 }`; 409 `nummer_belegt`, 400
+  `leer`/`zu_alt`/`organisation`, 429 `bremse`.
+- `GET /api/responda/alarm/probe?organization_id=…` — nur Supervisor: `{ "organization_id", "fahrzeuge": [{ "id", "name",
+  "funkrufname" }], "einsaetze": [{ "id", "nummer", "stichwort", "alarm_am", "status", "fahrzeuge": […], "unbekannt": […],
+  "eintraege": 0, "fahrten": 1 }], "fe2": { "an", "erzeugt_am", "letzte": { "am", "ergebnis" } } }` (die letzten 20
+  Probealarme; nie Adresse oder Bericht).
+- `POST /api/responda/alarm/probe/loeschen` `{ "id": "…" }` — Supervisor (jede Organisation), Leitung (eigene):
+  `{ "ok": true, "eintraege": 1, "fahrten": 2 }`; 400 `keine_probe` für echte Einsätze, 404 `einsatz`. In der eigenen
+  Organisation geht auch `DELETE /api/collections/einsaetze/records/{id}` (Führung; mit Einträgen oder Fahrten nur
+  Leitung und Supervisor).
+- Besatzung eintragen: `POST /api/collections/einsatz_anwesenheit/records` mit den Feldern wie „Ich war dabei“ für die
+  andere Person (`user_id`, `fahrzeug_id` = das eigene Fahrzeug, `funktion`, `von`, `bis`, …) und `"besatzung": true`.
+- Eigener Eintrag mit Standort: dasselbe für sich selbst mit `"geo": { "lat": 49.3765, "lng": 10.1784, "genauigkeit": 15 }`.
+- Entwurf herausnehmen: `DELETE /api/collections/fahrten/records/{id}`; ausfüllen: `PATCH` mit Kilometern (und Ende).
+
+### FE2 anbinden (für den FE2-Admin)
+
+1. In Responda (Einsätze → Einstellungen, Leitung) oder auf der Probealarm-Seite (Supervisor) „Schlüssel erzeugen“.
+   Der Schlüssel steht nur einmal da; geht er verloren, einen neuen erzeugen (der alte gilt dann nicht mehr).
+2. In FE2 eine Regel mit dem Plugin **„URL öffnen“** anlegen, Methode GET, Adresse:
+   `https://api.responda.systems/api/responda/alarm/<SCHLÜSSEL>?nummer=&EXTERNE_ID&&stichwort=&STICHW&&fahrzeuge=&EINSATZMITTEL_EIGENE&&datum=&D&&zeit=&U&`
+   FE2 ersetzt die Platzhalter; Werte mit Leerzeichen oder Umlauten müssen URL-kodiert ankommen (in FE2 die Kodierung
+   der Parameter eingeschaltet lassen). Soll die Adresse mit in den Einsatzbericht, statt GET einen **POST** mit den
+   Feldern im Body (Formular oder JSON) und zusätzlich `strasse`, `hausnummer`, `plz`, `ort`, `ortsteil`, `objekt`;
+   **nie eine Adresse in die URL** (sie stünde im Log; der Server übernimmt sie über GET ohnehin nicht).
+3. In Responda bei jedem Fahrzeug den Funkrufnamen genau so eintragen, wie FE2 ihn unter „Eigene Einsatzmittel“
+   meldet (z. B. „Florian Musterstadt 40/1“); Groß/Klein, Leerzeichen und Bindestriche spielen keine Rolle.
+4. Mit einem Testalarm in FE2 oder dem Probealarm prüfen; unter Einsätze → Einstellungen steht „letzte Meldung“ mit
+   Zeit und Ergebnis (`neu`, `ergaenzt`, `unveraendert`, `leer`, `bremse`, …), nie mit Inhalten.
+
 ### Rücknahme
+
+Paket 2 zurücknehmen: zuerst in FE2 die Regel „URL öffnen“ abschalten, dann die Regeln wie unten zurück (die
+Sicherung enthält die Fassung vor Paket 2), dann die vorherigen Hook-Dateien kopieren und neu starten.
+`einsatz_einstellungen` und die neuen Felder bleiben (ohne Hook liest sie niemand; alle Regeln sind gesperrt).
 
 Regeln mit `python3 scripts/einsatzdoku-einrichten.py zurueck <Sicherung>` zurück (die fünf Sammlungen sind dann
 wieder gesperrt, `einsaetze` und `einsatz_personen` wie vorher); es setzt nur Regeln zurück, die seitdem niemand
@@ -3161,3 +3348,26 @@ setzt, ändert auch der Superuser nicht (Fahrt nach 24 Stunden, `eingetragen_von
 Gegenprobe auf 0.23.4 mit gesetzten Regeln, aber ohne `einsatzdoku.pb.js`: 184 der 258 Prüfungen schlagen an (die
 Regeln allein lassen zu viel durch). Die Rauchprobe besteht auf 0.23.4 und 0.40.5. Gegen 0.28.4 lokal nicht geprüft
 (nur in der CI).
+**Paket 2 (11.12.2026)**: dieselben Läufe, erweitert, je Version (0.23.4 und 0.40.5) 353 Prüfungen, alle bestanden,
+Rauchprobe auf beiden bestanden. Neu: Einstellungen (ohne Anmeldung, Mitglied liest ohne Koordinaten und schreibt
+nicht, „Einsätze verwalten“ allein schreibt nicht, Radius 20 und „an ohne Standort“ abgelehnt, Komma in der Breite,
+Vorgabe 300 m, fremde Leitung und fremdes Mitglied abgelehnt, Supervisor liest eine andere Organisation voll,
+Superuser ohne Konto 403, Sammlung über die API gesperrt), Einsatz von Hand (Merker und Herkunft `probe`/`fe2` nur der
+Server, Fahrzeug mit Namen vom Server, Text bleibt, archiviertes Fahrzeug neu abgelehnt, Entwurf entsteht),
+Standortprüfung (ohne Standort, außen, ungenau, innen mit Name und ohne Position, Führung ohne Prüfung),
+Gruppenführer (Truppmann auf Fahrzeug selbst abgelehnt, Führer offen, Besatzung bestätigt mit Quelle und Verlauf,
+fremdes Fahrzeug, Nicht-Führer, fremde Person abgelehnt, Führer liest seine Besatzung, Besatzung liest nichts
+Fremdes, Führer ändert den bestätigten Eintrag nicht, Führung lehnt ab, Modus `selbst` lehnt Besatzung ab), Entwürfe
+(genau einer je Einsatz und Fahrzeug, auch aus der Anwesenheit; Einsatzfahrt von Hand daneben abgelehnt;
+Unbeteiligte und fremde Organisation füllen nicht aus und nehmen nicht heraus; Fahrzeug bleibt; erst ausfüllen, dann
+bestätigen; ausgefüllt = normale Fahrt; ausgefüllte nimmt auch der Superuser nicht heraus; herausgenommen entsteht
+nicht neu, auch nicht über eine neue Anwesenheit oder eine Änderung am Einsatz; Ende zieht nach; echter Einsatz nur
+mit Entwurf löschbar, Entwurf geht mit), FE2 (Schlüssel nur Leitung/Supervisor, nur als Hash, GET URL-kodiert mit
+Umlaut, Alarmzeit deutscher Zeit, Funkrufname zugeordnet, Unbekanntes als Text, Entwurf, doppelt unverändert, gleiche
+Nummer ergänzt, nicht ersetzte Platzhalter, Adresse über GET ignoriert und über POST nur im Bericht, Formular-POST,
+Route mit Funkrufnamen ohne Texte, letzte Meldung, falscher Schlüssel, falsches Format, vier gleichzeitige Meldungen =
+ein Einsatz und ein Entwurf, Log der Anfragen ohne Schlüssel und Inhalte, abschalten, erneuern durch den Supervisor,
+Bremse je Schlüssel, Bremse für falsche Schlüssel), Probealarm (nur Supervisor, PROBE-Nummer, Nummer eines
+echten Einsatzes belegt, Liste mit Funkrufnamen nur Supervisor, in der Route markiert, Eintrag markiert, bleibt Probe,
+„Einsätze verwalten“ allein löscht mit Einträgen nicht, Leitung löscht samt bestätigtem Eintrag und Entwurf, Route
+löscht keinen echten Einsatz und keinen fremden, Supervisor löscht samt ausgefüllter Probe-Fahrt).

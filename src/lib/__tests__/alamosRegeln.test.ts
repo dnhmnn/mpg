@@ -88,6 +88,11 @@ describe('doppelt', () => {
     expect(R.doppelt([ohneOrt({ created: vorSek(13) })], { nummer: '', keyword: 'B3', adresse: '' }, JETZT)).not.toBeNull()
     expect(R.doppelt([ohneOrt({ created: vorSek(150) })], { nummer: '', keyword: 'B3', adresse: '' }, JETZT)).toBeNull()
   })
+  it('ein Probealarm ist nie derselbe Einsatz (Durchsicht 11.12.2026)', () => {
+    const vorSek = (s: number) => new Date(JETZT - s * 1000).toISOString().replace('T', ' ')
+    expect(R.doppelt([k({ adresse: '', created: vorSek(10), herkunft: 'probe' })], { nummer: '', keyword: 'B3', adresse: '' }, JETZT)).toBeNull()
+    expect(R.doppelt([k({ adresse: '', created: vorSek(10), herkunft: 'alamos' })], { nummer: '', keyword: 'B3', adresse: '' }, JETZT)).not.toBeNull()
+  })
   it('Zeitpunkt in der Zukunft oder unlesbar zählt nicht', () => {
     expect(R.doppelt([k({ created: vor(-5) })], { nummer: '', keyword: 'B3', adresse: 'Musterweg 1' }, JETZT)).toBeNull()
     expect(R.doppelt([k({ created: 'kaputt' })], { nummer: '', keyword: 'B3', adresse: 'Musterweg 1' }, JETZT)).toBeNull()

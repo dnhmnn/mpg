@@ -77,4 +77,9 @@ export const FZ_CSS = `
 .bv .fz-jahr button:disabled{ opacity: 0.35; }
 .fz-jahr b{ min-width: 64px; text-align: center; font-size: 17px; color: var(--lbf-kopf-text); }
 .fz-leiste-luft{ height: 8px; }
+.fz-strich.entwurf{ background: rgba(139, 113, 90, 0.45); }
+/* Automatische Einsatzfahrten (Owner 10.12.2026): kursiv, ruhig; Probe deutlich */
+.fz-marke.entwurf{ color: var(--bv-text-2); font-style: italic; text-transform: none; letter-spacing: 0; font-size: 11px; }
+.fz-marke.probe{ color: var(--lbf-akzent); border: 1px solid rgba(var(--lbf-rot-rgb), 0.35); border-radius: 6px; padding: 1px 6px; }
+.fz-entwurf-text{ font-style: italic; color: var(--bv-text-2); }
 `

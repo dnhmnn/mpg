@@ -43,7 +43,9 @@ describe('Einsätze aus der Route', () => {
     expect(beginnAnzeige('2026-12-05 12:00:00.001Z')).toBe('05.12.2026, 13:00 Uhr')
   })
   it('aus den Kopien eines Eintrags (älter als das Fenster der Route)', () => {
-    expect(kurzAusEintrag(eintrag({}))).toEqual({ id: K(50), nummer: '2026-0417', stichwort: 'B3 Wohnungsbrand', beginn: '2026-12-05 13:03:00.000Z', ende: '', status: '' })
+    expect(kurzAusEintrag(eintrag({}))).toEqual({ id: K(50), nummer: '2026-0417', stichwort: 'B3 Wohnungsbrand', beginn: '2026-12-05 13:03:00.000Z', ende: '', status: '', probe: false, fahrzeuge: [] })
+    // Eintrag eines Probealarms (einsatz_probe vom Server): der Einsatz bleibt als Probe erkennbar
+    expect(kurzAusEintrag(eintrag({ einsatz_probe: true })).probe).toBe(true)
   })
   it('Titel: Stichwort, sonst Nummer, sonst „Einsatz“', () => {
     expect(kurzTitel({ nummer: '2026-0417', stichwort: ' B3  Wohnungsbrand ' })).toBe('B3 Wohnungsbrand')

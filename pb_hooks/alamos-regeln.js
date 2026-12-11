@@ -150,10 +150,12 @@ const gleich = (a, b) => String(a || "").trim().toLowerCase() === String(b || ""
  * ({ id, alamos_id, keyword, adresse, created }). Mit Nummer: gleiche Nummer, gleiches Stichwort und
  * gleicher Ort in 6 Stunden. Ohne Nummer: gleiches Stichwort und gleicher Ort in 10 Minuten, ohne Ort (aPager PRO)
  * nur in 30 Sekunden. Eine gleiche
- * Nummer allein reicht nie (manche Alamos-Einstellungen schicken immer dieselbe).
+ * Nummer allein reicht nie (manche Alamos-Einstellungen schicken immer dieselbe). Ein Probealarm (herkunft "probe")
+ * ist nie derselbe Einsatz (Durchsicht 11.12.2026).
  */
 function doppelt(kandidaten, alarm, jetzt) {
   for (const k of kandidaten || []) {
+    if (!k || k.herkunft === "probe") continue
     const alter = jetzt - new Date(String(k.created || "").replace(" ", "T")).getTime()
     if (!(alter >= 0)) continue
     if (!gleich(k.keyword, alarm.keyword) || !gleich(k.adresse, alarm.adresse)) continue
@@ -239,7 +241,7 @@ function eingang(app, orgId, gelesen, ct, jetzt, neuerRecord, methode) {
       let adresse = r.getString("adresse")
       // Mit Berichten steht die Adresse im Bericht ("–" setzt einsatz-regeln.js nur als Platzhalter)
       if (imBericht && (!adresse || adresse === "–")) adresse = berichtAdresse(app, r.id)
-      kandidaten.push({ id: r.id, alamos_id: r.getString("alamos_id"), keyword: r.getString("keyword"), adresse: adresse, created: r.getString("created"), unit: r.getString("unit") })
+      kandidaten.push({ id: r.id, alamos_id: r.getString("alamos_id"), keyword: r.getString("keyword"), adresse: adresse, created: r.getString("created"), unit: r.getString("unit"), herkunft: r.getString("herkunft") })
     }
   } catch (err) {
     kandidaten = []

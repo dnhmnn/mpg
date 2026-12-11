@@ -3,15 +3,22 @@
 // steht im Verlauf. Owner, 05.12.2026: Führungskräfte dürfen ihre eigene Einsatzzeit selbst bestätigen; der
 // Eintrag trägt dann sichtbar „selbst bestätigt“ (Feld selbst_bestaetigt und im Verlauf, vom Server gesetzt).
 //
-// Zwilling der Prüfungen (pruefeEintrag, neuAnwesenheit, aenderungAnwesenheit, loeschenAnwesenheit,
-// ueberschneidet, werteGleich, anwesenheitWerte): pb_hooks/einsatzdoku-regeln.js. Nur hier: Zustand und
+// Owner, 10.12.2026: Die Organisation legt fest, wer einträgt (Modus „selbst“ oder „gruppenfuehrer“). Im Modus
+// „gruppenfuehrer“ trägt der Führer eines Fahrzeugs (Funktion der Führungsebene, eigener Eintrag mit diesem Fahrzeug,
+// nicht abgelehnt) die Besatzung dieses Fahrzeugs ein (neuBesatzung, sofort bestätigt, Quelle „gruppenfuehrer“); selbst
+// trägt man sich dann nur als Führer eines Fahrzeugs oder ohne Fahrzeug ein. Den eigenen Eintrag ohne Führung prüft die
+// Standortprüfung (einstellungen.ts); gespeichert werden nur „im Bereich“ und der Name des Standorts.
+//
+// Zwilling der Prüfungen (pruefeEintrag, neuAnwesenheit, neuBesatzung, aenderungAnwesenheit, loeschenAnwesenheit,
+// ueberschneidet, werteGleich, anwesenheitWerte, fuehrungsFunktion, fuehrerFenster, imFuehrerFenster, besatzungZuruecksetzen): pb_hooks/einsatzdoku-regeln.js. Nur hier: Zustand und
 // Zählung, Überschneidungen einer Person, Stärke, Vorschläge aus dem Protokoll, „Zum Eintragen“, „Zu prüfen“,
 // Pläne zum Schreiben.
 // Prüffälle: selbsttest.ts, einsatzdokuGleichlauf.test.ts.
 
 import type { Anfrage } from '../mpg/schreiben'
 import { stichwortKurz } from './alarmtext'
-import { beginnText } from './einsatz'
+import { beginnText, istProbe } from './einsatz'
+import { geofencePruefen, type EdEinstellungenServer } from './einstellungen'
 import { einzeilig, hat, mehrzeilig, nummerSauber, txt, wahr, zahl } from './text'
 import {
   ANWESENHEIT_STATUS, FUNKTIONEN, GRENZEN, KENNUNG, LAENGEN, OHNE_FAHRZEUG,
@@ -31,6 +38,7 @@ export const WERTE_FELDER = ['funktion', 'atemschutz', 'atemschutz_minuten', 'fa
 export const ANWESENHEIT_SERVER_FELDER = [
   'quelle', 'eingetragen_von', 'eingetragen_von_name', 'einsatz_nummer', 'einsatz_stichwort', 'einsatz_beginn',
   'angabe', 'verlauf', 'selbst_bestaetigt', 'geprueft_von', 'geprueft_von_name', 'geprueft_am',
+  'einsatz_probe', 'geo_im_bereich', 'geo_standort',
 ] as const
 
 /** Gesäuberte Werte eines Eintrags nach pruefeEintrag */
@@ -48,6 +56,49 @@ export interface EintragWerte {
 
 /** Wer prüft oder einträgt: Kennung, Name (Server: aus der Anmeldung), darf Einsätze verwalten */
 export interface Wer { id: string; name?: string; fuehrung: boolean }
+
+/**
+ * Was die Führung bei der Prüfung eines Eintrags festhält (Grund, Verlauf, wer geprüft hat). Außer der Person selbst
+ * und der Führung sieht das niemand, auch nicht der Führer, der die Besatzung eingetragen hat (Durchsicht 11.12.2026;
+ * Owner 05.12.2026: Einsatzkräfte sehen nicht, was die Führung über andere festhält). Der Hook blendet die Felder aus
+ * und lehnt Filter über sie ab.
+ */
+export const ANWESENHEIT_PRUEF_FELDER = ['pruef_grund', 'verlauf', 'geprueft_von', 'geprueft_von_name'] as const
+
+/** Nennt ein Filter oder eine Sortierung eines der Prüffelder (ANWESENHEIT_PRUEF_FELDER)? */
+export function nenntAnwesenheitPruefung(text: unknown): boolean {
+  if (typeof text !== 'string' || !text) return false
+  const l = text.toLowerCase()
+  for (const f of ANWESENHEIT_PRUEF_FELDER) {
+    let ab = l.indexOf(f)
+    while (ab >= 0) {
+      const vor = ab > 0 ? l.charAt(ab - 1) : ''
+      const nach = l.charAt(ab + f.length)
+      if (!/[a-z0-9_]/.test(vor) && !/[a-z0-9_]/.test(nach)) return true
+      ab = l.indexOf(f, ab + 1)
+    }
+  }
+  return false
+}
+
+/** Bleiben die Prüffelder dieses Eintrags verborgen? Nicht für die Person selbst, die Führung und den Superuser. */
+export function anwesenheitPruefungVerborgen(eintrag: unknown, konto: { id?: string; superuser?: boolean; rechte?: { fuehrung?: boolean } } | null | undefined): boolean {
+  const e = (eintrag && typeof eintrag === 'object' ? eintrag : {}) as Werte
+  if (!konto) return true
+  if (konto.superuser === true) return false
+  if (txt(konto.id) && txt(konto.id) === txt(e.user_id)) return false
+  return !(konto.rechte && typeof konto.rechte === 'object' && konto.rechte.fuehrung === true)
+}
+
+/** Funktion der Führungsebene (Verbands-, Zug-, Gruppen-, Staffel-, Fahrzeug-, Teamführer): führt ein Fahrzeug. */
+export function fuehrungsFunktion(funktion: unknown): boolean {
+  const f = txt(funktion)
+  for (const x of FUNKTIONEN) if (x.id === f) return x.ebene !== 'M'
+  return false
+}
+
+/** Modus „gruppenfuehrer“: Die Besatzung eines Fahrzeugs trägt dessen Führer ein (Owner 10.12.2026). */
+export const TEXT_MODUS_GF = 'In deiner Organisation trägt der Führer eines Fahrzeugs die Besatzung ein. Selbst eintragen kannst du dich als Führer eines Fahrzeugs oder ohne Fahrzeug.'
 
 /** Was der Server beim Anlegen oder Ändern setzt (alle Felder außer organization_id) */
 export interface AnwesenheitSetzen extends EintragWerte {
@@ -68,6 +119,9 @@ export interface AnwesenheitSetzen extends EintragWerte {
   geprueft_am: string
   selbst_bestaetigt: boolean
   pruef_grund: string
+  einsatz_probe: boolean
+  geo_im_bereich: boolean
+  geo_standort: string
 }
 
 const nein = (grund: string, fehler: string): { ok: false; grund: string; fehler: string } => ({ ok: false, grund, fehler })
@@ -138,13 +192,14 @@ export function ueberschneidet(neu: { id?: unknown; user_id?: unknown; einsatz_i
  */
 export function pruefeEintrag(
   eingabe: unknown, einsatz: Partial<EdEinsatz> | null | undefined, jetzt: number,
-  wer: { id: string; fuehrung: boolean }, andere: unknown[] = [],
+  wer: { id: string; fuehrung: boolean; fuerAndere?: boolean }, andere: unknown[] = [],
 ): Pruefung<EintragWerte> {
   const e = (eingabe && typeof eingabe === 'object' ? eingabe : {}) as Werte
   const u = einzeilig(e.user_id) || txt(wer.id)
   if (!KENNUNG.test(u)) return nein('person', 'Bitte eine Person wählen.')
   const selbst = u === wer.id
-  if (!wer.fuehrung && !selbst) return nein('nur_selbst', 'Du kannst nur dich selbst eintragen.')
+  // fuerAndere: der Führer eines Fahrzeugs trägt die Besatzung ein (andere Personen, aber mit den Grenzen ohne Führung)
+  if (!wer.fuehrung && !selbst && wer.fuerAndere !== true) return nein('nur_selbst', 'Du kannst nur dich selbst eintragen.')
   const funktion = txt(e.funktion)
   if (FUNKTION_IDS.indexOf(funktion) < 0) return nein('funktion', 'Bitte die Funktion wählen.')
   const atemschutz = wahr(e.atemschutz)
@@ -208,6 +263,10 @@ export interface NeuKontext {
   fahrzeuge?: Record<string, string> | null
   /** Name der Person (der Hook liest ihn aus users, nie die E-Mail) */
   personName?: string
+  /** Wer die Anwesenheit einträgt (Einstellung der Organisation); ohne Angabe wie „selbst“ */
+  modus?: string
+  /** Einstellungen der Organisation (einstellungenAusDatensatz) für die Standortprüfung */
+  geofence?: Partial<EdEinstellungenServer> | null
 }
 
 function karteHat(karte: Record<string, string> | null | undefined, id: string): boolean {
@@ -228,11 +287,18 @@ export function neuAnwesenheit(eingabe: unknown, k: NeuKontext): Setzen<Anwesenh
   const gewuenscht = txt(e.status) || 'offen'
   if (!k.wer.fuehrung && gewuenscht !== 'offen') return nein('status', 'Den Eintrag bestätigt, wer Einsätze verwaltet.')
   if (gewuenscht !== 'offen' && gewuenscht !== 'bestaetigt') return nein('status', 'Ein neuer Eintrag ist offen oder bestätigt.')
+  if (!k.wer.fuehrung && k.modus === 'gruppenfuehrer' && w.fahrzeug_id && !fuehrungsFunktion(w.funktion)) return nein('modus_gruppenfuehrer', TEXT_MODUS_GF)
   const status = gewuenscht as AnwesenheitStatus
   const am = pbZeit(k.jetzt)
   const werName = nameVon(k.wer.name, LAENGEN.PERSON_NAME) || 'Unbekannt'
   if (w.fahrzeug_id && !karteHat(k.fahrzeuge, w.fahrzeug_id)) return nein('fahrzeug', 'Dieses Fahrzeug gibt es nicht.')
   const fahrzeugName = w.fahrzeug_id ? nameVon(k.fahrzeuge![w.fahrzeug_id], LAENGEN.FAHRZEUG_NAME) : ''
+  let geo = { im_bereich: false, standort: '' }
+  if (selbst && !k.wer.fuehrung) {
+    const g = geofencePruefen(k.geofence, e.geo)
+    if (istFehler(g)) return g
+    geo = { im_bereich: g.im_bereich, standort: g.standort }
+  }
   const geprueft = status === 'bestaetigt'
   return {
     ok: true,
@@ -244,6 +310,9 @@ export function neuAnwesenheit(eingabe: unknown, k: NeuKontext): Setzen<Anwesenh
       einsatz_nummer: nummerSauber(k.einsatz && k.einsatz.unit),
       einsatz_stichwort: stichwortKurz(k.einsatz && k.einsatz.keyword),
       einsatz_beginn: beginnText(k.einsatz),
+      einsatz_probe: istProbe(k.einsatz),
+      geo_im_bereich: geo.im_bereich,
+      geo_standort: geo.standort,
       status,
       quelle: selbst ? 'selbst' : (k.ausProtokoll === true ? 'protokoll' : 'fuehrung'),
       angabe: { ...anwesenheitWerte(w), fahrzeug_name: fahrzeugName },
@@ -259,6 +328,127 @@ export function neuAnwesenheit(eingabe: unknown, k: NeuKontext): Setzen<Anwesenh
   }
 }
 
+export interface BesatzungKontext {
+  einsatz: Partial<EdEinsatz>
+  jetzt: number
+  wer: { id: string; name?: string }
+  /** Wer die Anwesenheit einträgt (Einstellung der Organisation); nur „gruppenfuehrer“ erlaubt die Besatzung */
+  modus?: string
+  /** Die eigenen Einträge der Person in diesem Einsatz (daraus: welches Fahrzeug sie wann führt, fuehrerFenster) */
+  gfEintraege?: unknown[]
+  /** Einträge der eingetragenen Person im selben Einsatz (für die Überschneidung) */
+  andere?: unknown[]
+  fahrzeuge?: Record<string, string> | null
+  personName?: string
+}
+
+const vergleich = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Zeiten, in denen jemand bei einem Einsatz das Fahrzeug fid führt: seine eigenen Einträge (user_id = userId) mit diesem
+ * Fahrzeug, einer Funktion der Führungsebene und nicht abgelehnt, als [{ von, bis }] (PocketBase-Zeit), nach Beginn.
+ */
+export function fuehrerFenster(eintraege: unknown, fid: unknown, userId: unknown): { von: string; bis: string }[] {
+  const aus: { von: string; bis: string }[] = []
+  const l = Array.isArray(eintraege) ? eintraege : []
+  const f = txt(fid)
+  const u = txt(userId)
+  if (!KENNUNG.test(f) || !KENNUNG.test(u)) return aus
+  for (const x0 of l) {
+    if (!x0 || typeof x0 !== 'object') continue
+    const x = x0 as Werte
+    if (txt(x.user_id) !== u || txt(x.fahrzeug_id) !== f || txt(x.status) === 'abgelehnt' || !fuehrungsFunktion(x.funktion)) continue
+    const v = zeitMs(x.von)
+    const b = zeitMs(x.bis)
+    if (v === null || b === null || b <= v) continue
+    aus.push({ von: pbZeit(v), bis: pbZeit(b) })
+  }
+  aus.sort((a, b) => vergleich(a.von, b.von) || vergleich(a.bis, b.bis))
+  return aus
+}
+
+/**
+ * Liegt [von, bis] ganz in einem der Fenster (fuehrerFenster)? Auf die Minute genau: das Fenster beginnt mit der
+ * Minute seines Beginns und endet mit dem Ende der Minute seines Endes (das Formular kennt keine Sekunden).
+ */
+export function imFuehrerFenster(fenster: unknown, von: unknown, bis: unknown): boolean {
+  const v = zeitMs(von)
+  const b = zeitMs(bis)
+  if (v === null || b === null) return false
+  const l = Array.isArray(fenster) ? fenster : []
+  for (const x of l) {
+    const o = x && typeof x === 'object' ? x as Werte : null
+    const fv = zeitMs(o && o.von)
+    const fb = zeitMs(o && o.bis)
+    if (fv !== null && fb !== null && Math.floor(fv / MINUTE) * MINUTE <= v && b <= Math.ceil(fb / MINUTE) * MINUTE) return true
+  }
+  return false
+}
+
+export const TEXT_BESATZUNG_ZEIT = 'Die Besatzung trägst du innerhalb deiner eigenen Zeit auf diesem Fahrzeug ein. Wer länger da war, den trägt die Führung ein.'
+
+/**
+ * Besatzung eintragen (Modus „gruppenfuehrer“, Owner 10.12.2026): Wer sich bei diesem Einsatz als Führer eines
+ * Fahrzeugs eingetragen hat, trägt andere Personen auf DIESEM Fahrzeug ein. Der Eintrag gilt sofort als bestätigt,
+ * Quelle „gruppenfuehrer“, im Verlauf vermerkt. Zeiten wie beim eigenen Eintrag (30 Tage, 24 Stunden,
+ * Überschneidung) und nur innerhalb der eigenen Zeit des Führers auf diesem Fahrzeug; je Person und Fahrzeug ein
+ * Eintrag (Durchsicht 11.12.2026: sonst ließen sich beliebig viele bestätigte Stunden erzeugen). Keine
+ * Standortprüfung.
+ */
+export function neuBesatzung(eingabe: unknown, k: BesatzungKontext): Setzen<AnwesenheitSetzen> {
+  const e = (eingabe && typeof eingabe === 'object' ? eingabe : {}) as Werte
+  if (k.modus !== 'gruppenfuehrer') return nein('modus', 'In deiner Organisation trägt sich jede Person selbst ein.')
+  const fid = einzeilig(e.fahrzeug_id)
+  if (!KENNUNG.test(fid)) return nein('fahrzeug', 'Bitte das Fahrzeug wählen.')
+  const fenster = fuehrerFenster(k.gfEintraege, fid, k.wer && k.wer.id)
+  if (!fenster.length) {
+    return nein('kein_fuehrer', 'Die Besatzung trägt ein, wer sich bei diesem Einsatz als Führer dieses Fahrzeugs eingetragen hat.')
+  }
+  const u = einzeilig(e.user_id)
+  if (!KENNUNG.test(u)) return nein('person', 'Bitte eine Person wählen.')
+  if (u === k.wer.id) return nein('selbst', 'Deinen eigenen Eintrag trägst du unter „Ich war dabei“ ein.')
+  const p = pruefeEintrag({ ...e, user_id: u, fahrzeug_id: fid, ohne_fahrzeug: '' }, k.einsatz, k.jetzt, { id: k.wer.id, fuehrung: false, fuerAndere: true }, k.andere || [])
+  if (istFehler(p)) return p
+  const w = p.werte
+  for (const a0 of Array.isArray(k.andere) ? k.andere : []) {
+    const a = a0 && typeof a0 === 'object' ? a0 as Werte : null
+    if (a && txt(a.user_id) === u && txt(a.fahrzeug_id) === fid && txt(a.status) !== 'abgelehnt' && txt(a.id) !== txt(e.id)) {
+      return nein('besatzung_doppelt', 'Diese Person ist auf diesem Fahrzeug schon eingetragen. Ändern kann den Eintrag, wer Einsätze verwaltet.')
+    }
+  }
+  if (!imFuehrerFenster(fenster, w.von, w.bis)) return nein('besatzung_zeit', TEXT_BESATZUNG_ZEIT)
+  if (!karteHat(k.fahrzeuge, fid)) return nein('fahrzeug', 'Dieses Fahrzeug gibt es nicht.')
+  const fahrzeugName = nameVon(k.fahrzeuge![fid], LAENGEN.FAHRZEUG_NAME)
+  const am = pbZeit(k.jetzt)
+  const werName = nameVon(k.wer.name, LAENGEN.PERSON_NAME) || 'Unbekannt'
+  return {
+    ok: true,
+    setzen: {
+      ...w,
+      user_name: nameVon(k.personName, LAENGEN.PERSON_NAME) || 'Unbekannt',
+      fahrzeug_name: fahrzeugName,
+      einsatz_id: txt(k.einsatz && k.einsatz.id),
+      einsatz_nummer: nummerSauber(k.einsatz && k.einsatz.unit),
+      einsatz_stichwort: stichwortKurz(k.einsatz && k.einsatz.keyword),
+      einsatz_beginn: beginnText(k.einsatz),
+      einsatz_probe: istProbe(k.einsatz),
+      geo_im_bereich: false,
+      geo_standort: '',
+      status: 'bestaetigt',
+      quelle: 'gruppenfuehrer',
+      angabe: { ...anwesenheitWerte(w), fahrzeug_name: fahrzeugName },
+      verlauf: [{ am, wer_id: k.wer.id, wer_name: werName, status: 'bestaetigt', selbst: false, gruppenfuehrer: true }],
+      eingetragen_von: k.wer.id,
+      eingetragen_von_name: werName,
+      geprueft_von: k.wer.id,
+      geprueft_von_name: werName,
+      geprueft_am: am,
+      selbst_bestaetigt: false,
+      pruef_grund: '',
+    },
+  }
+}
+
 export interface AenderungKontext {
   /** Der Einsatz, wie er jetzt ist (für die Grenzen der Zeiten) */
   einsatz: Partial<EdEinsatz>
@@ -267,6 +457,43 @@ export interface AenderungKontext {
   andere?: unknown[]
   /** Fahrzeuge, die man wählen kann (wie bei NeuKontext); das bisherige Fahrzeug bleibt auch ohne Eintrag hier gültig */
   fahrzeuge?: Record<string, string> | null
+  /** Wer die Anwesenheit einträgt (Einstellung der Organisation) */
+  modus?: string
+}
+
+export const TEXT_BESATZUNG_OFFEN = 'Eintrag des Gruppenführers geändert, abgelehnt oder entfernt; bitte prüfen.'
+
+/**
+ * Nach einer Änderung am Eintrag eines Führers (abgelehnt, Fahrzeug, Funktion oder Zeit geändert, gelöscht): Seine
+ * Besatzungseinträge, die er selbst bestätigt hat (quelle „gruppenfuehrer“, eingetragen_von und geprueft_von = er,
+ * Status bestätigt) und die nicht mehr in einer seiner Zeiten auf diesem Fahrzeug liegen, gehen zurück auf offen; die
+ * Führung prüft sie dann (Durchsicht 11.12.2026). Was die Führung schon selbst geprüft hat, bleibt. Ergebnis
+ * [{ id, setzen }] mit Vermerk im Verlauf (wer_id leer, wer_name „Responda“).
+ */
+export function besatzungZuruecksetzen(fuehrerId: unknown, fuehrerEintraege: unknown, besatzung: unknown, jetzt: number): {
+  id: string
+  setzen: { status: 'offen'; geprueft_von: ''; geprueft_von_name: ''; geprueft_am: ''; selbst_bestaetigt: false; pruef_grund: ''; verlauf: VerlaufEintrag[] }
+}[] {
+  const aus: ReturnType<typeof besatzungZuruecksetzen> = []
+  const u = txt(fuehrerId)
+  if (!KENNUNG.test(u)) return aus
+  const am = pbZeit(jetzt)
+  for (const x0 of Array.isArray(besatzung) ? besatzung : []) {
+    if (!x0 || typeof x0 !== 'object') continue
+    const x = x0 as Werte
+    if (!KENNUNG.test(txt(x.id))) continue
+    if (txt(x.quelle) !== 'gruppenfuehrer' || txt(x.eingetragen_von) !== u || txt(x.user_id) === u) continue
+    if (txt(x.status) !== 'bestaetigt' || txt(x.geprueft_von) !== u) continue
+    if (imFuehrerFenster(fuehrerFenster(fuehrerEintraege, x.fahrzeug_id, u), x.von, x.bis)) continue
+    aus.push({
+      id: txt(x.id),
+      setzen: {
+        status: 'offen', geprueft_von: '', geprueft_von_name: '', geprueft_am: '', selbst_bestaetigt: false, pruef_grund: '',
+        verlauf: [...verlaufLesen(x.verlauf), { am, wer_id: '', wer_name: 'Responda', status: 'offen' as const, selbst: false, grund: TEXT_BESATZUNG_OFFEN }].slice(-GRENZEN.VERLAUF_MAX),
+      },
+    })
+  }
+  return aus
 }
 
 function verlaufLesen(x: unknown): VerlaufEintrag[] {
@@ -337,6 +564,9 @@ export function aenderungAnwesenheit(alt: Partial<EdAnwesenheit>, eingabe: unkno
     quelle: txt(a.quelle),
     eingetragen_von: txt(a.eingetragen_von),
     eingetragen_von_name: txt(a.eingetragen_von_name),
+    einsatz_probe: wahr(a.einsatz_probe),
+    geo_im_bereich: wahr(a.geo_im_bereich),
+    geo_standort: txt(a.geo_standort),
   }
   const wieBisher = (): AnwesenheitSetzen => {
     const w = anwesenheitWerte(a)
@@ -358,6 +588,7 @@ export function aenderungAnwesenheit(alt: Partial<EdAnwesenheit>, eingabe: unkno
     if (gewuenscht !== 'offen') return nein('status', 'Den Eintrag bestätigt, wer Einsätze verwaltet.')
     const p = pruefeEintrag(gemischt(a), k.einsatz, k.jetzt, { id: k.wer.id, fuehrung: false }, andere)
     if (istFehler(p)) return p
+    if (k.modus === 'gruppenfuehrer' && p.werte.fahrzeug_id && !fuehrungsFunktion(p.werte.funktion)) return nein('modus_gruppenfuehrer', TEXT_MODUS_GF)
     const fn = fahrzeugNameFuer(p.werte.fahrzeug_id)
     if (fn === null) return keinFahrzeug
     return {
@@ -455,9 +686,11 @@ export function aenderungAnwesenheit(alt: Partial<EdAnwesenheit>, eingabe: unkno
 
 /**
  * Löschen (zurückziehen): nur offene Einträge, nur die eigenen oder mit Führung. wer null: Löschen ohne
- * Anfrage (Admin-Oberfläche), dann zählt nur der Status. Geprüfte Einträge sind Nachweise.
+ * Anfrage (Admin-Oberfläche, Löschen eines Probealarms), dann zählt nur der Status; Einträge eines Probealarms gehen
+ * dann immer. Geprüfte Einträge sind Nachweise.
  */
 export function loeschenAnwesenheit(alt: Partial<EdAnwesenheit>, wer: { id: string; fuehrung: boolean } | null): Setzen<Record<string, never>> {
+  if (!wer && alt && typeof alt === 'object' && wahr(alt.einsatz_probe)) return { ok: true, setzen: {} }
   if (txt(alt && alt.status) !== 'offen') return nein('nachweis', 'Geprüfte Einsatzzeiten sind Nachweise und lassen sich nicht löschen.')
   if (wer && !(txt(alt.user_id) === wer.id || wer.fuehrung)) return nein('nicht_eigen', 'Diesen Eintrag kannst du nicht löschen.')
   return { ok: true, setzen: {} }

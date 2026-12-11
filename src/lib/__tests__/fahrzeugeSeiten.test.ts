@@ -206,7 +206,9 @@ describe('Formular einer Fahrt', () => {
     const quelle = readFileSync(new URL('../einsatzdoku/kilometer.ts', import.meta.url), 'utf8')
     const gruende = [...quelle.matchAll(/nein\('([a-z_]+)'/g), ...quelle.matchAll(/kmFehler\('([a-z_]+)'/g)].map(m => m[1])
     // Keine Feldmeldung: Ablehnungen des Änderns und Bestätigens (die Seite zeigt sie allgemein)
-    const allgemein = new Set(['abgeschlossen', 'veraltet', 'unveraenderlich', 'bestaetigen_recht', 'laeuft', 'nur_bestaetigen', 'nur_korrektur', 'nicht_eigen', 'nachweis'])
+    const allgemein = new Set(['abgeschlossen', 'veraltet', 'unveraenderlich', 'bestaetigen_recht', 'laeuft', 'nur_bestaetigen', 'nur_korrektur', 'nicht_eigen', 'nachweis',
+      // Automatische Einsatzfahrten (Owner 10.12.2026): Ausfüllen, Herausnehmen, schon ein Entwurf da
+      'entwurf', 'entwurf_da', 'fehlt', 'fahrzeug_archiviert_entwurf', 'nicht_automatisch', 'bestaetigt', 'ausgefuellt', 'korrigiert', 'recht'])
     const ohne = [...new Set(gruende)].filter(g => !allgemein.has(g) && fahrtFeldVonGrund(g) === 'allgemein')
     expect(gruende.length).toBeGreaterThan(20)
     expect(ohne).toEqual([])
@@ -223,7 +225,7 @@ describe('Fahrzeuge, Einsätze, Jahr', () => {
     expect(vorgabenFuerArt('mtw')).toEqual({ ohne_km: false, pumpe: false })
   })
   it('Einsatz der Fahrt steht immer zur Wahl', () => {
-    const l = [{ id: 'einsatz00000001', nummer: '2612050017', stichwort: 'B 3 Wohnungsbrand', beginn: P('2026-12-05', 14, 3), ende: '', status: 'aktiv' }]
+    const l = [{ id: 'einsatz00000001', nummer: '2612050017', stichwort: 'B 3 Wohnungsbrand', beginn: P('2026-12-05', 14, 3), ende: '', status: 'aktiv', probe: false, fahrzeuge: [] }]
     expect(einsatzWahl(l, { id: 'einsatz00000001' }).length).toBe(1)
     const w = einsatzWahl(l, { id: 'einsatz00000003', nummer: '2611010001' })
     expect(w.map(x => x.id)).toEqual(['einsatz00000003', 'einsatz00000001'])

@@ -47,6 +47,12 @@ describe('vorhanden', () => {
     expect(R.vorhanden(k, '2026-0418')).toBeNull()
     expect(R.vorhanden(k, '')).toBeNull()
   })
+  it('ein Probealarm mit derselben Nummer zählt nie (Durchsicht 11.12.2026)', () => {
+    const k = [{ id: 'p', unit: '2026-0950', herkunft: 'probe' }]
+    expect(R.vorhanden(k, '2026-0950')).toBeNull()
+    expect(R.vorhanden([...k, { id: 'e', unit: '2026 - 0950', herkunft: 'fe2' }], '2026-0950')?.id).toBe('e')
+    expect(R.vorhanden([null, { id: 'd', unit: '2026-0950', herkunft: '' }], '2026-0950')?.id).toBe('d')
+  })
 })
 
 describe('Gleichlauf App und Server', () => {

@@ -7,10 +7,12 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { APP, faelleJeFunktion, gleichlaufFaelle } from './einsatzdokuFaelle'
 import {
-  ANWESENHEIT_STATUS, FAHRT_ARTEN, FAHRZEUG_ARTEN, FUNKTIONEN, GRENZEN, HERKUNFT, LAENGEN, MANGEL_SCHWERE, MANGEL_STATUS, OHNE_FAHRZEUG, QUELLEN,
+  ANWESENHEIT_STATUS, FAHRT_ARTEN, FAHRZEUG_ARTEN, FAHRZEUG_QUELLEN, FUNKTIONEN, GRENZEN, HERKUNFT, LAENGEN, MANGEL_SCHWERE, MANGEL_STATUS, MODI, OHNE_FAHRZEUG,
+  QUELLEN,
 } from '../einsatzdoku/typen'
+import { ALARM_ADRESSE, FE2_PARAMETER } from '../einsatzdoku/alarm'
 import { ALARMTEXT_MAX, STICHWORT_WOERTER } from '../einsatzdoku/alarmtext'
-import { ANWESENHEIT_SERVER_FELDER, WERTE_FELDER } from '../einsatzdoku/anwesenheit'
+import { ANWESENHEIT_PRUEF_FELDER, ANWESENHEIT_SERVER_FELDER, WERTE_FELDER } from '../einsatzdoku/anwesenheit'
 import { BERICHT_TEXTE, BERICHT_ZEILEN, BERICHT_ZEITEN } from '../einsatzdoku/bericht'
 import { ROUTE_MAX, ROUTE_TAGE } from '../einsatzdoku/einsatz'
 import { FAHRZEUG_FELDER } from '../einsatzdoku/fahrzeuge'
@@ -49,11 +51,16 @@ describe('Einsatzdokumentation: Grenzen und Listen in App und Hook gleich', () =
     expect(kopie(R.FAHRZEUG_ARTEN)).toEqual(FAHRZEUG_ARTEN.map(x => x.id))
     expect(kopie(R.MANGEL_SCHWERE)).toEqual(MANGEL_SCHWERE.map(x => x.id))
     expect(kopie(R.MANGEL_STATUS)).toEqual(MANGEL_STATUS.map(x => x.id))
+    expect(kopie(R.MODI)).toEqual(MODI)
+    expect(kopie(R.FAHRZEUG_QUELLEN)).toEqual(FAHRZEUG_QUELLEN)
+    expect(kopie(R.FE2_PARAMETER)).toEqual(FE2_PARAMETER)
+    expect(kopie(R.ALARM_ADRESSE)).toEqual(ALARM_ADRESSE)
   })
 
   it('Feldlisten', () => {
     expect(kopie(R.WERTE_FELDER)).toEqual([...WERTE_FELDER])
     expect(kopie(R.ANWESENHEIT_SERVER_FELDER)).toEqual([...ANWESENHEIT_SERVER_FELDER])
+    expect(kopie(R.ANWESENHEIT_PRUEF_FELDER)).toEqual([...ANWESENHEIT_PRUEF_FELDER])
     expect(kopie(R.FAHRT_FELDER)).toEqual([...FAHRT_FELDER])
     expect(kopie(R.FAHRT_PERSON_FELDER)).toEqual([...FAHRT_PERSON_FELDER])
     expect(kopie(R.FAHRZEUG_FELDER)).toEqual([...FAHRZEUG_FELDER])

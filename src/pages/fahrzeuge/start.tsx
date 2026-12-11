@@ -10,9 +10,9 @@ import type { EdFahrt, EdFahrzeug, EdMangel } from '../../lib/einsatzdoku/typen'
 import { berlinTeile } from '../../lib/einsatzdoku/zeit'
 import { Abschnitt, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import {
-  aufgehobenZuBestaetigen, fahrtenVon, fahrzeugArtName, kette, kmZuPruefen, laufendeFahrten, offeneMaengel, vorgaengerIn, zeitText, zuBestaetigen,
+  aufgehobenZuBestaetigen, entwuerfe, fahrtenVon, fahrzeugArtName, kette, kmZuPruefen, laufendeFahrten, offeneMaengel, vorgaengerIn, zeitText, zuBestaetigen,
 } from './rechnung'
-import { FahrtZeile, FahrzeugZeile, KeineVerbindung, LAGE_NAME, MangelZeile, NichtEingerichtet, Sym, ZeilenSym, type FzProps } from './teile'
+import { darfEntwurf, FahrtZeile, FahrzeugZeile, KeineVerbindung, LAGE_NAME, MangelZeile, NichtEingerichtet, Sym, ZeilenSym, type FzProps } from './teile'
 
 /** Wohin „Beenden“ führt: die eigene Fahrt direkt ändern, sonst (Verwaltung) als Korrektur. alle: die geladenen Fahrten (Kette). */
 export function beendenZiel(f: WirksameFahrt, wer: FzProps['wer'], alle: Partial<EdFahrt>[] = []): { seite: string; p: Record<string, string> } | null {
@@ -53,6 +53,8 @@ export function Start(p: FzProps) {
     </div>
   )
   const eigeneLaufend = laufendeFahrten(d.wirksame, wer.id)
+  // Automatische Einsatzfahrten, die diese Person ausfüllen darf (Kilometer fehlen)
+  const offeneEntwuerfe = entwuerfe(d.wirksame).filter(f => darfEntwurf(p, f))
   const offen = offeneMaengel(d.maengel)
   const zuPruefen = verwalten ? kmZuPruefen(d.wirksame).length + zuBestaetigen(d.wirksame, d.fahrzeugeAlle).length + aufgehobenZuBestaetigen(d.fahrtenListe).length : 0
   const archiv = d.fahrzeugeMitArchiv.filter(f => f.archiviert)
@@ -73,6 +75,16 @@ export function Start(p: FzProps) {
         {eigeneLaufend.length > 0 && <>
           <Abschnitt titel={eigeneLaufend.length === 1 ? 'Deine laufende Fahrt' : 'Deine laufenden Fahrten'} rechts={eigeneLaufend.length > 1 ? eigeneLaufend.length : undefined} />
           <LaufendeListe p={p} liste={eigeneLaufend} mitFahrzeug />
+        </>}
+        {offeneEntwuerfe.length > 0 && <>
+          <Abschnitt titel="Einsatzfahrten ohne Kilometer" rechts={offeneEntwuerfe.length} />
+          <div className="bv-flaeche">
+            {offeneEntwuerfe.slice(0, 10).map(f => (
+              <FahrtZeile key={f.id} f={f} fz={d.fahrzeugVon(f.fahrzeug_id)} mitFahrzeug onClick={() => oeffne('fahrt', { id: f.id })}
+                knopf={<button type="button" className="fz-mini voll" onClick={() => oeffne('fahrt-bearbeiten', { id: f.id })}>Nachtragen</button>} />
+            ))}
+          </div>
+          <Hinweis>Automatisch angelegt, weil das Fahrzeug am Einsatz war. Kilometer nachtragen, oder auf der Fahrt „Herausnehmen“, wenn es nicht gefahren ist.</Hinweis>
         </>}
         <Abschnitt titel="Fahrzeuge" rechts={d.fahrzeuge.length || undefined} />
         {d.fahrzeuge.length === 0 ? (

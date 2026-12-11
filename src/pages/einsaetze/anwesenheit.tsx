@@ -2,6 +2,10 @@
 // auch für andere) und Prüfen durch die Führung (bestätigen, korrigieren, ablehnen, zurück auf offen).
 // Owner 05.12.2026: Führungskräfte dürfen ihre eigene Einsatzzeit selbst bestätigen; der Eintrag trägt dann
 // sichtbar „selbst bestätigt“ (setzt der Server). Rechnung: src/lib/einsatzdoku/anwesenheit.ts (Zwilling im Hook).
+// Owner 10.12.2026: Im Modus „gruppenfuehrer“ trägt man sich ohne Führung selbst nur als Führer eines Fahrzeugs oder
+// ohne Fahrzeug ein; danach geht es weiter zu „Besatzung eintragen“. Standortprüfung beim eigenen Eintrag: Die App
+// fragt den Standort des Telefons einmal ab und schickt ihn mit (geraeteStandort, mitStandort); geprüft wird am
+// Server, gespeichert wird nie die Position, nur „im Bereich“ und der Name des Standorts.
 import React, { useEffect, useMemo, useState } from 'react'
 import { pb } from '../../lib/pocketbase'
 import { newId } from '../../lib/ids'
@@ -14,9 +18,16 @@ import { datumBerlin, einsatzBeginn, eingabeAlsPb, fuerEingabe, vorbelegung, zei
 import { dauerText } from '../../lib/einsatzdoku/stunden'
 import { beginnText } from '../../lib/einsatzdoku/einsatz'
 import { Abschnitt, Auswahl, Feld, Hinweis, Leiste, SchalterZeile, Seite } from '../benutzer/bausteine'
-import { eintraegeDesEinsatzes, eintragLesen, type Mitglied } from './daten'
-import { beginnAnzeige, feldVonGrund, kurzAlsEinsatz, kurzAusEintrag, kurzTitel, zeitpunktText, zeitraumText, type FormFeld } from './rechnung'
-import { NichtEingerichtet, STATUS_NAME, type EzProps } from './teile'
+import { eintraegeDesEinsatzes, eintragLesen, geraeteStandort, mitStandort, type Mitglied } from './daten'
+import {
+  beginnAnzeige, bereichVon, einsatzFahrzeuge, eintragIstProbe, fahrzeugeAmEinsatzZuerst, feldVonGrund, istFuehrerFunktion, istProbe, kurzAlsEinsatz,
+  kurzAusEintrag, kurzTitel, vomGruppenfuehrer, zeitpunktText, zeitraumText, type FormFeld,
+} from './rechnung'
+import { geoFehlerText, standorteText } from './einstellung'
+import { NichtEingerichtet, ProbeBand, STATUS_NAME, type EzProps } from './teile'
+
+/** Der Satz des Servers im Modus „gruppenfuehrer“ (TEXT_MODUS_GF in pb_hooks/einsatzdoku-regeln.js) */
+const TEXT_MODUS_GF = 'In deiner Organisation trägt der Führer eines Fahrzeugs die Besatzung ein. Selbst eintragen kannst du dich als Führer eines Fahrzeugs oder ohne Fahrzeug.'
 
 // ── Werte eines Eintrags im Formular ─────────────────────────────────────────────────────────────
 
@@ -63,11 +74,13 @@ function eingabeVon(f: WerteForm, vorher?: { von?: string; bis?: string } | null
 type Fehler = { feld: FormFeld; text: string } | null
 
 /** Fahrzeug, Funktion, Atemschutz, Zeiten und Bemerkung. Zeitfehler stehen sofort da, der Rest nach dem ersten Speichern. */
-function WerteFelder({ f, setF, fahrzeuge, fahrzeugeFehlen, fehler, zeitFehler, altFahrzeug, mitBemerkung = true }: {
+function WerteFelder({ f, setF, fahrzeuge, fahrzeugeFehlen, fehler, zeitFehler, altFahrzeug, mitBemerkung = true, amEinsatz = [] }: {
   f: WerteForm; setF: (f: WerteForm) => void; fahrzeuge: EdFahrzeug[]; fahrzeugeFehlen: boolean; fehler: Fehler; zeitFehler: string
   altFahrzeug?: { id: string; name: string } | null; mitBemerkung?: boolean
+  /** Fahrzeuge am Einsatz (aus FE2, dem Probealarm oder der Anwesenheit): stehen vorn und sind markiert */
+  amEinsatz?: string[]
 }) {
-  const liste = [...fahrzeuge]
+  const liste = fahrzeugeAmEinsatzZuerst([...fahrzeuge], amEinsatz)
   if (altFahrzeug?.id && !liste.some(x => x.id === altFahrzeug.id)) liste.push({ id: altFahrzeug.id, name: altFahrzeug.name || 'Fahrzeug' })
   const fe = (feld: FormFeld) => (fehler?.feld === feld ? fehler.text : undefined)
   const dauer = (() => {
@@ -80,7 +93,7 @@ function WerteFelder({ f, setF, fahrzeuge, fahrzeugeFehlen, fehler, zeitFehler, 
         <div className="bv-segmente ez-wahl" role="group" aria-label="Fahrzeug">
           {liste.map(x => (
             <button key={x.id} type="button" className="bv-seg" aria-pressed={f.fahrzeug_id === x.id} onClick={() => setF({ ...f, fahrzeug_id: x.id, ohne_fahrzeug: '' })}>
-              {x.name}{x.funkrufname && <small>{x.funkrufname}</small>}
+              {x.name}{x.funkrufname && <small>{x.funkrufname}</small>}{amEinsatz.includes(x.id) && <em>am Einsatz</em>}
             </button>
           ))}
           {OHNE_FAHRZEUG.map(o => (
@@ -185,7 +198,7 @@ export function DabeiSeite(p: EzProps & { a: DabeiParameter }) {
   return <DabeiForm key={`${a.einsatzId}:${alt?.id || ''}:${a.person}`} {...p} einsatz={einsatz} alt={alt} />
 }
 
-function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: EzProps & { a: DabeiParameter; einsatz: EdEinsatz; alt: EdAnwesenheit | null }) {
+function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, alt }: EzProps & { a: DabeiParameter; einsatz: EdEinsatz; alt: EdAnwesenheit | null }) {
   const uid = user?.id || ''
   const [kennung] = useState(() => newId())
   const fuer = a.fuer && r.fuehrung && !alt
@@ -208,6 +221,9 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
   const [andereFremd, setAndereFremd] = useState<EdAnwesenheit[]>([])
   const [mitglieder, setMitglieder] = useState<Mitglied[]>([])
   const [rollen, setRollen] = useState<{ user_id: string; rolle?: string }[]>([])
+  /** Standortprüfung: Standort wird gerade bestimmt; Hinweis, wenn das Telefon keinen Standort gibt */
+  const [ortet, setOrtet] = useState(false)
+  const [geoHinweis, setGeoHinweis] = useState('')
 
   // Für andere: alle Einträge des Einsatzes (Überschneidung) und die Mitglieder
   useEffect(() => {
@@ -228,6 +244,15 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
   }, [rollen, person, funktionAngefasst])
 
   const andere = fuer ? andereFremd : d.eigene.filter(x => x.einsatz_id === einsatz.id)
+  const roh = d.einsatzRoh(einsatz.id)
+  const probe = istProbe(roh) || (!!alt && eintragIstProbe(alt, d.probeIds))
+  const amEinsatz = useMemo(() => einsatzFahrzeuge(roh, d.fahrzeugeAlle).fahrzeuge.map(x => x.id), [roh, d.fahrzeugeAlle])
+  // Gruppenführer-Modus: ohne Führung selbst nur als Führer eines Fahrzeugs oder ohne Fahrzeug (der Server prüft dasselbe)
+  const gfModus = d.einstellungen.modus === 'gruppenfuehrer'
+  const gfSperre = gfModus && !r.fuehrung && selbst && !!f.fahrzeug_id && !!f.funktion && !istFuehrerFunktion(f.funktion)
+  // Standortprüfung nur für den neuen eigenen Eintrag ohne Führung (wie am Server)
+  const geo = d.einstellungen.geofence
+  const geoNoetig = !alt && selbst && !r.fuehrung && geo.an
   const { eingabe, lesefehler } = eingabeVon(f, alt)
   const eingabeVoll = { ...eingabe, id: alt?.id || kennung, einsatz_id: einsatz.id, user_id: person }
   const wer = { id: uid, fuehrung: r.fuehrung }
@@ -250,11 +275,21 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
       if (lesefehler) { setFehler({ feld: 'zeit', text: lesefehler }); return }
       const pr = pruefeEintrag(eingabeVoll, einsatz, Date.now(), wer, andere)
       if (istFehler(pr)) { setFehler({ feld: feldVonGrund(pr.grund), text: pr.fehler }); return }
+      if (gfSperre) { setFehler({ feld: 'funktion', text: TEXT_MODUS_GF }); return }
       const status = !alt && r.fuehrung && bestaetigen ? 'bestaetigt' : 'offen'
       plan = planeEintrag({
         id: alt?.id || kennung, neu: !alt, organization_id: d.org, einsatz_id: einsatz.id, werte: pr.werte, status,
         ausProtokoll: a.protokoll && person === a.person,
       })
+      if (geoNoetig) {
+        // Einmal abfragen, nur mitschicken; nie speichern oder merken
+        setGeoHinweis('')
+        setOrtet(true)
+        const g = await geraeteStandort()
+        setOrtet(false)
+        if ('fehler' in g) { setGeoHinweis(geoFehlerText(g.fehler)); d.melden(geoFehlerText(g.fehler), true); return }
+        plan = mitStandort(plan, g.pos)
+      }
     }
     const status = plan[0].body.status
     const text = alt ? 'Gespeichert.'
@@ -265,7 +300,14 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
     setGesendet(null)
     if (res === 'ok') {
       if (selbst && f.funktion) funktionMerken(uid, f.funktion)
-      zurueck()
+      // Wer im Gruppenführer-Modus ein Fahrzeug führt, trägt gleich die Besatzung ein
+      if (!alt && selbst && gfModus && f.fahrzeug_id && istFuehrerFunktion(f.funktion)) {
+        ersetze('besatzung', { id: einsatz.id })
+        d.melden('Eingetragen. Jetzt die Besatzung deines Fahrzeugs eintragen.')
+      } else zurueck()
+    } else if (res === 'fehler' && !alt && selbst) {
+      // Abgelehnt (etwa außerhalb des Bereichs oder Einstellungen geändert): Einstellungen neu holen
+      void d.ladeEinstellungen()
     }
   }
 
@@ -284,8 +326,11 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
   return (
     <Seite titel={alt ? 'Dein Eintrag' : fuer ? 'Person eintragen' : 'Ich war dabei'} unter={kurzTitel({ nummer: einsatz.unit, stichwort: einsatz.keyword })} zurueck={zurueck}
       leiste={<Leiste titel={fuer ? (personName(person) || 'Person wählen') : kurzTitel({ nummer: einsatz.unit, stichwort: einsatz.keyword })} unter={unterTitel || orgName}
-        knopf={gesendet ? 'Erneut senden' : alt ? 'Speichern' : 'Eintragen'} onClick={() => { void speichern() }} laeuft={d.busy} />}>
-      <fieldset disabled={!!gesendet || d.busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        knopf={gesendet ? 'Erneut senden' : alt ? 'Speichern' : 'Eintragen'} onClick={() => { void speichern() }} laeuft={d.busy || ortet}
+        laeuftText={ortet ? 'Standort …' : undefined} />}>
+      {probe && <ProbeBand />}
+      {gfModus && !r.fuehrung && selbst && !alt && <Hinweis oben>{TEXT_MODUS_GF} Führst du ein Fahrzeug, trägst du danach seine Besatzung ein.</Hinweis>}
+      <fieldset disabled={!!gesendet || d.busy || ortet} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {fuer && (
           <Feld label="Person" gruppe erst fehler={fehlerAnzeige?.feld === 'person' ? fehlerAnzeige.text : undefined}>
             <Auswahl value={person} onChange={v => { setPerson(v); setFehler(null); if (v === uid) setBestaetigen(false) }} label="Person">
@@ -297,8 +342,9 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
         )}
         <div style={fuer ? { marginTop: 16 } : undefined}>
           <WerteFelder f={f} setF={setzeWerte} fahrzeuge={d.fahrzeuge} fahrzeugeFehlen={d.fahrzeugeStand === 'fehlt'} fehler={fehlerAnzeige} zeitFehler={zeitFehler}
-            altFahrzeug={alt?.fahrzeug_id ? { id: alt.fahrzeug_id, name: alt.fahrzeug_name || '' } : null} />
+            altFahrzeug={alt?.fahrzeug_id ? { id: alt.fahrzeug_id, name: alt.fahrzeug_name || '' } : null} amEinsatz={amEinsatz} />
         </div>
+        {gfSperre && fehlerAnzeige?.feld !== 'funktion' && <p className="bv-hinweis" role="status">Mit Fahrzeug trägst du dich als dessen Führer ein (etwa Gruppenführer oder Fahrzeugführer). Sonst trägt dich der Führer deines Fahrzeugs ein.</p>}
         {r.fuehrung && !alt && (
           <div className="bv-feld">
             <div className="bv-flaeche">
@@ -308,6 +354,12 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
           </div>
         )}
       </fieldset>
+      {geoNoetig && (
+        <div className="ez-geo" role="note">
+          <b>Standortprüfung.</b> Beim Eintragen fragt Responda einmal den Standort deines Telefons ab; eintragen geht nur in der Nähe von {standorteText(geo.standorte)}. Gespeichert wird nur, dass du im Bereich warst, nie die Position.
+        </div>
+      )}
+      {geoHinweis && <p className="bv-fehltext" role="alert">{geoHinweis}</p>}
       {!r.fuehrung && !alt && nachtragBis && <Hinweis>Selbst eintragen geht bis {nachtragBis}. Danach hilft, wer Einsätze verwaltet.</Hinweis>}
       {alt && (
         <>
@@ -328,12 +380,12 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, a, einsatz, alt }: Ez
 }
 
 /** Ein geprüfter eigener Eintrag zum Lesen (die Einsatzkraft ändert ihn nicht mehr). */
-function EintragAnsicht({ zurueck, oeffne, r, e }: EzProps & { e: EdAnwesenheit }) {
+function EintragAnsicht({ d, zurueck, oeffne, r, e }: EzProps & { e: EdAnwesenheit }) {
   const z = zustand(e)
   const k = kurzAusEintrag(e)
   return (
     <Seite titel="Dein Eintrag" unter={kurzTitel(k)} zurueck={zurueck}
-      reiter={<div className="ez-kopfzeile"><span className="ez-pille">{STATUS_NAME[z]}{selbstBestaetigt(e) ? ', selbst bestätigt' : ''}</span></div>}>
+      reiter={<div className="ez-kopfzeile">{eintragIstProbe(e, d.probeIds) && <span className="ez-pille probe">Probe</span>}<span className="ez-pille">{STATUS_NAME[z]}{selbstBestaetigt(e) ? ', selbst bestätigt' : ''}</span></div>}>
       <Abschnitt titel={z === 'korrigiert' ? 'Gilt (korrigiert)' : 'Werte'} erst />
       <div className="bv-flaeche"><WerteListe w={e} vergleich={z === 'korrigiert' ? e.angabe : null} bemerkung={e.bemerkung} /></div>
       {z === 'korrigiert' && e.angabe && <>
@@ -346,6 +398,8 @@ function EintragAnsicht({ zurueck, oeffne, r, e }: EzProps & { e: EdAnwesenheit 
         {e.geprueft_am && <p>am {zeitpunktText(e.geprueft_am)} Uhr</p>}
         {z === 'abgelehnt' && e.pruef_grund && <p>Grund: {e.pruef_grund}</p>}
         {selbstBestaetigt(e) && <p>Selbst bestätigt: Die Führungskraft hat ihre eigene Zeit bestätigt.</p>}
+        {vomGruppenfuehrer(e) && <p>Vom Gruppenführer eingetragen{e.eingetragen_von_name ? ` (${e.eingetragen_von_name})` : ''}; gilt sofort als bestätigt.</p>}
+        {bereichVon(e as unknown as Record<string, unknown>) && <p>Beim Eintragen im Bereich {bereichVon(e as unknown as Record<string, unknown>)}.</p>}
       </div>
       <Hinweis>Geprüfte Einsatzzeiten sind Nachweise und lassen sich nicht mehr ändern.</Hinweis>
       {r.fuehrung && (
@@ -440,12 +494,13 @@ function PruefInhalt({ d, user, zurueck, e, andere }: EzProps & { e: EdAnwesenhe
 
   return (
     <Seite titel={e.user_name || 'Einsatzzeit'} unter={kurzTitel(kurzAusEintrag(e))} zurueck={zurueck}
-      reiter={<div className="ez-kopfzeile"><span className="ez-pille">{STATUS_NAME[z]}{selbstBestaetigt(e) ? ', selbst bestätigt' : ''}</span>{e.einsatz_nummer && <span className="ez-pille">Nr. {e.einsatz_nummer}</span>}</div>}
+      reiter={<div className="ez-kopfzeile">{eintragIstProbe(e, d.probeIds) && <span className="ez-pille probe">Probe</span>}<span className="ez-pille">{STATUS_NAME[z]}{selbstBestaetigt(e) ? ', selbst bestätigt' : ''}</span>{e.einsatz_nummer && <span className="ez-pille">Nr. {e.einsatz_nummer}</span>}</div>}
       leiste={<Leiste titel={e.user_name || 'Einsatzzeit'} unter={gleich ? 'Werte wie angegeben' : 'Werte geändert: wird „korrigiert“'} knopf={gleich ? 'Bestätigen' : 'Korrigiert speichern'} onClick={() => { void bestaetigen() }} laeuft={d.busy} />}>
       {eigen && <Hinweis oben>Das ist dein eigener Eintrag. Bestätigst du ihn, wird er sichtbar als „selbst bestätigt“ vermerkt.</Hinweis>}
       <Abschnitt titel={e.quelle === 'selbst' ? 'Angabe der Person' : 'Angabe beim Eintragen'} erst={!eigen} />
       <div className="bv-flaeche"><WerteListe w={angabe} bemerkung={e.bemerkung} /></div>
-      {e.quelle !== 'selbst' && e.eingetragen_von_name && <Hinweis>Eingetragen von {e.eingetragen_von_name}{e.quelle === 'protokoll' ? ' (laut Protokoll dabei)' : ''}.</Hinweis>}
+      {e.quelle !== 'selbst' && e.eingetragen_von_name && <Hinweis>{vomGruppenfuehrer(e) ? `Vom Gruppenführer eingetragen (${e.eingetragen_von_name}); der Eintrag galt sofort als bestätigt.` : `Eingetragen von ${e.eingetragen_von_name}${e.quelle === 'protokoll' ? ' (laut Protokoll dabei)' : ''}.`}</Hinweis>}
+      {bereichVon(e as unknown as Record<string, unknown>) && <Hinweis>Beim Eintragen im Bereich {bereichVon(e as unknown as Record<string, unknown>)} (Standort des Telefons, eine Hürde, kein Beweis).</Hinweis>}
 
       <Abschnitt titel="Prüfen" />
       <fieldset disabled={d.busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>

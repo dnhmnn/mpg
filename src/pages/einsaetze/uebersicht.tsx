@@ -2,6 +2,7 @@
 // Paket 7): je Person Einsätze, Stunden bestätigt und offen, Atemschutz, Überschneidungen; je Monat Einsätze und
 // Personenstunden; Export als CSV; je Person die Bescheinigung für den Arbeitgeber zum Drucken (Datum, Zeiten,
 // Nummer; ohne Stichwort und Ort). Rechnung: src/lib/einsatzdoku/stunden.ts. Am Rechner Tabelle, am Telefon Zeilen.
+// Einträge von Probealarmen zählen nirgends (ohneProbe; Owner 10.12.2026).
 import React, { useEffect, useMemo, useState } from 'react'
 import { pb } from '../../lib/pocketbase'
 import { herunterladen } from '../../lib/csv'
@@ -14,7 +15,7 @@ import { Abschnitt, Feld, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { eintragLesen, nichtEingerichtet, type Stand } from './daten'
 import { bescheinigungHtml } from './druck'
 import { EinsatzZeilen } from './kraft'
-import { bescheinigungZeitraum, stundenKurz } from './rechnung'
+import { bescheinigungZeitraum, ohneProbe, stundenKurz } from './rechnung'
 import { KeineVerbindung, NichtEingerichtet, Sym, type EzProps } from './teile'
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
@@ -53,7 +54,10 @@ function JahrWahl({ jahr, wechsel }: { jahr: number; wechsel: (j: number) => voi
 
 export function Uebersicht(p: EzProps & { jahr: number; person: string }) {
   const { d, orgName, zurueck, ersetze, oeffne, jahr, person } = p
-  const { eintraege, stand, neu } = useJahr(d.org, jahr, d.version)
+  const jahrDaten = useJahr(d.org, jahr, d.version)
+  const { stand, neu } = jahrDaten
+  // Probealarme zählen in keiner Stunden-Übersicht, CSV oder Bescheinigung (Owner 10.12.2026)
+  const eintraege = useMemo(() => ohneProbe(jahrDaten.eintraege, d.probeIds), [jahrDaten.eintraege, d.probeIds])
   const [namen, setNamen] = useState<Record<string, string>>({})
   useEffect(() => { void d.mitgliederLaden().then(l => setNamen(Object.fromEntries(l.map(m => [m.id, m.name])))) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const u = useMemo(() => uebersicht(eintraege, jahr, namen), [eintraege, jahr, namen])

@@ -859,6 +859,17 @@ export default function Supervisor() {
             }}
           >{t.label}</button>
         ))}
+        {/* Probealarm (Owner 10.12.2026): eigene Seite, derselbe Weg wie ein Alarm aus FE2, nur ohne Schlüssel */}
+        <button
+          onClick={() => navigate('/supervisor/probealarm')}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer',
+            fontFamily: 'inherit', fontWeight: 700,
+            fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.1em',
+            color: 'var(--warm-gray)', borderTop: '2px solid transparent',
+            padding: '12px 14px', whiteSpace: 'nowrap', flexShrink: 0,
+          }}
+        >Probealarm</button>
       </div>
 
       {tab === 'orgs' && <div style={{

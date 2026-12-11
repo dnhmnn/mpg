@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  ANWESENHEIT_STATUS, FAHRT_ARTEN, FAHRZEUG_ARTEN, FUNKTIONEN, HERKUNFT, LAENGEN, MANGEL_SCHWERE, MANGEL_STATUS, OHNE_FAHRZEUG, QUELLEN,
+  ANWESENHEIT_STATUS, FAHRT_ARTEN, FAHRZEUG_ARTEN, FUNKTIONEN, HERKUNFT, LAENGEN, MANGEL_SCHWERE, MANGEL_STATUS, MODI, OHNE_FAHRZEUG, QUELLEN,
 } from '../einsatzdoku/typen'
 
 const SKRIPT = readFileSync(new URL('../../../scripts/einsatzdoku-einrichten.py', import.meta.url), 'utf8')
@@ -89,6 +89,7 @@ describe('Einrichtungsskript der Einsatzdokumentation', () => {
     expect(liste('FAHRZEUG_ARTEN')).toEqual(FAHRZEUG_ARTEN.map((f) => f.id))
     expect(liste('MANGEL_SCHWERE')).toEqual(MANGEL_SCHWERE.map((f) => f.id))
     expect(liste('MANGEL_STATUS')).toEqual(MANGEL_STATUS.map((f) => f.id))
+    expect(liste('MODI')).toEqual([...MODI])
   })
 
   it('Feldlängen am Server mindestens so groß wie die Grenzen der Rechnung', () => {
@@ -117,6 +118,7 @@ describe('Einrichtungsskript der Einsatzdokumentation', () => {
     expect(laenge('fahrzeuge', 'bemerkung')).toBeGreaterThanOrEqual(LAENGEN.FAHRZEUG_BEMERKUNG)
     expect(laenge('fahrzeug_maengel', 'beschreibung')).toBeGreaterThanOrEqual(LAENGEN.MANGEL_MAX)
     expect(laenge('fahrzeug_maengel', 'notiz')).toBeGreaterThanOrEqual(LAENGEN.MANGEL_NOTIZ)
+    expect(laenge('einsatz_anwesenheit', 'geo_standort')).toBeGreaterThanOrEqual(LAENGEN.GEO_NAME)
     for (const [f, n] of [['strasse', LAENGEN.STRASSE], ['hausnummer', LAENGEN.HAUSNUMMER], ['plz', LAENGEN.PLZ], ['ort', LAENGEN.ORT],
       ['ortsteil', LAENGEN.ORTSTEIL], ['objekt', LAENGEN.OBJEKT], ['ort_zusatz', LAENGEN.ORT_ZUSATZ], ['adresse_alt', LAENGEN.ADRESSE_ALT],
       ['lage', LAENGEN.LAGE], ['massnahmen', LAENGEN.MASSNAHMEN]] as const) {
@@ -126,9 +128,13 @@ describe('Einrichtungsskript der Einsatzdokumentation', () => {
 
   it('setzt Regeln für alle Sammlungen; gesperrt heißt null, nie leer', () => {
     const r = zielRegeln()
-    expect(Object.keys(r).sort()).toEqual(['einsaetze', 'einsatz_anwesenheit', 'einsatz_berichte', 'einsatz_personen', 'fahrten', 'fahrzeug_maengel', 'fahrzeuge'])
+    expect(Object.keys(r).sort()).toEqual(['einsaetze', 'einsatz_anwesenheit', 'einsatz_berichte', 'einsatz_einstellungen', 'einsatz_personen', 'fahrten', 'fahrzeug_maengel', 'fahrzeuge'])
     for (const [s, regeln] of Object.entries(r)) for (const [k, v] of Object.entries(regeln)) expect(v, `${s}.${k}`).not.toBe('')
-    for (const s of ['einsatz_berichte', 'fahrzeuge', 'fahrten', 'fahrzeug_maengel']) expect(r[s].deleteRule, s).toBeNull()
+    for (const s of ['einsatz_berichte', 'fahrzeuge', 'fahrzeug_maengel']) expect(r[s].deleteRule, s).toBeNull()
+    // Einstellungen (Standorte, Hash des FE2-Schlüssels) nur über die Routen des Hooks
+    expect(Object.values(r.einsatz_einstellungen)).toEqual([null, null, null, null, null])
+    // Fahrten löschen nur als automatischer, unbestätigter Entwurf (wer darf, prüft der Hook)
+    expect(r.fahrten.deleteRule).toContain('automatisch = true && entwurf = true && bestaetigt_am = ""')
     // Jede gesetzte Regel verlangt ein aktives Konto ohne Teilnehmende und die eigene Organisation
     for (const [s, regeln] of Object.entries(r)) {
       for (const [k, v] of Object.entries(regeln)) {
@@ -143,7 +149,7 @@ describe('Einrichtungsskript der Einsatzdokumentation', () => {
       expect(r.einsatz_berichte[k]).not.toContain('dashboard')
     }
     // Einsatzkräfte lesen nur die eigenen Einsatzzeiten
-    expect(r.einsatz_anwesenheit.listRule).toContain('(user_id = @request.auth.id || @request.auth.supervisor = true')
+    expect(r.einsatz_anwesenheit.listRule).toContain('(user_id = @request.auth.id || (quelle = "gruppenfuehrer" && eingetragen_von = @request.auth.id) || @request.auth.supervisor = true')
   })
 
   it('die Regeln stehen wörtlich in docs/pocketbase-regeln.md', () => {
@@ -160,7 +166,7 @@ describe('Einrichtungsskript der Einsatzdokumentation', () => {
       ['einsatz_anwesenheit', 'createRule', 'einsatz_anwesenheit Create'], ['einsatz_anwesenheit', 'updateRule', 'einsatz_anwesenheit Update'],
       ['einsatz_anwesenheit', 'deleteRule', 'einsatz_anwesenheit Delete'],
       ['fahrten', 'listRule', 'fahrten List/Search und View'], ['fahrten', 'viewRule', 'fahrten List/Search und View'],
-      ['fahrten', 'createRule', 'fahrten Create'], ['fahrten', 'updateRule', 'fahrten Update'],
+      ['fahrten', 'createRule', 'fahrten Create'], ['fahrten', 'updateRule', 'fahrten Update'], ['fahrten', 'deleteRule', 'fahrten Delete'],
       ['fahrzeug_maengel', 'listRule', 'fahrzeug_maengel List/Search und View'], ['fahrzeug_maengel', 'viewRule', 'fahrzeug_maengel List/Search und View'],
       ['fahrzeug_maengel', 'createRule', 'fahrzeug_maengel Create'], ['fahrzeug_maengel', 'updateRule', 'fahrzeug_maengel Update'],
       ['einsatz_personen', 'listRule', 'einsatz_personen List/Search und View'], ['einsatz_personen', 'viewRule', 'einsatz_personen List/Search und View'],

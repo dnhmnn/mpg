@@ -2,15 +2,16 @@
 // Liste führt): Überblick (Status, Alarm und Ende, Organisationen, Protokolle, Produktausgaben, CIRS, Löschen),
 // Anwesenheit (Stärke, Einträge je Fahrzeug, bestätigen, „Laut Protokoll dabei“), Fahrzeuge (Fahrten des
 // Einsatzes) und Bericht (Einsatzort, Zeiten, Lage, Maßnahmen, Karte auf Tippen).
-// Owner 22.11.2026 (Einsätze) und 05.12.2026 (Einsatzdokumentation).
+// Owner 22.11.2026 (Einsätze) und 05.12.2026 (Einsatzdokumentation). Owner 10.12.2026: Herkunft FE2 und Probe im
+// Kopf, Fahrzeuge am Einsatz mit Funkrufnamen, automatische Einsatzfahrten als Entwurf, „Besatzung eintragen“ im
+// Gruppenführer-Modus, Probealarm löschen (Leitung, Supervisor) samt Einträgen und automatischen Fahrten.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { appFrei } from '../../lib/freigabe'
 import { pb } from '../../lib/pocketbase'
 import { pbOptionen } from '../../lib/mpg/schreiben'
 import { planePruefung, staerke, vorschlaege, zustand } from '../../lib/einsatzdoku/anwesenheit'
-import { einsatzLoeschen } from '../../lib/einsatzdoku/einsatz'
 import { tausender } from '../../lib/einsatzdoku/text'
-import { istFehler, type EdAnwesenheit } from '../../lib/einsatzdoku/typen'
+import type { EdAnwesenheit } from '../../lib/einsatzdoku/typen'
 import type { WirksameFahrt } from '../../lib/einsatzdoku/kilometer'
 import { funktionName } from '../../lib/einsatzdoku/anwesenheit'
 import { Abschnitt, Auswahl, Hinweis, Icon, Seite } from '../benutzer/bausteine'
@@ -21,9 +22,12 @@ import {
   organisationenLesen, titel, verknuepfen, verknuepfungenLesen, zugeordnet, type Einsatz, type EinsatzStatus, type VerknuepfungArt,
 } from './logik'
 import { eintraegeDesEinsatzes, fahrtenZum, nichtEingerichtet, type Mitglied, type Stand } from './daten'
-import { jeFahrzeug, zeitpunktText, zeitraumText } from './rechnung'
+import {
+  darfProbeLoeschen, einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, herkunftMarke, istProbe, jeFahrzeug, loeschenPruefen, zeitpunktText, zeitraumText,
+} from './rechnung'
+import { istEntwurf } from '../fahrzeuge/rechnung'
 import { BerichtTeil } from './bericht'
-import { EintragMarke, KeineVerbindung, NichtEingerichtet, Strich, type EzProps } from './teile'
+import { EintragMarke, FahrzeugeAmEinsatz, KeineVerbindung, NichtEingerichtet, ProbeBand, Strich, type EzProps } from './teile'
 
 interface EinsatzPerson { id: string; einsatz_id: string; user_id: string; rolle?: string; expand?: { user_id?: { id: string; name: string } } }
 interface Dok { id: string; title?: string; status: string; payload?: unknown; created: string }
@@ -84,9 +88,11 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
   useEffect(() => { void ladeEintraege() }, [ladeEintraege, d.version])
 
   const offen = eintraege.filter(e => zustand(e) === 'offen').length
+  const marke = herkunftMarke(einsatz as unknown as Record<string, unknown>)
   const reiter = (
     <>
       <div className="ez-kopfzeile">
+        {marke && <span className={`ez-pille${marke === 'Probe' ? ' probe' : ''}`}>{marke === 'FE2' ? 'Aus FE2' : 'Probe'}</span>}
         <span className="ez-pille">{STATUS_TEXT[einsatz.status] || einsatz.status}</span>
         {datumText(einsatz.alarm_am || einsatz.datum, !!einsatz.alarm_am) && <span className="ez-pille">{datumText(einsatz.alarm_am || einsatz.datum, !!einsatz.alarm_am)}</span>}
         {zeitpunktText(einsatz.ende_am) && <span className="ez-pille">Ende {zeitpunktText(einsatz.ende_am)}</span>}
@@ -105,6 +111,7 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
     <Seite titel={titel(einsatz)} unter={[einsatz.keyword && einsatz.unit ? `Nr. ${einsatz.unit}` : '', orgName].filter(Boolean).join(' · ')} zurueck={zurueck} zurueckLabel="Zurück zu den Einsätzen"
       rechts={<button type="button" className="bv-rund" aria-label="Einsatz bearbeiten" title="Bearbeiten" onClick={() => oeffne('bearbeiten', { id: einsatz.id })}><svg className="bv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg></button>}
       reiter={reiter}>
+      {marke === 'Probe' && <ProbeBand text="Probealarm: zählt in keiner Stunden-Übersicht, Bescheinigung oder Statistik. Leitung und Supervisor löschen ihn samt Einträgen und automatischen Fahrten." />}
       {teil === 'ueberblick' && <Ueberblick {...p} protokolle={protokolle} ausgaben={ausgaben} cirs={cirs} cirsFrei={cirsFrei} ladeDetails={ladeDetails} anwesenheit={anwStand === 'ok' ? eintraege.length : 0} />}
       {teil === 'anwesenheit' && <AnwesenheitTeil {...p} eintraege={eintraege} stand={anwStand} neu={ladeEintraege} personen={personen} protokolle={protokolle} ladeDetails={ladeDetails} />}
       {teil === 'fahrzeuge' && <FahrzeugeTeil {...p} eintraege={anwStand === 'ok' ? eintraege : []} />}
@@ -119,6 +126,8 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
   einsatz: Einsatz; geloescht: () => void; protokolle: Dok[]; ausgaben: Dok[]; cirs: Cirs[]; cirsFrei: Cirs[]; ladeDetails: () => Promise<void>; anwesenheit: number
 }) {
   const org = user?.organization_id || ''
+  const probe = istProbe(einsatz as unknown as Record<string, unknown>)
+  const amEinsatz = einsatzFahrzeuge(einsatz as unknown as Record<string, unknown>, d.fahrzeugeAlle)
   const cirsSicht = darfCirs(user)
   const namenSicht = darfPatientennamen(user)
   const [offen, setOffen] = useState<'' | 'protokoll' | 'produktausgabe' | 'cirs'>('')
@@ -176,10 +185,13 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
       throw e
     }
   }
-  /** Wirksame Fahrten zu diesem Einsatz (aufgehobene und anderen Einsätzen zugeordnete zählen nicht, wie am Server) */
+  /**
+   * Wirksame Fahrten zu diesem Einsatz (aufgehobene, automatische Entwürfe und anderen Einsätzen zugeordnete zählen
+   * nicht, wie am Server)
+   */
   async function fahrtenZahl(): Promise<number> {
     try {
-      return (await fahrtenZum(org, einsatz.id)).length
+      return (await fahrtenZum(org, einsatz.id)).filter(f => !istEntwurf(f)).length
     } catch (e) {
       if (nichtEingerichtet(e)) return 0
       throw e
@@ -188,14 +200,18 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
   async function loeschen() {
     await einmal(async () => {
       // Gesperrt, solange Einsatzzeiten oder wirksame Fahrten daran hängen (Owner 05.12.2026); der Server prüft dasselbe
+      // Ein Probealarm geht samt Einträgen und automatischen Fahrten, mit Einträgen nur durch Leitung oder Supervisor
       let zahlen: { anwesenheit: number; fahrten: number }
       try { zahlen = { anwesenheit: await zahl('einsatz_anwesenheit'), fahrten: await fahrtenZahl() } } catch { d.melden('Keine Verbindung: Bitte erneut versuchen.', true); return }
-      const sperre = einsatzLoeschen(zahlen)
-      if (istFehler(sperre)) { d.melden(sperre.fehler, true); return }
-      if (!confirm(`„${titel(einsatz)}“ löschen?\n\nProtokolle, Produktausgaben und CIRS-Meldungen bleiben erhalten; nur der Einsatz, sein Bericht, seine Personen und Verknüpfungen verschwinden.`)) return
-      try { await pb.collection('einsaetze').delete(einsatz.id); geloescht() } catch (e) {
+      const sperre = loeschenPruefen({ ...zahlen, probe, darf: darfProbeLoeschen(user) })
+      if ('fehler' in sperre) { d.melden(sperre.fehler, true); return }
+      const frage = probe
+        ? `Probealarm „${titel(einsatz)}“ löschen?${sperre.mitEintraegen ? `\n\nMit ihm gehen ${zahlen.anwesenheit === 1 ? 'ein Eintrag' : `${zahlen.anwesenheit} Einträge`} der Anwesenheit und seine automatischen Fahrten.` : ''}`
+        : `„${titel(einsatz)}“ löschen?\n\nProtokolle, Produktausgaben und CIRS-Meldungen bleiben erhalten; nur der Einsatz, sein Bericht, seine Personen und Verknüpfungen verschwinden.`
+      if (!confirm(frage)) return
+      try { await pb.collection('einsaetze').delete(einsatz.id, pbOptionen(30_000)); geloescht() } catch (e) {
         const text = (e as { response?: { message?: string } })?.response?.message
-        d.melden(text && /Nachweis|Einsatzzeiten|Fahrten/.test(text) ? text : 'Löschen hat nicht geklappt. Vielleicht fehlt das Recht.', true)
+        d.melden(text && /Nachweis|Einsatzzeiten|Fahrten|Probealarm/.test(text) ? text : 'Löschen hat nicht geklappt. Vielleicht fehlt das Recht.', true)
       }
     })
   }
@@ -254,6 +270,10 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
         ))}
       </div>
 
+      <Abschnitt titel="Fahrzeuge am Einsatz" rechts={amEinsatz.fahrzeuge.length + amEinsatz.unbekannt.length || undefined} />
+      <FahrzeugeAmEinsatz fahrzeuge={amEinsatz.fahrzeuge} unbekannt={amEinsatz.unbekannt} leer="Noch kein Fahrzeug. Fahrzeuge kommen aus FE2 oder mit der Anwesenheit dazu." />
+      {amEinsatz.unbekannt.length > 0 && <Hinweis>Nicht zugeordnet: In den Fahrzeugen den Funkrufnamen so eintragen, wie FE2 ihn meldet, dann ordnet Responda beim nächsten Alarm zu.</Hinweis>}
+
       <Abschnitt titel="Organisationen" rechts={orgs.length || undefined} />
       <div className="bv-flaeche">
         {orgs.length ? (
@@ -307,7 +327,9 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
 
       <div className="bv-flaeche" style={{ marginTop: 28 }}>
         <button type="button" className="bv-z gefahr" disabled={laeuft} onClick={() => void loeschen()}>
-          <span className="bv-tx"><b>Einsatz löschen</b>{anwesenheit > 0 && <small>Gesperrt, solange Einsatzzeiten oder Fahrten daran hängen.</small>}</span>
+          <span className="bv-tx"><b>{probe ? 'Probealarm löschen' : 'Einsatz löschen'}</b>{probe
+            ? <small>{darfProbeLoeschen(user) ? 'Samt Einträgen und automatischen Fahrten.' : anwesenheit > 0 ? 'Mit Einträgen löschen ihn Leitung oder Supervisor.' : 'Ohne Einträge.'}</small>
+            : anwesenheit > 0 && <small>Gesperrt, solange Einsatzzeiten oder Fahrten daran hängen.</small>}</span>
         </button>
       </div>
     </>
@@ -321,6 +343,9 @@ function AnwesenheitTeil({ d, r, user, einsatz, oeffne, eintraege, stand, neu, p
 }) {
   const uid = user?.id || ''
   const gruppen = useMemo(() => jeFahrzeug(eintraege, d.fahrzeuge), [eintraege, d.fahrzeuge])
+  // Gruppenführer-Modus: führt die Führungskraft selbst ein Fahrzeug, trägt sie dessen Besatzung ein (gleich bestätigt)
+  const fuehrer = d.einstellungen.modus === 'gruppenfuehrer' ? fuehrerEintrag(eintraege.filter(e => e.user_id === uid), einsatz.id, uid) : null
+  const fuehrerFz = fuehrer ? d.fahrzeugeAlle.find(x => x.id === fuehrer.fahrzeug_id) : null
   const st = useMemo(() => staerke(eintraege), [eintraege])
   const offene = eintraege.filter(e => zustand(e) === 'offen')
   const vorschlagListe = useMemo(() => vorschlaege(personen.map(p => ({ user_id: p.user_id, rolle: p.rolle, name: p.expand?.user_id?.name })), eintraege), [personen, eintraege])
@@ -393,6 +418,11 @@ function AnwesenheitTeil({ d, r, user, einsatz, oeffne, eintraege, stand, neu, p
             <Icon n="personplus" /><span className="bv-tx"><b>Person eintragen</b><small>Auch dich selbst</small></span>
           </button>
         )}
+        {fuehrer && (
+          <button type="button" className="bv-z neu" onClick={() => oeffne('besatzung', { id: einsatz.id })}>
+            <Icon n="personplus" /><span className="bv-tx"><b>Besatzung eintragen</b><small>{fuehrerFz ? fahrzeugAnzeige(fuehrerFz) : (fuehrer.fahrzeug_name || 'Dein Fahrzeug')}, gleich bestätigt</small></span>
+          </button>
+        )}
         {offene.length > 1 && (
           <button type="button" className="bv-z neu" disabled={d.busy} onClick={() => { void alleBestaetigen() }}>
             <Icon n="haken" /><span className="bv-tx"><b>Alle offenen bestätigen</b><small>{offene.length} Einträge, so wie eingetragen</small></span>
@@ -440,7 +470,7 @@ function AnwesenheitTeil({ d, r, user, einsatz, oeffne, eintraege, stand, neu, p
           </div>
         </>
       )}
-      <Hinweis>„Bestätigen“ übernimmt die Angabe der Person. Zum Korrigieren oder Ablehnen den Eintrag öffnen. Die eigene Zeit darfst du bestätigen; sie wird als „selbst bestätigt“ vermerkt.</Hinweis>
+      <Hinweis>„Bestätigen“ übernimmt die Angabe der Person. Zum Korrigieren oder Ablehnen den Eintrag öffnen. Die eigene Zeit darfst du bestätigen; sie wird als „selbst bestätigt“ vermerkt.{d.einstellungen.modus === 'gruppenfuehrer' ? ' Einträge „vom Gruppenführer eingetragen“ gelten sofort als bestätigt; korrigieren kannst du sie wie alle.' : ''}</Hinweis>
     </>
   )
 }
@@ -544,15 +574,17 @@ function FahrzeugeTeil({ d, user, einsatz, geheZu, eintraege }: EzProps & { eins
           <div className="bv-flaeche">
             {!fahrten.length && <div className="ez-leer">Noch keine Fahrt zu diesem Einsatz.</div>}
             {fahrten.map(f => {
+              const entwurf = istEntwurf(f)
+              const stamm = d.fahrzeugeAlle.find(x => x.id === f.fahrzeug_id)
               const inhalt = (
                 <>
-                  <span className={`ez-strich ${f.ende ? 'bestaetigt' : 'offen'}`} aria-hidden="true" />
+                  <span className={`ez-strich ${entwurf ? 'entwurf' : f.ende ? 'bestaetigt' : 'offen'}`} aria-hidden="true" />
                   <span className="bv-tx">
-                    <b>{f.fahrzeug_name || 'Fahrzeug'}{besatzung.get(f.fahrzeug_id) ? ` · ${besatzung.get(f.fahrzeug_id)} Personen` : ''}</b>
-                    <small>{[f.fahrer_name ? `Fahrer ${f.fahrer_name}` : '', km(f)].filter(Boolean).join(' · ')}</small>
+                    <b>{stamm ? fahrzeugAnzeige(stamm) : (f.fahrzeug_name || 'Fahrzeug')}{besatzung.get(f.fahrzeug_id) ? ` · ${besatzung.get(f.fahrzeug_id)} Personen` : ''}</b>
+                    <small>{entwurf ? 'Automatisch angelegt, Kilometer fehlen' : [f.fahrer_name ? `Fahrer ${f.fahrer_name}` : '', km(f)].filter(Boolean).join(' · ')}</small>
                     <small className="ez-zeit">{zeitraumText(f.beginn, f.ende)}</small>
                   </span>
-                  {!f.ende && <span className="ez-marke offen">läuft</span>}
+                  {entwurf ? <span className="ez-marke entwurf">automatisch</span> : !f.ende && <span className="ez-marke offen">läuft</span>}
                 </>
               )
               return fahrzeugeFrei
@@ -570,6 +602,7 @@ function FahrzeugeTeil({ d, user, einsatz, geheZu, eintraege }: EzProps & { eins
       {besatzung.size > 0 && stand === 'fehlt' && (
         <Hinweis>Laut Anwesenheit waren {besatzung.size === 1 ? 'ein Fahrzeug' : `${besatzung.size} Fahrzeuge`} im Einsatz.</Hinweis>
       )}
+      {stand === 'ok' && fahrten.some(f => istEntwurf(f)) && <Hinweis>Automatische Einträge legt Responda je Fahrzeug am Einsatz an. Im Fahrtenbuch die Kilometer nachtragen oder den Eintrag herausnehmen, wenn das Fahrzeug nicht gefahren ist.</Hinweis>}
       <Hinweis>Ein Mangel am Fahrzeug sperrt nichts; er steht im Fahrtenbuch zur Anzeige.</Hinweis>
     </>
   )

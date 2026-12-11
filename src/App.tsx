@@ -40,6 +40,8 @@ const Installieren = lazy(() => import('./pages/public/Installieren'))
 const OrgSchnelldoku = lazy(() => import('./pages/public/OrgSchnelldoku'))
 const Chat = seite('/chat')
 const Supervisor = seite('/supervisor')
+// Probealarm des Supervisors (Owner 10.12.2026): eigene Unterseite im Dunkelrot-Rahmen
+const ProbealarmSeite = lazy(() => import('./pages/supervisor/ProbealarmSeite'))
 const Einsaetze = seite('/einsaetze')
 const Fahrzeuge = seite('/fahrzeuge')
 const Hygiene = seite('/hygiene')
@@ -204,6 +206,7 @@ function App() {
         <Route path="/p/:code" element={<PatientView />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/supervisor" element={<Supervisor />} />
+        <Route path="/supervisor/probealarm" element={<ProbealarmSeite />} />
         <Route path="/einsaetze" element={<Einsaetze />} />
         {/* Fester Pfad: hat Vorrang vor einer Organisation mit dem Code „fahrzeuge“ */}
         <Route path="/fahrzeuge" element={<Fahrzeuge />} />

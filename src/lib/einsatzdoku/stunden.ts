@@ -8,6 +8,8 @@
 // - Ein Eintrag über Silvester zählt anteilig in beiden Jahren (Stunden), ein Einsatz einmal: im Jahr des
 //   ersten zählenden Eintrags der Person. Zwei Schichten in einem Einsatz sind ein Einsatz.
 // - Ist ein Konto gelöscht, bleibt die Person mit dem Namen aus dem Eintrag (user_name).
+// - Einträge zu einem Probealarm (einsatz_probe, vom Server gesetzt) zählen nirgends: nicht in Stunden, Übersicht,
+//   CSV, „Deine Einsätze“ und Bescheinigung (Owner 10.12.2026).
 // Prüffälle: selbsttest.ts (Abschnitt Stunden).
 
 import { csvText } from '../csv'
@@ -19,6 +21,11 @@ import { datumBerlin, jahrGrenzen, berlinTeile, monatGrenzen, MINUTE, STUNDE, uh
 export { jahrGrenzen }
 
 export type Intervall = [number, number]
+
+/** Ohne Einträge zu einem Probealarm (einsatz_probe): Sie zählen in keiner Stunden-Übersicht, Bescheinigung oder Statistik. */
+export function ohneProbeEintraege<T extends Partial<EdAnwesenheit>>(liste: T[] | null | undefined): T[] {
+  return (liste || []).filter(e => !!e && e.einsatz_probe !== true)
+}
 
 /** Intervalle vereinigen: sortiert, überlappende und aneinanderstoßende zusammengefasst, leere weg. */
 export function vereinigen(intervalle: Intervall[]): Intervall[] {
@@ -123,7 +130,8 @@ export interface JahrStunden {
  * Stunden einer Person in einem Jahr (deutsche Zeit). eintraege: die Einträge dieser einen Person
  * (aus einsatz_anwesenheit, beliebige Jahre).
  */
-export function stundenJeJahr(eintraege: Partial<EdAnwesenheit>[], jahr: number): JahrStunden {
+export function stundenJeJahr(alle: Partial<EdAnwesenheit>[], jahr: number): JahrStunden {
+  const eintraege = ohneProbeEintraege(alle)
   const g = jahrGrenzen(jahr)
   const ja: Intervall[] = []
   const offen: Intervall[] = []
@@ -205,7 +213,8 @@ export interface EinsatzZeile {
  * „Deine Einsätze“ einer Person in einem Jahr: je Einsatz eine Zeile mit allen eigenen Einträgen (auch abgelehnten),
  * zählender und offener Zeit; neueste zuerst. Ein Einsatz gehört in das Jahr seines ersten Eintrags.
  */
-export function eigeneEinsaetze(eintraege: Partial<EdAnwesenheit>[], jahr: number): EinsatzZeile[] {
+export function eigeneEinsaetze(alle: Partial<EdAnwesenheit>[], jahr: number): EinsatzZeile[] {
+  const eintraege = ohneProbeEintraege(alle)
   const g = jahrGrenzen(jahr)
   const je = new Map<string, Partial<EdAnwesenheit>[]>()
   for (const e of eintraege || []) {
@@ -263,7 +272,8 @@ export interface Uebersicht {
  * Überschneidungen, nach Namen sortiert; je Monat Einsätze und Personenstunden.
  * namen: aktuelle Namen der Konten (Kennung → Name); fehlt ein Konto (gelöscht), gilt user_name aus dem Eintrag.
  */
-export function uebersicht(eintraege: Partial<EdAnwesenheit>[], jahr: number, namen: Record<string, string> = {}): Uebersicht {
+export function uebersicht(alle: Partial<EdAnwesenheit>[], jahr: number, namen: Record<string, string> = {}): Uebersicht {
+  const eintraege = ohneProbeEintraege(alle)
   const je = new Map<string, Partial<EdAnwesenheit>[]>()
   for (const e of eintraege) {
     const u = txt(e.user_id)
@@ -315,7 +325,8 @@ export function csvZeilen(u: Uebersicht): string[][] {
 }
 
 /** Alle Einträge eines Jahres als CSV-Zeilen (für die Führung): je Eintrag eine Zeile, nach Beginn. */
-export function csvEintraege(eintraege: Partial<EdAnwesenheit>[], jahr: number, namen: Record<string, string> = {}): string[][] {
+export function csvEintraege(alle: Partial<EdAnwesenheit>[], jahr: number, namen: Record<string, string> = {}): string[][] {
+  const eintraege = ohneProbeEintraege(alle)
   const g = jahrGrenzen(jahr)
   const kopf = ['Datum', 'Einsatznummer', 'Stichwort', 'Person', 'Funktion', 'Atemschutz (Minuten)', 'Fahrzeug', 'Von', 'Bis', 'Stunden', 'Status']
   const zeilen = eintraege
@@ -353,7 +364,8 @@ export interface BescheinigungZeile {
  * Kein Stichwort, kein Ort. Nur zählende Einträge (bestätigt, korrigiert) einer Person, die im Zeitraum
  * [von, bis) beginnen, nach Beginn sortiert; überschneidende Einträge zählen in der Summe einmal.
  */
-export function bescheinigung(eintraege: Partial<EdAnwesenheit>[], von: number, bis: number): { zeilen: BescheinigungZeile[]; summeMs: number; summe: string } {
+export function bescheinigung(alle: Partial<EdAnwesenheit>[], von: number, bis: number): { zeilen: BescheinigungZeile[]; summeMs: number; summe: string } {
+  const eintraege = ohneProbeEintraege(alle)
   const gezaehlt = eintraege
     .filter(e => zaehlt(e) === 'ja')
     .map(e => ({ e, i: intervallVon(e) }))

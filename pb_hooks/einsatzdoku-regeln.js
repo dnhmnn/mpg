@@ -1,6 +1,6 @@
 // Einsatzdokumentation: reine Rechnung des Servers (CommonJS wie einladung-regeln.js), Zwilling von
-// src/lib/einsatzdoku/*.ts. Der Hook pb_hooks/einsatzdoku.pb.js lädt die Datei im Handler mit
-// require(`${__hooks}/einsatzdoku-regeln.js`); Paket 1 bringt nur die Rechnung, noch keinen Hook.
+// src/lib/einsatzdoku/*.ts. Der Hook pb_hooks/einsatzdoku.pb.js (mit einsatzdoku-server.js) lädt die Datei im Handler
+// mit require(`${__hooks}/einsatzdoku-regeln.js`).
 //
 // Gleich gehalten mit der App von src/lib/__tests__/einsatzdokuGleichlauf.test.ts: dieselben Fälle durch beide,
 // Grenzen, Längen und Listen aus beiden Dateien. Wer hier etwas ändert, ändert es dort mit.
@@ -18,9 +18,16 @@
 // „selbst bestätigt“ (selbst_bestaetigt und im Verlauf). Selbst eintragen bis 30 Tage nach dem Einsatz, ein Eintrag
 // höchstens 24 Stunden. Kilometer rückwärts nur mit Begründung (dann km_pruefen). Pumpenlaufzeit nur bei Fahrzeugen
 // mit Haken. Ein Mangel sperrt nichts. Keine Alarmierung.
+//
+// Owner, 10.12.2026 (Paket 2): Die Organisation legt fest, wer die Anwesenheit einträgt (jede Person selbst oder der
+// Führer eines Fahrzeugs die Besatzung, dann sofort bestätigt); Standortprüfung beim eigenen Eintrag (Geofence, nur
+// „im Bereich“ und der Name des Standorts werden gespeichert, nie die Position); je Einsatz und Fahrzeug genau eine
+// automatische Einsatzfahrt als Entwurf, die sich herausnehmen lässt, solange sie niemand ausgefüllt hat; Eingang
+// aus Alamos FE2 (Nummer, Stichwort, eigene Einsatzmittel, Datum, Zeit; nie eine Adresse über GET) und Probealarm
+// des Supervisors auf demselben Weg (Herkunft „probe“, zählt in keiner Statistik). Responda alarmiert nie.
 
 /** Fassung dieser Rechnung (der Hook meldet sie in GET /api/responda/einsatzdoku/stand) */
-const FASSUNG = 1
+const FASSUNG = 2
 
 const GRENZEN = {
   NACHTRAG_TAGE: 30,
@@ -38,6 +45,19 @@ const GRENZEN = {
   ADBLUE_MAX_L: 200,
   VERLAUF_MAX: 50,
   REIHENFOLGE_MAX: 999,
+  GEO_RADIUS_MIN: 50,
+  GEO_RADIUS_MAX: 5000,
+  GEO_RADIUS_VORGABE: 300,
+  GEO_STANDORTE_MAX: 10,
+  GEO_GENAUIGKEIT_MAX: 100,
+  ALARM_FAHRZEUGE_MAX: 30,
+  ALARM_GLEICH_TAGE: 60,
+  ALARM_ALT_TAGE: 30,
+  ALARM_BREMSE_MIN: 10,
+  ALARM_BREMSE_SCHLUESSEL: 300,
+  ALARM_BREMSE_ABSENDER: 30,
+  ALARM_BREMSE_FALSCH: 30,
+  MERKER_MAX: 100,
 }
 
 const LAENGEN = {
@@ -68,6 +88,10 @@ const LAENGEN = {
   ADRESSE_ALT: 500,
   LAGE: 4000,
   MASSNAHMEN: 4000,
+  GEO_NAME: 60,
+  ALARM_STICHWORT: 200,
+  ALARM_FAHRZEUG: 60,
+  SCHLUESSEL: 32,
 }
 
 /** Funktionen mit ihrer Ebene für die Stärke (V/Z/U/M) */
@@ -92,8 +116,20 @@ const FUNKTIONEN = [
 const FUNKTION_IDS = FUNKTIONEN.map(function (f) { return f.id })
 const OHNE_FAHRZEUG = ["geraetehaus", "nachgerueckt", "einsatzleitung", "sonstiges"]
 const ANWESENHEIT_STATUS = ["offen", "bestaetigt", "korrigiert", "abgelehnt"]
-const QUELLEN = ["selbst", "fuehrung", "protokoll"]
-const HERKUNFT = ["hand", "alarmtext", "doku", "alamos", "fe2"]
+const QUELLEN = ["selbst", "fuehrung", "protokoll", "gruppenfuehrer"]
+const HERKUNFT = ["hand", "alarmtext", "doku", "alamos", "fe2", "probe"]
+/** Wer die Anwesenheit einträgt (Einstellung der Organisation) */
+const MODI = ["selbst", "gruppenfuehrer"]
+/** Woher ein Fahrzeug am Einsatz kommt (einsaetze.einsatz_fahrzeuge) */
+const FAHRZEUG_QUELLEN = ["alarm", "anwesenheit", "hand"]
+/** Parameter des FE2-Eingangs mit den Platzhaltern von Alamos FE2 (Plugin „URL öffnen“) */
+const FE2_PARAMETER = [
+  ["nummer", "&EXTERNE_ID&"],
+  ["stichwort", "&STICHW&"],
+  ["fahrzeuge", "&EINSATZMITTEL_EIGENE&"],
+  ["datum", "&D&"],
+  ["zeit", "&U&"],
+]
 const FAHRT_ARTEN = ["einsatz", "uebung", "werkstatt", "bewegung", "dienst", "sonstiges", "zaehlerstand"]
 const FAHRZEUG_ARTEN = ["kdow", "elw", "mtw", "hlf", "lf", "tsf", "tlf", "dlk", "rw", "gw", "wlf", "rtw", "ktw", "nef", "anhaenger", "boot", "sonstiges"]
 const MANGEL_SCHWERE = ["gering", "eingeschraenkt", "nicht_einsatzbereit"]
@@ -276,10 +312,11 @@ function befristetGueltig(eintrag, jetzt) {
 
 /**
  * Rechte einer Anmeldung (einfaches Objekt mit id, role, supervisor, disabled, expires_at, permissions,
- * temp_permissions): aktiv, zugang (dashboard), fuehrung (Einsätze verwalten), fahrzeugeVerwalten, bericht, supervisor.
+ * temp_permissions): aktiv, zugang (dashboard), fuehrung (Einsätze verwalten), fahrzeugeVerwalten, bericht, supervisor,
+ * leitung (role admin; mit dem Supervisor die Einstellungen der Organisation, Owner 10.12.2026).
  */
 function rechteAus(auth, jetzt) {
-  const keine = { aktiv: false, zugang: false, fuehrung: false, fahrzeugeVerwalten: false, bericht: false, supervisor: false }
+  const keine = { aktiv: false, zugang: false, fuehrung: false, fahrzeugeVerwalten: false, bericht: false, supervisor: false, leitung: false }
   const u = objektOderLeer(auth)
   if (typeof u.id !== "string" || !u.id) return keine
   const ablauf = typeof u.expires_at === "string" ? u.expires_at.trim() : ""
@@ -299,6 +336,7 @@ function rechteAus(auth, jetzt) {
     fahrzeugeVerwalten: supervisor || leitung || recht("fahrzeuge_verwalten"),
     bericht: fuehrung,
     supervisor: supervisor,
+    leitung: leitung,
   }
 }
 
@@ -384,7 +422,10 @@ function beginnText(einsatz) {
   return genauText(b.ms)
 }
 
-/** Was eine Einsatzkraft vom Einsatz sieht (Route): Kennung, Nummer, Stichwort gesäubert, Beginn, Ende, Status. */
+/**
+ * Was eine Einsatzkraft vom Einsatz sieht (Route): Kennung, Nummer, Stichwort gesäubert, Beginn, Ende, Status, ob es
+ * ein Probealarm ist, und die zugeordneten Fahrzeuge (Kennung, Name, Funkrufname; nicht zugeordnete Texte nicht).
+ */
 function einsatzKurz(e) {
   const o = objektOderLeer(e)
   const ende = zeitMs(o.ende_am)
@@ -395,7 +436,131 @@ function einsatzKurz(e) {
     beginn: beginnText(o),
     ende: ende === null ? "" : pbZeit(ende),
     status: txt(o.status),
+    probe: istProbe(o),
+    fahrzeuge: einsatzFahrzeugeKurz(o.einsatz_fahrzeuge),
   }
+}
+
+/** Ein Probealarm (Herkunft „probe“, nur der Server setzt sie): überall markiert, zählt in keiner Statistik. */
+function istProbe(e) { return txt(objektOderLeer(e).herkunft) === "probe" }
+
+/** Liste aus JSON (Text oder Liste); kein Array: null. */
+function listeRoh(x) {
+  let v = x
+  if (typeof v === "string") {
+    if (!v.trim()) return []
+    try { v = JSON.parse(v) } catch (err) { return null }
+  }
+  if (v === null || v === undefined) return []
+  return Array.isArray(v) ? v : null
+}
+
+/**
+ * Fahrzeuge am Einsatz (einsaetze.einsatz_fahrzeuge) lesen: zugeordnete als { id, name, funkrufname, quelle },
+ * nicht zugeordnete aus dem Alarm als { id: "", text, quelle }; jede Kennung und jeder Text einmal, höchstens 30.
+ */
+function einsatzFahrzeugeLesen(x) {
+  const roh = listeRoh(x) || []
+  const aus = []
+  const ids = {}
+  const texte = {}
+  for (let i = 0; i < roh.length && aus.length < GRENZEN.ALARM_FAHRZEUGE_MAX; i++) {
+    const f = roh[i]
+    if (!f || typeof f !== "object" || Array.isArray(f)) continue
+    const quelle = enthaelt(FAHRZEUG_QUELLEN, txt(f.quelle)) ? txt(f.quelle) : "hand"
+    const id = einzeilig(f.id)
+    if (id) {
+      if (!KENNUNG.test(id) || ids[id]) continue
+      ids[id] = true
+      aus.push({ id: id, name: einzeilig(f.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(), funkrufname: einzeilig(f.funkrufname).slice(0, LAENGEN.FUNKRUFNAME).trim(), quelle: quelle })
+    } else {
+      const t = einzeilig(f.text).slice(0, LAENGEN.ALARM_FAHRZEUG).trim()
+      const k = fahrzeugSchluessel(t)
+      if (!t || !k || texte[k]) continue
+      texte[k] = true
+      aus.push({ id: "", text: t, quelle: quelle })
+    }
+  }
+  return aus
+}
+
+/** Die zugeordneten Fahrzeuge eines Einsatzes für Einsatzkräfte: Kennung, Name, Funkrufname. */
+function einsatzFahrzeugeKurz(x) {
+  return einsatzFahrzeugeLesen(x).filter(function (f) { return !!f.id }).map(function (f) { return { id: f.id, name: f.name, funkrufname: f.funkrufname } })
+}
+
+/** Merker der herausgenommenen automatischen Fahrten eines Einsatzes (Kennungen der Fahrzeuge), je einmal, höchstens 100. */
+function merkerLesen(x) {
+  const roh = listeRoh(x) || []
+  const aus = []
+  for (let i = 0; i < roh.length && aus.length < GRENZEN.MERKER_MAX; i++) {
+    const id = txt(roh[i])
+    if (KENNUNG.test(id) && !enthaelt(aus, id)) aus.push(id)
+  }
+  return aus
+}
+
+/**
+ * Anlegen oder Ändern eines Einsatzes durch die Führung (nicht der Superuser): Was nur der Server setzt, bleibt.
+ * - herkunft: neu nur „hand“ oder „alarmtext“ (leer: „hand“); geändert nur zwischen diesen beiden. „probe“, „fe2“,
+ *   „alamos“ und „doku“ setzen die Hooks; ein echter Einsatz wird nie zur Probe (die Löschsperre gilt für Proben nicht).
+ * - fahrt_merker: setzt nur der Server.
+ * - einsatz_fahrzeuge: Fahrzeuge der Organisation (Name und Funkrufname vom Server), nicht zugeordnete Texte bleiben;
+ *   Herkunft eines Eintrags bleibt, neue sind „hand“. Ein archiviertes Fahrzeug bleibt nur, wenn es schon dastand.
+ * k = { neu, fahrzeuge (Kennung → { name, funkrufname, archiviert }) }.
+ */
+function einsatzEingabe(alt, eingabe, k) {
+  const e = objektOderLeer(eingabe)
+  const a = objektOderLeer(alt)
+  const kk = objektOderLeer(k)
+  const neu = kk.neu === true
+  const frei = ["", "hand", "alarmtext"]
+  const herkunftAlt = neu ? "" : txt(a.herkunft)
+  let herkunft = hat(e, "herkunft") ? txt(e.herkunft) : herkunftAlt
+  if (neu) {
+    if (herkunft === "") herkunft = "hand"
+    if (herkunft !== "hand" && herkunft !== "alarmtext") return nein("herkunft", "Diese Herkunft setzt nur der Server.")
+  } else if (herkunft !== herkunftAlt) {
+    if (!enthaelt(frei, herkunftAlt) || herkunft === "" || !enthaelt(frei, herkunft)) return nein("herkunft", "Die Herkunft eines Einsatzes lässt sich nicht ändern.")
+  }
+  const merker = neu ? [] : merkerLesen(a.fahrt_merker)
+  if (hat(e, "fahrt_merker") && JSON.stringify(merkerLesen(e.fahrt_merker)) !== JSON.stringify(merker)) {
+    return nein("unveraenderlich", "Diese Angabe setzt nur der Server.")
+  }
+  const bisher = neu ? [] : einsatzFahrzeugeLesen(a.einsatz_fahrzeuge)
+  let liste = bisher
+  if (hat(e, "einsatz_fahrzeuge")) {
+    const roh = listeRoh(e.einsatz_fahrzeuge)
+    if (roh === null) return nein("fahrzeuge", "Die Fahrzeuge sind keine Liste.")
+    if (roh.length > GRENZEN.ALARM_FAHRZEUGE_MAX) return nein("fahrzeuge", "Höchstens " + GRENZEN.ALARM_FAHRZEUGE_MAX + " Fahrzeuge je Einsatz.")
+    const karte = objektOderLeer(kk.fahrzeuge)
+    const aus = []
+    for (let i = 0; i < roh.length; i++) {
+      const x = objektOderLeer(roh[i])
+      const id = einzeilig(x.id)
+      if (id) {
+        if (!KENNUNG.test(id)) return nein("fahrzeug", "Dieses Fahrzeug gibt es in deiner Organisation nicht.")
+        let vorher = null
+        for (let j = 0; j < bisher.length; j++) if (bisher[j].id === id) vorher = bisher[j]
+        const f = karteHat(karte, id) ? objektOderLeer(karte[id]) : null
+        if (f && (!txt(f.archiviert) || vorher)) {
+          aus.push({ id: id, name: einzeilig(f.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(), funkrufname: einzeilig(f.funkrufname).slice(0, LAENGEN.FUNKRUFNAME).trim(), quelle: vorher ? vorher.quelle : "hand" })
+        } else if (vorher) {
+          aus.push(vorher)
+        } else {
+          return nein("fahrzeug", "Dieses Fahrzeug gibt es in deiner Organisation nicht.")
+        }
+      } else {
+        const t = einzeilig(x.text).slice(0, LAENGEN.ALARM_FAHRZEUG).trim()
+        if (!t) continue
+        let q = "hand"
+        for (let j = 0; j < bisher.length; j++) if (!bisher[j].id && fahrzeugSchluessel(bisher[j].text) === fahrzeugSchluessel(t)) q = bisher[j].quelle
+        aus.push({ id: "", text: t, quelle: q })
+      }
+    }
+    liste = einsatzFahrzeugeLesen(aus)
+  }
+  return { ok: true, setzen: { herkunft: herkunft, fahrt_merker: merker, einsatz_fahrzeuge: liste } }
 }
 
 function routeTage(roh) {
@@ -463,10 +628,19 @@ function fahrtPersonVerborgen(fahrt, konto) {
   return !(r.fuehrung === true || r.fahrzeugeVerwalten === true)
 }
 
+/**
+ * Einen Einsatz löschen: gesperrt, solange Einsatzzeiten oder wirksame Fahrten (ohne automatische Entwürfe) daran
+ * hängen. Ein Probealarm nicht (Owner 10.12.2026): Er geht samt Einträgen und Fahrten, mit Einträgen aber nur durch
+ * Leitung oder Supervisor (darf). setzen.kinder: Einträge und Fahrten des Probealarms mitlöschen.
+ */
 function einsatzLoeschen(zahlen) {
   const z = objektOderLeer(zahlen)
   const a = Number(z.anwesenheit) || 0
   const f = Number(z.fahrten) || 0
+  if (z.probe === true) {
+    if (a + f > 0 && z.darf !== true) return nein("probe_recht", "Einen Probealarm mit Einträgen oder Fahrten löschen Leitung oder Supervisor.")
+    return { ok: true, setzen: { kinder: true } }
+  }
   if (a > 0) return nein("nachweise", "Zu diesem Einsatz gibt es Einsatzzeiten, er bleibt als Nachweis. Offene Einträge vorher entfernen.")
   if (f > 0) return nein("nachweise", "Zu diesem Einsatz gibt es Fahrten im Fahrtenbuch, er bleibt als Nachweis. Die Fahrten vorher per Korrektur einem anderen Einsatz zuordnen oder aufheben.")
   return { ok: true, setzen: {} }
@@ -480,7 +654,52 @@ const WERTE_FELDER = ["funktion", "atemschutz", "atemschutz_minuten", "fahrzeug_
 const ANWESENHEIT_SERVER_FELDER = [
   "quelle", "eingetragen_von", "eingetragen_von_name", "einsatz_nummer", "einsatz_stichwort", "einsatz_beginn",
   "angabe", "verlauf", "selbst_bestaetigt", "geprueft_von", "geprueft_von_name", "geprueft_am",
+  "einsatz_probe", "geo_im_bereich", "geo_standort",
 ]
+
+/**
+ * Was die Führung bei der Prüfung eines Eintrags festhält (Grund, Verlauf, wer geprüft hat). Außer der Person selbst
+ * und der Führung sieht das niemand, auch nicht der Führer, der die Besatzung eingetragen hat (Durchsicht 11.12.2026;
+ * Owner 05.12.2026: Einsatzkräfte sehen nicht, was die Führung über andere festhält). Der Hook blendet die Felder aus
+ * und lehnt Filter über sie ab.
+ */
+const ANWESENHEIT_PRUEF_FELDER = ["pruef_grund", "verlauf", "geprueft_von", "geprueft_von_name"]
+
+/** Nennt ein Filter oder eine Sortierung eines der Prüffelder (ANWESENHEIT_PRUEF_FELDER)? */
+function nenntAnwesenheitPruefung(text) {
+  if (typeof text !== "string" || !text) return false
+  const l = text.toLowerCase()
+  for (let i = 0; i < ANWESENHEIT_PRUEF_FELDER.length; i++) {
+    const f = ANWESENHEIT_PRUEF_FELDER[i]
+    let ab = l.indexOf(f)
+    while (ab >= 0) {
+      const vor = ab > 0 ? l.charAt(ab - 1) : ""
+      const nach = l.charAt(ab + f.length)
+      if (!/[a-z0-9_]/.test(vor) && !/[a-z0-9_]/.test(nach)) return true
+      ab = l.indexOf(f, ab + 1)
+    }
+  }
+  return false
+}
+
+/** Bleiben die Prüffelder dieses Eintrags verborgen? Nicht für die Person selbst, die Führung und den Superuser. */
+function anwesenheitPruefungVerborgen(eintrag, konto) {
+  const e = objektOderLeer(eintrag)
+  if (!konto) return true
+  if (konto.superuser === true) return false
+  if (txt(konto.id) && txt(konto.id) === txt(e.user_id)) return false
+  return objektOderLeer(konto.rechte).fuehrung !== true
+}
+
+/** Funktion der Führungsebene (Verbands-, Zug-, Gruppen-, Staffel-, Fahrzeug-, Teamführer): führt ein Fahrzeug. */
+function fuehrungsFunktion(funktion) {
+  const f = txt(funktion)
+  for (let i = 0; i < FUNKTIONEN.length; i++) if (FUNKTIONEN[i].id === f) return FUNKTIONEN[i].ebene !== "M"
+  return false
+}
+
+/** Modus „gruppenfuehrer“: Die Besatzung eines Fahrzeugs trägt dessen Führer ein (Owner 10.12.2026). */
+const TEXT_MODUS_GF = "In deiner Organisation trägt der Führer eines Fahrzeugs die Besatzung ein. Selbst eintragen kannst du dich als Führer eines Fahrzeugs oder ohne Fahrzeug."
 
 function anwesenheitWerte(x) {
   const o = objektOderLeer(x)
@@ -532,13 +751,16 @@ function ueberschneidet(neu, andere) {
   return false
 }
 
-/** Einen Eintrag prüfen (Person, Funktion, Atemschutz, Fahrzeug, Zeiten, 30 Tage ohne Führung, Bemerkung, Überschneidung). */
+/**
+ * Einen Eintrag prüfen (Person, Funktion, Atemschutz, Fahrzeug, Zeiten, 30 Tage ohne Führung, Bemerkung, Überschneidung).
+ * wer.fuerAndere: der Führer eines Fahrzeugs trägt die Besatzung ein (andere Personen, aber mit den Grenzen ohne Führung).
+ */
 function pruefeEintrag(eingabe, einsatz, jetzt, wer, andere) {
   const e = objektOderLeer(eingabe)
   const u = einzeilig(e.user_id) || txt(wer.id)
   if (!KENNUNG.test(u)) return nein("person", "Bitte eine Person wählen.")
   const selbst = u === wer.id
-  if (!wer.fuehrung && !selbst) return nein("nur_selbst", "Du kannst nur dich selbst eintragen.")
+  if (!wer.fuehrung && !selbst && wer.fuerAndere !== true) return nein("nur_selbst", "Du kannst nur dich selbst eintragen.")
   const funktion = txt(e.funktion)
   if (!enthaelt(FUNKTION_IDS, funktion)) return nein("funktion", "Bitte die Funktion wählen.")
   const atemschutz = wahr(e.atemschutz)
@@ -588,7 +810,11 @@ function karteHat(karte, id) { return !!karte && typeof karte === "object" && Ob
 
 /**
  * Anlegen „Ich war dabei“: k = { einsatz, jetzt, wer: {id, name, fuehrung}, andere, ausProtokoll, fahrzeuge
- * (Kennung → Name, wählbare), personName }. Liefert { ok, setzen } mit allem, was der Server setzt.
+ * (Kennung → Name, wählbare), personName, modus, geofence }. Liefert { ok, setzen } mit allem, was der Server setzt.
+ * Owner 10.12.2026: Im Modus „gruppenfuehrer“ trägt man sich ohne Führung selbst nur als Führer eines Fahrzeugs oder
+ * ohne Fahrzeug ein. Den eigenen Eintrag ohne Führung prüft die Standortprüfung (eingabe.geo = { lat, lng,
+ * genauigkeit }, geofence = einstellungenAusDatensatz); gespeichert werden nur geo_im_bereich und der Name des
+ * Standorts, nie die Position.
  */
 function neuAnwesenheit(eingabe, k) {
   const e = objektOderLeer(eingabe)
@@ -599,11 +825,18 @@ function neuAnwesenheit(eingabe, k) {
   const gewuenscht = txt(e.status) || "offen"
   if (!k.wer.fuehrung && gewuenscht !== "offen") return nein("status", "Den Eintrag bestätigt, wer Einsätze verwaltet.")
   if (gewuenscht !== "offen" && gewuenscht !== "bestaetigt") return nein("status", "Ein neuer Eintrag ist offen oder bestätigt.")
+  if (!k.wer.fuehrung && k.modus === "gruppenfuehrer" && w.fahrzeug_id && !fuehrungsFunktion(w.funktion)) return nein("modus_gruppenfuehrer", TEXT_MODUS_GF)
   const status = gewuenscht
   const am = pbZeit(k.jetzt)
   const werName = nameVon(k.wer.name, LAENGEN.PERSON_NAME) || "Unbekannt"
   if (w.fahrzeug_id && !karteHat(k.fahrzeuge, w.fahrzeug_id)) return nein("fahrzeug", "Dieses Fahrzeug gibt es nicht.")
   const fahrzeugName = w.fahrzeug_id ? nameVon(k.fahrzeuge[w.fahrzeug_id], LAENGEN.FAHRZEUG_NAME) : ""
+  let geo = { im_bereich: false, standort: "" }
+  if (selbst && !k.wer.fuehrung) {
+    const g = geofencePruefen(k.geofence, e.geo)
+    if (istFehler(g)) return g
+    geo = { im_bereich: g.im_bereich, standort: g.standort }
+  }
   const geprueft = status === "bestaetigt"
   return {
     ok: true,
@@ -614,6 +847,9 @@ function neuAnwesenheit(eingabe, k) {
       einsatz_nummer: nummerSauber(k.einsatz && k.einsatz.unit),
       einsatz_stichwort: stichwortKurz(k.einsatz && k.einsatz.keyword),
       einsatz_beginn: beginnText(k.einsatz),
+      einsatz_probe: istProbe(k.einsatz),
+      geo_im_bereich: geo.im_bereich,
+      geo_standort: geo.standort,
       status: status,
       quelle: selbst ? "selbst" : (k.ausProtokoll === true ? "protokoll" : "fuehrung"),
       angabe: Object.assign({}, anwesenheitWerte(w), { fahrzeug_name: fahrzeugName }),
@@ -627,6 +863,143 @@ function neuAnwesenheit(eingabe, k) {
       pruef_grund: "",
     }),
   }
+}
+
+/**
+ * Zeiten, in denen jemand bei einem Einsatz das Fahrzeug fid führt: seine eigenen Einträge (user_id = userId) mit diesem
+ * Fahrzeug, einer Funktion der Führungsebene und nicht abgelehnt, als [{ von, bis }] (PocketBase-Zeit), nach Beginn.
+ */
+function fuehrerFenster(eintraege, fid, userId) {
+  const aus = []
+  const l = Array.isArray(eintraege) ? eintraege : []
+  const f = txt(fid)
+  const u = txt(userId)
+  if (!KENNUNG.test(f) || !KENNUNG.test(u)) return aus
+  for (let i = 0; i < l.length; i++) {
+    const x = l[i]
+    if (!x || typeof x !== "object") continue
+    if (txt(x.user_id) !== u || txt(x.fahrzeug_id) !== f || txt(x.status) === "abgelehnt" || !fuehrungsFunktion(x.funktion)) continue
+    const v = zeitMs(x.von)
+    const b = zeitMs(x.bis)
+    if (v === null || b === null || b <= v) continue
+    aus.push({ von: pbZeit(v), bis: pbZeit(b) })
+  }
+  aus.sort(function (a, b) { return vergleich(a.von, b.von) || vergleich(a.bis, b.bis) })
+  return aus
+}
+
+/**
+ * Liegt [von, bis] ganz in einem der Fenster (fuehrerFenster)? Auf die Minute genau: das Fenster beginnt mit der
+ * Minute seines Beginns und endet mit dem Ende der Minute seines Endes (das Formular kennt keine Sekunden).
+ */
+function imFuehrerFenster(fenster, von, bis) {
+  const v = zeitMs(von)
+  const b = zeitMs(bis)
+  if (v === null || b === null) return false
+  const l = Array.isArray(fenster) ? fenster : []
+  for (let i = 0; i < l.length; i++) {
+    const fv = zeitMs(l[i] && l[i].von)
+    const fb = zeitMs(l[i] && l[i].bis)
+    if (fv !== null && fb !== null && Math.floor(fv / MINUTE) * MINUTE <= v && b <= Math.ceil(fb / MINUTE) * MINUTE) return true
+  }
+  return false
+}
+
+const TEXT_BESATZUNG_ZEIT = "Die Besatzung trägst du innerhalb deiner eigenen Zeit auf diesem Fahrzeug ein. Wer länger da war, den trägt die Führung ein."
+
+/**
+ * Besatzung eintragen (Modus „gruppenfuehrer“, Owner 10.12.2026): Wer sich bei diesem Einsatz als Führer eines
+ * Fahrzeugs eingetragen hat (Funktion der Führungsebene, nicht abgelehnt; der Hook gibt seine eigenen Einträge im
+ * Einsatz als gfEintraege herein), trägt andere Personen auf DIESEM Fahrzeug ein. Der Eintrag gilt sofort als
+ * bestätigt, Quelle „gruppenfuehrer“, im Verlauf vermerkt. Zeiten wie beim eigenen Eintrag (30 Tage, 24 Stunden,
+ * Überschneidung) und nur innerhalb der eigenen Zeit des Führers auf diesem Fahrzeug; je Person und Fahrzeug ein
+ * Eintrag (Durchsicht 11.12.2026: sonst ließen sich beliebig viele bestätigte Stunden erzeugen). Keine
+ * Standortprüfung. k = { einsatz, jetzt, wer: {id, name}, modus, gfEintraege, andere, fahrzeuge, personName }.
+ */
+function neuBesatzung(eingabe, k) {
+  const e = objektOderLeer(eingabe)
+  if (k.modus !== "gruppenfuehrer") return nein("modus", "In deiner Organisation trägt sich jede Person selbst ein.")
+  const fid = einzeilig(e.fahrzeug_id)
+  if (!KENNUNG.test(fid)) return nein("fahrzeug", "Bitte das Fahrzeug wählen.")
+  const fenster = fuehrerFenster(k.gfEintraege, fid, k.wer && k.wer.id)
+  if (!fenster.length) {
+    return nein("kein_fuehrer", "Die Besatzung trägt ein, wer sich bei diesem Einsatz als Führer dieses Fahrzeugs eingetragen hat.")
+  }
+  const u = einzeilig(e.user_id)
+  if (!KENNUNG.test(u)) return nein("person", "Bitte eine Person wählen.")
+  if (u === k.wer.id) return nein("selbst", "Deinen eigenen Eintrag trägst du unter „Ich war dabei“ ein.")
+  const p = pruefeEintrag(Object.assign({}, e, { user_id: u, fahrzeug_id: fid, ohne_fahrzeug: "" }), k.einsatz, k.jetzt, { id: k.wer.id, fuehrung: false, fuerAndere: true }, k.andere || [])
+  if (istFehler(p)) return p
+  const w = p.werte
+  const andere = Array.isArray(k.andere) ? k.andere : []
+  for (let i = 0; i < andere.length; i++) {
+    const a = andere[i]
+    if (a && typeof a === "object" && txt(a.user_id) === u && txt(a.fahrzeug_id) === fid && txt(a.status) !== "abgelehnt" && txt(a.id) !== txt(e.id)) {
+      return nein("besatzung_doppelt", "Diese Person ist auf diesem Fahrzeug schon eingetragen. Ändern kann den Eintrag, wer Einsätze verwaltet.")
+    }
+  }
+  if (!imFuehrerFenster(fenster, w.von, w.bis)) return nein("besatzung_zeit", TEXT_BESATZUNG_ZEIT)
+  if (!karteHat(k.fahrzeuge, fid)) return nein("fahrzeug", "Dieses Fahrzeug gibt es nicht.")
+  const fahrzeugName = nameVon(k.fahrzeuge[fid], LAENGEN.FAHRZEUG_NAME)
+  const am = pbZeit(k.jetzt)
+  const werName = nameVon(k.wer.name, LAENGEN.PERSON_NAME) || "Unbekannt"
+  return {
+    ok: true,
+    setzen: Object.assign({}, w, {
+      user_name: nameVon(k.personName, LAENGEN.PERSON_NAME) || "Unbekannt",
+      fahrzeug_name: fahrzeugName,
+      einsatz_id: txt(k.einsatz && k.einsatz.id),
+      einsatz_nummer: nummerSauber(k.einsatz && k.einsatz.unit),
+      einsatz_stichwort: stichwortKurz(k.einsatz && k.einsatz.keyword),
+      einsatz_beginn: beginnText(k.einsatz),
+      einsatz_probe: istProbe(k.einsatz),
+      geo_im_bereich: false,
+      geo_standort: "",
+      status: "bestaetigt",
+      quelle: "gruppenfuehrer",
+      angabe: Object.assign({}, anwesenheitWerte(w), { fahrzeug_name: fahrzeugName }),
+      verlauf: [{ am: am, wer_id: k.wer.id, wer_name: werName, status: "bestaetigt", selbst: false, gruppenfuehrer: true }],
+      eingetragen_von: k.wer.id,
+      eingetragen_von_name: werName,
+      geprueft_von: k.wer.id,
+      geprueft_von_name: werName,
+      geprueft_am: am,
+      selbst_bestaetigt: false,
+      pruef_grund: "",
+    }),
+  }
+}
+
+const TEXT_BESATZUNG_OFFEN = "Eintrag des Gruppenführers geändert, abgelehnt oder entfernt; bitte prüfen."
+
+/**
+ * Nach einer Änderung am Eintrag eines Führers (abgelehnt, Fahrzeug, Funktion oder Zeit geändert, gelöscht): Seine
+ * Besatzungseinträge, die er selbst bestätigt hat (quelle „gruppenfuehrer“, eingetragen_von und geprueft_von = er,
+ * Status bestätigt) und die nicht mehr in einer seiner Zeiten auf diesem Fahrzeug liegen, gehen zurück auf offen; die
+ * Führung prüft sie dann (Durchsicht 11.12.2026). Was die Führung schon selbst geprüft hat, bleibt. Ergebnis
+ * [{ id, setzen }] mit Vermerk im Verlauf (wer_id leer, wer_name „Responda“).
+ */
+function besatzungZuruecksetzen(fuehrerId, fuehrerEintraege, besatzung, jetzt) {
+  const aus = []
+  const u = txt(fuehrerId)
+  if (!KENNUNG.test(u)) return aus
+  const l = Array.isArray(besatzung) ? besatzung : []
+  const am = pbZeit(jetzt)
+  for (let i = 0; i < l.length; i++) {
+    const x = l[i]
+    if (!x || typeof x !== "object" || !KENNUNG.test(txt(x.id))) continue
+    if (txt(x.quelle) !== "gruppenfuehrer" || txt(x.eingetragen_von) !== u || txt(x.user_id) === u) continue
+    if (txt(x.status) !== "bestaetigt" || txt(x.geprueft_von) !== u) continue
+    if (imFuehrerFenster(fuehrerFenster(fuehrerEintraege, x.fahrzeug_id, u), x.von, x.bis)) continue
+    aus.push({
+      id: txt(x.id),
+      setzen: {
+        status: "offen", geprueft_von: "", geprueft_von_name: "", geprueft_am: "", selbst_bestaetigt: false, pruef_grund: "",
+        verlauf: jsonListe(x.verlauf).concat([{ am: am, wer_id: "", wer_name: "Responda", status: "offen", selbst: false, grund: TEXT_BESATZUNG_OFFEN }]).slice(-GRENZEN.VERLAUF_MAX),
+      },
+    })
+  }
+  return aus
 }
 
 function jsonListe(x) {
@@ -645,7 +1018,7 @@ function angabeLesen(x) {
 }
 
 /**
- * Ändern eines Eintrags: k = { einsatz, jetzt, wer: {id, name, fuehrung}, andere, fahrzeuge }. Unveränderlich:
+ * Ändern eines Eintrags: k = { einsatz, jetzt, wer: {id, name, fuehrung}, andere, fahrzeuge, modus }. Unveränderlich:
  * Organisation, Einsatz, Person; die Person selbst nur solange offen; die Führung bestätigt (korrigiert, wenn die
  * Werte von der Angabe abweichen), lehnt mit Grund ab oder setzt zurück auf offen. Prüft sie den eigenen Eintrag:
  * selbst_bestaetigt und „selbst“ im Verlauf.
@@ -694,6 +1067,9 @@ function aenderungAnwesenheit(alt, eingabe, k) {
     quelle: txt(a.quelle),
     eingetragen_von: txt(a.eingetragen_von),
     eingetragen_von_name: txt(a.eingetragen_von_name),
+    einsatz_probe: wahr(a.einsatz_probe),
+    geo_im_bereich: wahr(a.geo_im_bereich),
+    geo_standort: txt(a.geo_standort),
   }
   const wieBisher = function () {
     const w = anwesenheitWerte(a)
@@ -714,6 +1090,7 @@ function aenderungAnwesenheit(alt, eingabe, k) {
     if (gewuenscht !== "offen") return nein("status", "Den Eintrag bestätigt, wer Einsätze verwaltet.")
     const p1 = pruefeEintrag(gemischt(a), k.einsatz, k.jetzt, { id: k.wer.id, fuehrung: false }, andere)
     if (istFehler(p1)) return p1
+    if (k.modus === "gruppenfuehrer" && p1.werte.fahrzeug_id && !fuehrungsFunktion(p1.werte.funktion)) return nein("modus_gruppenfuehrer", TEXT_MODUS_GF)
     const fn1 = fahrzeugNameFuer(p1.werte.fahrzeug_id)
     if (fn1 === null) return keinFahrzeug
     return {
@@ -809,9 +1186,13 @@ function aenderungAnwesenheit(alt, eingabe, k) {
   }
 }
 
-/** Löschen (zurückziehen): nur offene, nur die eigenen oder mit Führung; wer null (Admin-Oberfläche): nur der Status zählt. */
+/**
+ * Löschen (zurückziehen): nur offene, nur die eigenen oder mit Führung; wer null (Admin-Oberfläche, Löschen eines
+ * Probealarms): nur der Status zählt, Einträge eines Probealarms gehen immer.
+ */
 function loeschenAnwesenheit(alt, wer) {
   const a = objektOderLeer(alt)
+  if (!wer && wahr(a.einsatz_probe)) return { ok: true, setzen: {} }
   if (txt(a.status) !== "offen") return nein("nachweis", "Geprüfte Einsatzzeiten sind Nachweise und lassen sich nicht löschen.")
   if (wer && !(txt(a.user_id) === wer.id || wer.fuehrung)) return nein("nicht_eigen", "Diesen Eintrag kannst du nicht löschen.")
   return { ok: true, setzen: {} }
@@ -917,7 +1298,8 @@ function kmPruefen(wirksame, neu, fahrzeug) {
     if (!w || txt(w.fahrzeug_id) !== fid) continue
     if (id && txt(w.id) === id) continue
     if (kv && (txt(w.id) === kv || txt(w.ur) === kv)) continue
-    if (wahr(w.nichtig) || !(zahl(w.km_beginn) > 0)) continue
+    // Entwürfe und Fahrten eines Probealarms zählen nicht (Owner 10.12.2026)
+    if (wahr(w.nichtig) || wahr(w.einsatz_probe) || istEntwurf(w) || !(zahl(w.km_beginn) > 0)) continue
     const wb = zeitMs(w.beginn)
     if (wb === null) continue
     if (wb <= b) {
@@ -983,6 +1365,8 @@ function ketteSperre(fahrt, vorgaenger, wer) {
 
 function bearbeitbar(fahrt, jetzt, wer, vorgaenger) {
   if (!fahrt || wahr(fahrt.nichtig)) return "nein"
+  // Automatischer Entwurf: ausfüllen, wer auf dem Fahrzeug dabei war (beteiligt), Einsätze oder Fahrzeuge verwaltet
+  if (istEntwurf(fahrt)) return wer.verwalten || wer.fuehrung === true || wer.beteiligt === true ? "ja" : "nein"
   const eigen = txt(fahrt.eingetragen_von) === wer.id || txt(fahrt.fahrer_id) === wer.id
   if (!eigen && !wer.verwalten) return "nein"
   if (txt(fahrt.bestaetigt_am)) return wer.verwalten ? "korrektur" : "nein"
@@ -1095,7 +1479,9 @@ function pruefeFahrt(eingabe, k) {
 
 /**
  * Anlegen (auch eine Korrektur); k = { fahrzeug, jetzt, wer, wirksame, ur, urVorgaenger, urKorrigiert, einsatzNummer,
- * fahrerName }. ur: das korrigierte Glied; urVorgaenger: die Glieder davor; urKorrigiert: es hat schon eine Korrektur.
+ * fahrerName, einsatzProbe, entwurfDa }. ur: das korrigierte Glied; urVorgaenger: die Glieder davor; urKorrigiert: es
+ * hat schon eine Korrektur; entwurfDa: zu diesem Einsatz und Fahrzeug gibt es einen automatischen Entwurf (dann diesen
+ * ausfüllen, Owner 10.12.2026).
  */
 function neueFahrt(eingabe, k) {
   const p = pruefeFahrt(eingabe, Object.assign({}, k, { alt: null, ur: k.ur || null }))
@@ -1103,12 +1489,15 @@ function neueFahrt(eingabe, k) {
   const w = p.werte
   if (w.korrektur_von) {
     if (!k.ur || txt(k.ur.id) !== w.korrektur_von) return nein("korrektur_von", "Die zu korrigierende Fahrt gibt es nicht.")
+    if (istEntwurf(k.ur)) return nein("entwurf", "Einen automatischen Eintrag bitte ausfüllen oder herausnehmen, nicht korrigieren.")
     // Nur das letzte Glied einer Kette lässt sich korrigieren (auch für die Verwaltung), sonst entstünden Zweige
     if (k.urKorrigiert) return nein("veraltet", TEXT_VERALTET)
     const d = darfKorrigieren(k.ur, k.wer, k.urVorgaenger)
     if (d === "bestaetigt") return nein("korrektur_recht", "Diese Fahrt ist bestätigt. Korrigieren kann sie jetzt, wer Fahrzeuge verwaltet.")
     if (d === "verwaltung") return nein("korrektur_recht", TEXT_VERWALTUNG)
     if (d === "fremd") return nein("korrektur_recht", "Diese Fahrt kannst du nicht korrigieren.")
+  } else if (w.art === "einsatz" && k.entwurfDa === true) {
+    return nein("entwurf_da", "Für dieses Fahrzeug gibt es zu diesem Einsatz schon einen automatischen Eintrag. Bitte diesen ausfüllen.")
   }
   const werName = einzeilig(k.wer.name).slice(0, LAENGEN.PERSON_NAME).trim() || "Unbekannt"
   return {
@@ -1123,6 +1512,9 @@ function neueFahrt(eingabe, k) {
       bestaetigt_am: "",
       bestaetigt_von: "",
       bestaetigt_von_name: "",
+      automatisch: false,
+      entwurf: false,
+      einsatz_probe: w.art === "einsatz" && k.einsatzProbe === true,
     }),
   }
 }
@@ -1139,9 +1531,12 @@ function gleichFeld(f, x, y) {
 }
 
 /**
- * Ändern einer Fahrt; k = { fahrzeug, jetzt, wer, wirksame, vorgaenger, korrigiert, einsatzNummer, fahrerName };
- * „bestaetigen: true“ bestätigt. vorgaenger: die Glieder vor der Fahrt; korrigiert: sie hat schon eine Korrektur
- * (dann gilt die neueste Fassung, auch zum Bestätigen).
+ * Ändern einer Fahrt; k = { fahrzeug, jetzt, wer, wirksame, vorgaenger, korrigiert, einsatzNummer, fahrerName,
+ * einsatzProbe, entwurfDarf }; „bestaetigen: true“ bestätigt. vorgaenger: die Glieder vor der Fahrt; korrigiert: sie
+ * hat schon eine Korrektur (dann gilt die neueste Fassung, auch zum Bestätigen).
+ * Automatischer Entwurf (Owner 10.12.2026): ausfüllen darf, wer auf dem Fahrzeug dabei war oder Einsätze oder
+ * Fahrzeuge verwaltet (entwurfDarf); Fahrzeug, Art und Einsatz bleiben; mit den Kilometern (bzw. ohne Kilometer bei
+ * Fahrzeugen ohne Zähler) wird daraus eine normale Fahrt dessen, der sie ausfüllt. Bestätigen erst danach.
  */
 function aenderungFahrt(alt, eingabe, k) {
   const e = objektOderLeer(eingabe)
@@ -1153,10 +1548,58 @@ function aenderungFahrt(alt, eingabe, k) {
     if (hat(e, fix[i]) && txt(e[fix[i]]) !== txt(a[fix[i]])) return nein("unveraenderlich", "Diese Angabe lässt sich nicht ändern.")
   }
   const werName = einzeilig(k.wer.name).slice(0, LAENGEN.PERSON_NAME).trim() || "Unbekannt"
+  const probeNeu = function (art, eid) {
+    if (art !== "einsatz") return false
+    if (eid === txt(a.einsatz_id) || k.einsatzProbe === undefined) return wahr(a.einsatz_probe)
+    return k.einsatzProbe === true
+  }
+  if (istEntwurf(a)) {
+    if (wahr(e.bestaetigen)) return nein("entwurf", "Ein automatischer Eintrag lässt sich erst bestätigen, wenn er ausgefüllt ist.")
+    if (k.entwurfDarf !== true) {
+      return nein("nicht_eigen", "Diesen automatischen Eintrag füllt aus, wer bei diesem Einsatz auf dem Fahrzeug eingetragen ist, oder wer Einsätze oder Fahrzeuge verwaltet.")
+    }
+    const bleibt = ["fahrzeug_id", "art", "einsatz_id"]
+    for (let i = 0; i < bleibt.length; i++) {
+      if (hat(e, bleibt[i]) && txt(e[bleibt[i]]) !== txt(a[bleibt[i]])) {
+        return nein("unveraenderlich", "Fahrzeug und Einsatz eines automatischen Eintrags bleiben. Für ein anderes Fahrzeug bitte herausnehmen und neu eintragen.")
+      }
+    }
+    const m0 = { id: a.id, korrektur_von: "" }
+    for (let i = 0; i < FAHRT_FELDER.length; i++) {
+      const f = FAHRT_FELDER[i]
+      m0[f] = hat(e, f) && !enthaelt(bleibt, f) ? e[f] : a[f]
+    }
+    const p0 = pruefeFahrt(m0, Object.assign({}, k, { alt: a }))
+    if (istFehler(p0)) return p0
+    const w0 = p0.werte
+    const fahrerName0 = k.fahrerName !== undefined
+      ? einzeilig(k.fahrerName).slice(0, LAENGEN.PERSON_NAME).trim() || "Unbekannt"
+      : (w0.fahrer_id === k.wer.id ? werName : "Unbekannt")
+    return {
+      ok: true,
+      setzen: Object.assign({}, w0, {
+        korrektur_von: "",
+        eingetragen_von: k.wer.id,
+        eingetragen_von_name: werName,
+        fahrzeug_name: einzeilig(k.fahrzeug && k.fahrzeug.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim() || txt(a.fahrzeug_name),
+        fahrer_name: fahrerName0,
+        einsatz_nummer: txt(a.einsatz_nummer),
+        abgeschlossen_am: fahrtAbgeschlossen(w0, k.fahrzeug) ? pbZeit(k.jetzt) : "",
+        bestaetigt_am: "",
+        bestaetigt_von: "",
+        bestaetigt_von_name: "",
+        automatisch: true,
+        entwurf: false,
+        einsatz_probe: wahr(a.einsatz_probe),
+      }),
+    }
+  }
   const fest = {
     korrektur_von: txt(a.korrektur_von),
     eingetragen_von: txt(a.eingetragen_von),
     eingetragen_von_name: txt(a.eingetragen_von_name),
+    automatisch: wahr(a.automatisch),
+    entwurf: false,
   }
   if (wahr(e.bestaetigen)) {
     if (!k.wer.verwalten) return nein("bestaetigen_recht", "Bestätigen kann, wer Fahrzeuge verwaltet.")
@@ -1175,7 +1618,7 @@ function aenderungFahrt(alt, eingabe, k) {
         getankt_liter: zahl(a.getankt_liter), adblue_liter: zahl(a.adblue_liter), km_hinweis: txt(a.km_hinweis), km_pruefen: wahr(a.km_pruefen),
         bemerkung: txt(a.bemerkung), korrektur_grund: txt(a.korrektur_grund), nichtig: wahr(a.nichtig),
         fahrzeug_name: txt(a.fahrzeug_name), fahrer_name: txt(a.fahrer_name), einsatz_nummer: txt(a.einsatz_nummer),
-        abgeschlossen_am: txt(a.abgeschlossen_am),
+        abgeschlossen_am: txt(a.abgeschlossen_am), einsatz_probe: wahr(a.einsatz_probe),
       }, fest, {
         bestaetigt_am: pbZeit(k.jetzt), bestaetigt_von: k.wer.id, bestaetigt_von_name: werName,
       }),
@@ -1210,6 +1653,7 @@ function aenderungFahrt(alt, eingabe, k) {
       fahrzeug_name: einzeilig(k.fahrzeug && k.fahrzeug.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(),
       fahrer_name: fahrerName,
       einsatz_nummer: nummer,
+      einsatz_probe: probeNeu(w.art, w.einsatz_id),
       abgeschlossen_am: txt(a.abgeschlossen_am) || (fahrtAbgeschlossen(w, k.fahrzeug) ? pbZeit(k.jetzt) : ""),
       bestaetigt_am: "",
       bestaetigt_von: "",
@@ -1219,6 +1663,85 @@ function aenderungFahrt(alt, eingabe, k) {
 }
 
 function fahrtLoeschen() { return nein("nachweis", "Fahrten sind Nachweise. Bitte als nichtig korrigieren.") }
+
+// ── Automatische Einsatzfahrten (Owner 10.12.2026) ─────────────────────────────────────────────
+
+/**
+ * Ein automatischer Entwurf: vom Server angelegt (automatisch, entwurf), noch von niemandem ausgefüllt, nicht
+ * bestätigt, nicht aufgehoben. Entwürfe zählen in keiner Kilometer-Prüfung und halten keinen Einsatz. Wer ihn ausfüllt,
+ * macht daraus eine normale Fahrt (entwurf false, eingetragen_von gesetzt); automatisch bleibt als Herkunft.
+ */
+function istEntwurf(f) {
+  const x = objektOderLeer(f)
+  return wahr(x.automatisch) && wahr(x.entwurf) && !txt(x.bestaetigt_am) && !wahr(x.nichtig)
+}
+
+/**
+ * Die automatische Einsatzfahrt zu einem Einsatz und einem Fahrzeug: Art Einsatz, Beginn = Alarmzeit (sonst Beginn des
+ * Einsatzes, höchstens jetzt), Ende = Einsatzende, falls bekannt und passend (nach dem Beginn, höchstens 72 Stunden,
+ * nicht in der Zukunft), ohne Kilometer und ohne Fahrer, unbestätigt. Archivierte Fahrzeuge bekommen keine.
+ */
+function fahrtEntwurf(einsatz, fahrzeug, jetzt) {
+  const ein = objektOderLeer(einsatz)
+  const fz = objektOderLeer(fahrzeug)
+  const eid = txt(ein.id)
+  const fid = txt(fz.id)
+  if (!KENNUNG.test(eid) || !KENNUNG.test(fid)) return nein("fehlt", "Einsatz oder Fahrzeug fehlt.")
+  if (txt(fz.archiviert)) return nein("fahrzeug_archiviert", "Dieses Fahrzeug ist archiviert.")
+  const b0 = einsatzBeginn(ein).ms
+  let b = b0 === null ? jetzt : b0
+  if (b > jetzt + GRENZEN.ZUKUNFT_MIN * MINUTE) b = jetzt
+  const en = zeitMs(ein.ende_am)
+  const ende = en !== null && en > b && en - b <= GRENZEN.FAHRT_MAX_H * STUNDE && en <= jetzt + GRENZEN.ZUKUNFT_MIN * MINUTE ? pbZeit(en) : ""
+  return {
+    ok: true,
+    setzen: {
+      fahrzeug_id: fid, fahrzeug_name: einzeilig(fz.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(), art: "einsatz", einsatz_id: eid,
+      einsatz_nummer: nummerSauber(ein.unit), zweck: "", fahrer_id: "", fahrer_name: "", beginn: pbZeit(b), ende: ende,
+      km_beginn: 0, km_ende: 0, pumpe_minuten: 0, getankt_liter: 0, adblue_liter: 0, km_hinweis: "", km_pruefen: false, bemerkung: "",
+      korrektur_von: "", korrektur_grund: "", nichtig: false, eingetragen_von: "", eingetragen_von_name: "", abgeschlossen_am: "",
+      bestaetigt_am: "", bestaetigt_von: "", bestaetigt_von_name: "", automatisch: true, entwurf: true, einsatz_probe: istProbe(ein),
+    },
+  }
+}
+
+/** Ändert sich der Einsatz (Alarmzeit, Ende, Nummer), zieht ein Entwurf nach: nur die geänderten Felder; sonst leer. */
+function entwurfNachfuehren(fahrt, einsatz, jetzt) {
+  const f = objektOderLeer(fahrt)
+  if (!istEntwurf(f)) return { ok: true, setzen: {} }
+  const x = fahrtEntwurf(einsatz, { id: f.fahrzeug_id, name: f.fahrzeug_name }, jetzt)
+  if (istFehler(x)) return { ok: true, setzen: {} }
+  const aus = {}
+  if (zeitMs(x.setzen.beginn) !== zeitMs(f.beginn)) aus.beginn = x.setzen.beginn
+  if (zeitMs(x.setzen.ende) !== zeitMs(f.ende)) aus.ende = x.setzen.ende
+  if (x.setzen.einsatz_nummer !== txt(f.einsatz_nummer)) aus.einsatz_nummer = x.setzen.einsatz_nummer
+  if (x.setzen.einsatz_probe !== wahr(f.einsatz_probe)) aus.einsatz_probe = x.setzen.einsatz_probe
+  return { ok: true, setzen: aus }
+}
+
+/**
+ * Einen automatischen Entwurf herausnehmen (wirklich löschen; danach entsteht er für dieses Paar nicht von selbst neu):
+ * nur Entwürfe ohne Korrektur; durch Einsätze verwalten, Fahrzeuge verwalten (Leitung ist beides) oder wer bei diesem
+ * Einsatz auf diesem Fahrzeug eingetragen ist (beteiligt). k = { wer: { fuehrung, verwalten }, beteiligt, korrigiert }.
+ */
+function herausnehmenPruefen(fahrt, k) {
+  const f = objektOderLeer(fahrt)
+  const kk = objektOderLeer(k)
+  const wer = objektOderLeer(kk.wer)
+  if (!wahr(f.automatisch)) return nein("nicht_automatisch", "Nur automatische Einträge lassen sich herausnehmen. Andere Fahrten bitte als nichtig korrigieren.")
+  if (txt(f.bestaetigt_am)) return nein("bestaetigt", "Diese Fahrt ist bestätigt und bleibt ein Nachweis.")
+  if (!istEntwurf(f)) return nein("ausgefuellt", "Dieser Eintrag ist schon ausgefüllt und bleibt im Fahrtenbuch. Bitte als nichtig korrigieren.")
+  if (kk.korrigiert === true) return nein("korrigiert", "Zu diesem Eintrag gibt es eine Korrektur; er bleibt im Fahrtenbuch.")
+  if (!(wer.fuehrung === true || wer.verwalten === true || kk.beteiligt === true)) {
+    return nein("recht", "Herausnehmen kann, wer bei diesem Einsatz auf dem Fahrzeug eingetragen ist, oder wer Einsätze oder Fahrzeuge verwaltet.")
+  }
+  return { ok: true, setzen: {} }
+}
+
+/** Darf diese Fahrt gelöscht werden (Herausnehmen, Löschen eines Probealarms)? Nur Entwürfe und Fahrten eines Probealarms. */
+function fahrtLoeschbar(f) {
+  return istEntwurf(f) || wahr(objektOderLeer(f).einsatz_probe)
+}
 
 // ── Fahrzeuge (Zwilling von fahrzeuge.ts) ──────────────────────────────────────────────────────
 
@@ -1462,21 +1985,480 @@ function pruefeBericht(eingabe, k) {
   return { ok: true, setzen: aus }
 }
 
+// ── Einstellungen der Organisation, Standortprüfung (Owner 10.12.2026; Zwilling von einstellungen.ts) ─────
+
+/** Zahl als Koordinate (Zahl oder Text mit Punkt oder Komma) in den Grenzen; sonst null. Leer ist keine Koordinate. */
+function koordinate(x, grenze) {
+  if (x === null || x === undefined || x === "" || typeof x === "boolean") return null
+  const n = typeof x === "number" ? x : zahl(x)
+  return isFinite(n) && Math.abs(n) <= grenze ? n : null
+}
+
+/**
+ * Einstellungen aus dem Datensatz (einsatz_einstellungen) oder der Vorgabe (kein Datensatz: Modus „selbst“,
+ * Standortprüfung aus, FE2 aus). Ungültige Standorte fallen weg; die Prüfung ist nur mit Standort an. Der Hash des
+ * FE2-Schlüssels kommt nie heraus, nur ob der Eingang an ist.
+ */
+function einstellungenAusDatensatz(rec) {
+  const r = objektOderLeer(rec)
+  const modus = enthaelt(MODI, txt(r.modus)) ? txt(r.modus) : "selbst"
+  const roh = listeRoh(r.standorte) || []
+  const standorte = []
+  for (let i = 0; i < roh.length && standorte.length < GRENZEN.GEO_STANDORTE_MAX; i++) {
+    const x = roh[i]
+    if (!x || typeof x !== "object" || Array.isArray(x)) continue
+    const name = einzeilig(x.name).slice(0, LAENGEN.GEO_NAME).trim()
+    const lat = koordinate(x.lat, 90)
+    const lng = koordinate(x.lng, 180)
+    const radius = zahl(x.radius)
+    if (!name || lat === null || lng === null) continue
+    if (!(Number.isInteger(radius) && radius >= GRENZEN.GEO_RADIUS_MIN && radius <= GRENZEN.GEO_RADIUS_MAX)) continue
+    standorte.push({ name: name, lat: lat, lng: lng, radius: radius })
+  }
+  const letzte = zeitMs(r.fe2_letzte_am)
+  const erzeugt = zeitMs(r.fe2_erzeugt_am)
+  return {
+    modus: modus,
+    geofence: { an: wahr(r.geofence_an) && standorte.length > 0, standorte: standorte },
+    fe2: {
+      an: wahr(r.fe2_an) && /^[0-9a-f]{64}$/.test(txt(r.fe2_hash)),
+      erzeugt_am: erzeugt === null ? "" : pbZeit(erzeugt),
+      letzte_am: letzte === null ? "" : pbZeit(letzte),
+      letzte_ergebnis: einzeilig(r.fe2_letzte_ergebnis).slice(0, 60).trim(),
+    },
+  }
+}
+
+/**
+ * Antwort der Route GET /api/responda/einsatzdoku/einstellungen: Mitglieder bekommen die Standorte ohne Koordinaten
+ * (Name und Radius) und nichts über FE2; Leitung und Supervisor (voll) alles außer dem Schlüssel.
+ */
+function einstellungenFuerAnsicht(einst, voll) {
+  const e = objektOderLeer(einst)
+  const g = objektOderLeer(e.geofence)
+  const f = objektOderLeer(e.fe2)
+  const roh = Array.isArray(g.standorte) ? g.standorte : []
+  const standorte = []
+  for (let i = 0; i < roh.length; i++) {
+    const s = objektOderLeer(roh[i])
+    standorte.push(voll === true ? { name: txt(s.name), radius: zahl(s.radius), lat: zahl(s.lat), lng: zahl(s.lng) } : { name: txt(s.name), radius: zahl(s.radius) })
+  }
+  return {
+    modus: enthaelt(MODI, txt(e.modus)) ? txt(e.modus) : "selbst",
+    geofence: { an: wahr(g.an) && standorte.length > 0, standorte: standorte },
+    fe2: voll === true ? { an: wahr(f.an), erzeugt_am: txt(f.erzeugt_am), letzte: { am: txt(f.letzte_am), ergebnis: txt(f.letzte_ergebnis) } } : null,
+    darf_einstellen: voll === true,
+  }
+}
+
+/**
+ * Einstellungen speichern (Leitung, Supervisor): alt = einstellungenAusDatensatz, eingabe = { modus?, geofence?:
+ * { an?, standorte? } }; nicht Gesendetes bleibt. Standorte: Name 1 bis 60 Zeichen, eindeutig (ohne Rücksicht auf
+ * Groß/Klein), Breite −90 bis 90, Länge −180 bis 180 (nicht beide 0), Radius ganze Meter 50 bis 5000 (leer: 300),
+ * höchstens 10; eingeschaltet nur mit mindestens einem Standort. Koordinaten auf sechs Stellen (rund 10 cm).
+ */
+function einstellungenPruefen(alt, eingabe) {
+  const e = objektOderLeer(eingabe)
+  const a = objektOderLeer(alt)
+  const ag = objektOderLeer(a.geofence)
+  const modus = hat(e, "modus") ? txt(e.modus) : (enthaelt(MODI, txt(a.modus)) ? txt(a.modus) : "selbst")
+  if (!enthaelt(MODI, modus)) return nein("modus", "Bitte wählen, wer die Anwesenheit einträgt.")
+  if (hat(e, "geofence") && (!e.geofence || typeof e.geofence !== "object" || Array.isArray(e.geofence))) return nein("geofence", "Die Standortprüfung ist nicht lesbar.")
+  const g = hat(e, "geofence") ? e.geofence : {}
+  const an = hat(g, "an") ? wahr(g.an) : wahr(ag.an)
+  const roh = hat(g, "standorte") ? listeRoh(g.standorte) : (Array.isArray(ag.standorte) ? ag.standorte : [])
+  if (roh === null) return nein("standorte", "Die Standorte sind keine Liste.")
+  if (roh.length > GRENZEN.GEO_STANDORTE_MAX) return nein("standorte", "Höchstens " + GRENZEN.GEO_STANDORTE_MAX + " Standorte.")
+  const standorte = []
+  const namen = []
+  for (let i = 0; i < roh.length; i++) {
+    const x = roh[i]
+    if (!x || typeof x !== "object" || Array.isArray(x)) return nein("standort", "Ein Standort ist nicht lesbar.")
+    const name = einzeilig(x.name)
+    if (!name) return nein("standort_name", "Bitte jedem Standort einen Namen geben, etwa „Gerätehaus“.")
+    if (name.length > LAENGEN.GEO_NAME) return nein("standort_name", "Der Name eines Standorts ist zu lang (höchstens " + LAENGEN.GEO_NAME + " Zeichen).")
+    if (enthaelt(namen, name.toLowerCase())) return nein("standort_name", "Zwei Standorte haben denselben Namen.")
+    namen.push(name.toLowerCase())
+    const lat = koordinate(x.lat, 90)
+    const lng = koordinate(x.lng, 180)
+    if (lat === null) return nein("standort_lat", "Die Breite eines Standorts ist keine Zahl von −90 bis 90.")
+    if (lng === null) return nein("standort_lng", "Die Länge eines Standorts ist keine Zahl von −180 bis 180.")
+    if (lat === 0 && lng === 0) return nein("standort_lat", "Breite und Länge 0 liegen im Meer. Bitte den Standort prüfen.")
+    const r0 = x.radius === undefined || x.radius === null || txt(x.radius).trim() === "" ? GRENZEN.GEO_RADIUS_VORGABE : zahl(x.radius)
+    if (!(Number.isInteger(r0) && r0 >= GRENZEN.GEO_RADIUS_MIN && r0 <= GRENZEN.GEO_RADIUS_MAX)) {
+      return nein("standort_radius", "Der Radius ist eine ganze Zahl von " + GRENZEN.GEO_RADIUS_MIN + " bis " + GRENZEN.GEO_RADIUS_MAX + " Metern.")
+    }
+    standorte.push({ name: name, lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, radius: r0 })
+  }
+  if (an && !standorte.length) return nein("standorte", "Für die Standortprüfung bitte mindestens einen Standort eintragen, etwa das Gerätehaus.")
+  return { ok: true, setzen: { modus: modus, geofence_an: an, standorte: standorte } }
+}
+
+/** Entfernung zweier Punkte in Metern (Haversine, mittlerer Erdradius), auf 0,1 m. */
+function entfernungM(a, b) {
+  const x = objektOderLeer(a)
+  const y = objektOderLeer(b)
+  const rad = Math.PI / 180
+  const f1 = zahl(x.lat) * rad
+  const f2 = zahl(y.lat) * rad
+  const df = (zahl(y.lat) - zahl(x.lat)) * rad
+  const dl = (zahl(y.lng) - zahl(x.lng)) * rad
+  const h = Math.sin(df / 2) * Math.sin(df / 2) + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) * Math.sin(dl / 2)
+  const d = 2 * 6371008.8 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)))
+  return Math.round(d * 10) / 10
+}
+
+const TEXT_STANDORT_FEHLT = "In deiner Organisation trägt man sich nur am Standort ein (etwa im Gerätehaus). Dafür braucht Responda einmal den Standort deines Geräts. Bitte die Standortfreigabe erlauben und erneut versuchen."
+
+/**
+ * Standortprüfung beim eigenen Eintrag (Owner 10.12.2026): einst = einstellungenAusDatensatz, standort = { lat, lng,
+ * genauigkeit } vom Gerät (aus dem Body, auch als JSON-Text). Aus: { ok, im_bereich: false, standort: "" }. An: im
+ * Bereich, wenn die Entfernung zu einem Standort höchstens Radius plus Genauigkeit ist (Genauigkeit höchstens 100 m;
+ * fehlt sie, zählt 0); dann der Name des nächsten Standorts. Die Position selbst gibt die Prüfung nie zurück. Das
+ * Gerät meldet seinen Standort selbst: eine Hürde, kein Beweis.
+ */
+function geofencePruefen(einst, standort) {
+  const g = objektOderLeer(objektOderLeer(einst).geofence)
+  const orte = Array.isArray(g.standorte) ? g.standorte : []
+  if (!wahr(g.an) || !orte.length) return { ok: true, im_bereich: false, standort: "" }
+  let s = standort
+  if (typeof s === "string") {
+    try { s = JSON.parse(s) } catch (err) { s = null }
+  }
+  if (!s || typeof s !== "object" || Array.isArray(s)) return nein("standort_fehlt", TEXT_STANDORT_FEHLT)
+  const lat = koordinate(s.lat, 90)
+  const lng = koordinate(s.lng, 180)
+  if (lat === null || lng === null || (lat === 0 && lng === 0)) return nein("standort_fehlt", TEXT_STANDORT_FEHLT)
+  let gen = s.genauigkeit === undefined || s.genauigkeit === null || s.genauigkeit === "" ? 0 : zahl(s.genauigkeit)
+  if (!isFinite(gen) || gen < 0) gen = 0
+  const zugabe = Math.min(gen, GRENZEN.GEO_GENAUIGKEIT_MAX)
+  let bester = null
+  let besterAbstand = Infinity
+  let knapp = false
+  for (let i = 0; i < orte.length; i++) {
+    const o = objektOderLeer(orte[i])
+    const d = entfernungM({ lat: lat, lng: lng }, o)
+    const r = zahl(o.radius)
+    if (d <= r + zugabe) {
+      if (d - r < besterAbstand) { bester = o; besterAbstand = d - r }
+    } else if (gen > GRENZEN.GEO_GENAUIGKEIT_MAX && d <= r + gen) {
+      knapp = true
+    }
+  }
+  if (bester) return { ok: true, im_bereich: true, standort: einzeilig(bester.name).slice(0, LAENGEN.GEO_NAME).trim() }
+  if (knapp) return nein("standort_ungenau", "Der Standort deines Geräts ist zu ungenau. Bitte die genaue Ortung einschalten oder kurz ins Freie gehen und erneut versuchen.")
+  return nein("standort_aussen", "Du bist nicht am Standort deiner Organisation. Selbst eintragen geht in deiner Organisation nur dort (etwa im Gerätehaus). Bitte dort erneut versuchen oder an jemanden wenden, der Einsätze verwaltet.")
+}
+
+// ── Alarm-Eingang aus FE2 und Probealarm (Owner 10.12.2026; Zwilling von alarm.ts) ─────────────────────────
+
+/** Vergleichsschlüssel für Fahrzeuge (Funkrufname oder Name): ohne Groß/Klein, Leerraum, Binde-, Schräg- und Unterstriche. */
+function fahrzeugSchluessel(x) { return namensSchluessel(x) }
+
+/** Wert eines Parameters von FE2 (Text; bei mehrfacher Angabe der erste). Ein nicht ersetzter Platzhalter („&STICHW&“) ist leer. */
+function fe2Wert(x) {
+  let v = x
+  if (Array.isArray(v)) v = v.length ? v[0] : ""
+  const s = txt(v)
+  return /^&[A-Za-z0-9_]+&$/.test(s.trim()) ? "" : s
+}
+
+/** Fahrzeuge aus FE2 (&EINSATZMITTEL_EIGENE&): getrennt durch Komma, Semikolon oder Zeilenumbruch; je einmal, höchstens 30. */
+function fahrzeugTexte(roh) {
+  const teile = fe2Wert(roh).split(/[,;\n\r]+/)
+  const aus = []
+  const schon = []
+  for (let i = 0; i < teile.length && aus.length < GRENZEN.ALARM_FAHRZEUGE_MAX; i++) {
+    const t = einzeilig(fe2Wert(teile[i])).slice(0, LAENGEN.ALARM_FAHRZEUG).trim()
+    const k = fahrzeugSchluessel(t)
+    if (!t || !k || enthaelt(schon, k)) continue
+    schon.push(k)
+    aus.push(t)
+  }
+  return aus
+}
+
+/** Datum (TT.MM.JJJJ, TT.MM.JJ oder JJJJ-MM-TT) und Uhrzeit (HH:MM oder HH:MM:SS) deutscher Zeit als UTC-Millisekunden; sonst null. */
+function alarmZeit(datum, zeit) {
+  const d0 = einzeilig(fe2Wert(datum))
+  const z = /^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?$/.exec(einzeilig(fe2Wert(zeit)))
+  let jahr = 0
+  let monat = 0
+  let tag = 0
+  const d = /^([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{2}|[0-9]{4})$/.exec(d0)
+  const iso = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(d0)
+  if (d) {
+    jahr = Number(d[3]) + (d[3].length === 2 ? 2000 : 0)
+    monat = Number(d[2])
+    tag = Number(d[1])
+  } else if (iso) {
+    jahr = Number(iso[1])
+    monat = Number(iso[2])
+    tag = Number(iso[3])
+  } else {
+    return null
+  }
+  if (!z) return null
+  const h = Number(z[1])
+  const mi = Number(z[2])
+  const se = Number(z[3] || 0)
+  if (monat < 1 || monat > 12 || tag < 1 || tag > tageImMonat(jahr, monat) || h > 23 || mi > 59 || se > 59) return null
+  const ms = berlinZuUtc(vier(jahr) + "-" + zwei(monat) + "-" + zwei(tag), h * 60 + mi)
+  return isFinite(ms) ? ms + se * 1000 : null
+}
+
+/**
+ * Parameter eines Alarms lesen (FE2 und Probealarm, derselbe Weg): nummer, stichwort, fahrzeuge, datum, zeit.
+ * Ohne lesbare Zeit oder mehr als 10 Minuten in der Zukunft gilt die Zeit des Servers; älter als 30 Tage: abgelehnt.
+ * Weder Nummer noch Stichwort noch Fahrzeuge: abgelehnt. Eine Adresse liest diese Rechnung nie (alarmAdresse).
+ */
+function alarmLesen(p, jetzt) {
+  const o = objektOderLeer(p)
+  const nummer = nummerSauber(fe2Wert(o.nummer))
+  const stichwort = einzeilig(fe2Wert(o.stichwort)).slice(0, LAENGEN.ALARM_STICHWORT).trim()
+  const fahrzeuge = fahrzeugTexte(o.fahrzeuge)
+  if (!nummer && !stichwort && !fahrzeuge.length) return nein("leer", "Der Alarm enthält weder Nummer noch Stichwort noch Fahrzeuge.")
+  let ms = alarmZeit(o.datum, o.zeit)
+  let quelle = "alarm"
+  if (ms === null || ms > jetzt + GRENZEN.ZUKUNFT_MIN * MINUTE) {
+    ms = jetzt
+    quelle = "server"
+  }
+  if (jetzt - ms > GRENZEN.ALARM_ALT_TAGE * TAG) return nein("zu_alt", "Der Alarm liegt mehr als " + GRENZEN.ALARM_ALT_TAGE + " Tage zurück.")
+  return { ok: true, alarm: { nummer: nummer, stichwort: stichwort, fahrzeuge: fahrzeuge, alarm_am: genauText(ms), zeit_quelle: quelle } }
+}
+
+/**
+ * Fahrzeuge aus dem Alarm den Fahrzeugen der Organisation zuordnen: über den Funkrufnamen, sonst den Namen (je ohne
+ * Groß/Klein, Leerzeichen und Bindestriche). Nur ein eindeutiger Treffer unter den nicht archivierten zählt; alles
+ * andere bleibt als Text (unbekannt). fahrzeuge: [{ id, name, funkrufname, archiviert }].
+ */
+function fahrzeugeZuordnen(texte, fahrzeuge) {
+  const liste = []
+  const roh = Array.isArray(fahrzeuge) ? fahrzeuge : []
+  for (let i = 0; i < roh.length; i++) {
+    const f = roh[i]
+    if (f && typeof f === "object" && KENNUNG.test(txt(f.id)) && !txt(f.archiviert)) liste.push(f)
+  }
+  const treffer = function (feld, k) {
+    const aus = []
+    for (let i = 0; i < liste.length; i++) if (fahrzeugSchluessel(liste[i][feld]) === k) aus.push(liste[i])
+    return aus
+  }
+  const zugeordnet = []
+  const unbekannt = []
+  const ids = []
+  const schon = []
+  const t0 = Array.isArray(texte) ? texte : []
+  for (let i = 0; i < t0.length; i++) {
+    const t = einzeilig(t0[i]).slice(0, LAENGEN.ALARM_FAHRZEUG).trim()
+    const k = fahrzeugSchluessel(t)
+    if (!t || !k) continue
+    let tr = treffer("funkrufname", k)
+    if (!tr.length) tr = treffer("name", k)
+    if (tr.length === 1) {
+      const f = tr[0]
+      if (!enthaelt(ids, f.id)) {
+        ids.push(f.id)
+        zugeordnet.push({ id: f.id, name: einzeilig(f.name).slice(0, LAENGEN.FAHRZEUG_NAME).trim(), funkrufname: einzeilig(f.funkrufname).slice(0, LAENGEN.FUNKRUFNAME).trim() })
+      }
+    } else if (!enthaelt(schon, k)) {
+      schon.push(k)
+      unbekannt.push(t)
+    }
+  }
+  return { zugeordnet: zugeordnet, unbekannt: unbekannt }
+}
+
+/** Schlüssel zum Vergleichen von Einsatznummern: klein, ohne Leerzeichen („2026 - 17“ = „2026-17“). */
+function alarmNummerSchluessel(x) { return einzeilig(x).toLowerCase().replace(/ /g, "") }
+
+/**
+ * Nummer eines Probealarms: beginnt immer mit „PROBE-“ (Durchsicht 11.12.2026: Eine Probe mit der Nummer eines späteren
+ * echten Einsatzes zog Protokolle und Alamos auf sich). „17“ wird „PROBE-17“, „probe 17“ wird „PROBE-17“; ohne Rest "".
+ */
+function probeNummerAus(roh) {
+  const n = nummerSauber(roh)
+  const rest = n.replace(/^probe[\s-]*/i, "").trim()
+  return rest ? nummerSauber("PROBE-" + rest) : ""
+}
+
+/**
+ * Was ein Alarm am Einsatz tut (FE2 und Probealarm): Gleiche Nummer (in 60 Tagen um die Alarmzeit) ist derselbe Einsatz,
+ * dann kommen nur neue Fahrzeuge dazu (und ein fehlendes Stichwort). Ein Probealarm trifft nur Proben, FE2 nur echte
+ * Einsätze; die Nummer eines echten Einsatzes ist für eine Probe belegt. Die Nummer einer Probe beginnt immer mit
+ * „PROBE-“ (probeNummerAus). Ohne Nummer vergibt der Server
+ * „FE2-JJJJMMTT-HHMM“ bzw. „PROBE-…“ (deutsche Zeit); dieselbe Minute mit demselben Stichwort ist derselbe Einsatz,
+ * ein anderes Stichwort bekommt „-2“, „-3“ usw.
+ * kandidaten: Einsätze der Organisation (id, unit, keyword, alarm_am, datum, herkunft, einsatz_fahrzeuge).
+ * Ergebnis: { ok, aktion: neu | ergaenzen | gleich, id, setzen, fahrzeug_ids } (fahrzeug_ids: alle zugeordneten am Einsatz).
+ */
+function alarmPlan(alarm, zuordnung, kandidaten, herkunft) {
+  const a = objektOderLeer(alarm)
+  const z = objektOderLeer(zuordnung)
+  if (herkunft !== "fe2" && herkunft !== "probe") return nein("herkunft", "Unbekannte Herkunft des Alarms.")
+  const probe = herkunft === "probe"
+  const ms = zeitMs(a.alarm_am)
+  if (ms === null) return nein("zeit", "Die Alarmzeit ist nicht lesbar.")
+  const eigene = probe ? probeNummerAus(a.nummer) : nummerSauber(a.nummer)
+  const t = berlinTeile(ms)
+  const basis = eigene || ((probe ? "PROBE-" : "FE2-") + t.jahr + zwei(t.monat) + zwei(t.tagImMonat) + "-" + zwei(t.stunde) + zwei(t.minute))
+  const stichwort = einzeilig(a.stichwort).slice(0, LAENGEN.ALARM_STICHWORT).trim()
+  const neue = []
+  const zg = Array.isArray(z.zugeordnet) ? z.zugeordnet : []
+  for (let i = 0; i < zg.length; i++) {
+    const f = objektOderLeer(zg[i])
+    neue.push({ id: txt(f.id), name: txt(f.name), funkrufname: txt(f.funkrufname), quelle: "alarm" })
+  }
+  const ub = Array.isArray(z.unbekannt) ? z.unbekannt : []
+  for (let i = 0; i < ub.length; i++) neue.push({ id: "", text: txt(ub[i]), quelle: "alarm" })
+  const k0 = Array.isArray(kandidaten) ? kandidaten : []
+  let treffer = null
+  let trefferMs = -Infinity
+  let belegt = false
+  const nummern = []
+  for (let i = 0; i < k0.length; i++) {
+    const k = objektOderLeer(k0[i])
+    const kb = einsatzBeginn(k).ms
+    if (kb === null || Math.abs(kb - ms) > GRENZEN.ALARM_GLEICH_TAGE * TAG) continue
+    const kn = alarmNummerSchluessel(k.unit)
+    nummern.push(kn)
+    if (kn !== alarmNummerSchluessel(basis)) continue
+    if (istProbe(k) !== probe) { belegt = true; continue }
+    if (!eigene && namensSchluessel(k.keyword) !== namensSchluessel(stichwort)) continue
+    if (kb > trefferMs || (kb === trefferMs && txt(k.id) > txt(treffer.id))) { treffer = k; trefferMs = kb }
+  }
+  if (!treffer && probe && belegt && eigene) return nein("nummer_belegt", "Diese Nummer gehört zu einem echten Einsatz. Bitte eine andere Nummer wählen oder das Feld leer lassen.")
+  const ids = function (liste) {
+    const aus = []
+    for (let i = 0; i < liste.length; i++) if (liste[i].id) aus.push(liste[i].id)
+    return aus
+  }
+  if (treffer) {
+    const bisher = einsatzFahrzeugeLesen(treffer.einsatz_fahrzeuge)
+    const liste = einsatzFahrzeugeLesen(bisher.concat(neue))
+    const setzen = {}
+    if (JSON.stringify(liste) !== JSON.stringify(bisher)) setzen.einsatz_fahrzeuge = liste
+    if (!einzeilig(treffer.keyword) && stichwort) setzen.keyword = stichwort
+    return { ok: true, aktion: Object.keys(setzen).length ? "ergaenzen" : "gleich", id: txt(treffer.id), setzen: setzen, fahrzeug_ids: ids(liste) }
+  }
+  let nummer = basis
+  if (!eigene) {
+    for (let n = 2; enthaelt(nummern, alarmNummerSchluessel(nummer)) && n < 100; n++) nummer = basis + "-" + n
+  }
+  const liste = einsatzFahrzeugeLesen(neue)
+  return {
+    ok: true,
+    aktion: "neu",
+    id: "",
+    setzen: {
+      unit: nummer, keyword: stichwort, alarm_am: genauText(ms), datum: genauText(ms), status: "aktiv", herkunft: herkunft,
+      einsatz_fahrzeuge: liste, fahrt_merker: [],
+    },
+    fahrzeug_ids: ids(liste),
+  }
+}
+
+/** Felder einer Adresse im POST-Body des Alarms (nie über GET); kommen nur in den Einsatzbericht. */
+const ALARM_ADRESSE = [
+  ["strasse", LAENGEN.STRASSE],
+  ["hausnummer", LAENGEN.HAUSNUMMER],
+  ["plz", LAENGEN.PLZ],
+  ["ort", LAENGEN.ORT],
+  ["ortsteil", LAENGEN.ORTSTEIL],
+  ["objekt", LAENGEN.OBJEKT],
+  ["adresse", LAENGEN.ADRESSE_ALT],
+]
+
+/** Nennt die Anfrage eine Adresse (ein Feld aus ALARM_ADRESSE mit Inhalt)? Bei GET wird sie nie übernommen. */
+function nenntAdresse(o) {
+  const x = objektOderLeer(o)
+  for (let i = 0; i < ALARM_ADRESSE.length; i++) if (einzeilig(fe2Wert(x[ALARM_ADRESSE[i][0]]))) return true
+  return false
+}
+
+/**
+ * Adresse aus dem POST-Body für den Einsatzbericht: Straße, Hausnummer, PLZ, Ort, Ortsteil, Objekt (gekürzt auf die
+ * Längen des Berichts) und eine freie Adresse („adresse“, in adresse_alt). Ohne Angaben: null.
+ */
+function alarmAdresse(body) {
+  const o = objektOderLeer(body)
+  const aus = {}
+  let da = false
+  for (let i = 0; i < ALARM_ADRESSE.length; i++) {
+    const f = ALARM_ADRESSE[i]
+    const s = einzeilig(fe2Wert(o[f[0]])).slice(0, f[1]).trim()
+    aus[f[0] === "adresse" ? "adresse_alt" : f[0]] = s
+    if (s) da = true
+  }
+  return da ? aus : null
+}
+
+/** Ein Schlüssel für den FE2-Eingang: 32 Zeichen aus Buchstaben und Ziffern. */
+function schluesselFormat(x) { return typeof x === "string" && /^[A-Za-z0-9]{32}$/.test(x) }
+
+/** Adresse für FE2 (Plugin „URL öffnen“) mit den Platzhaltern; ohne Schlüssel steht „SCHLÜSSEL“ darin. */
+function fe2Vorlage(schluessel) {
+  const teile = []
+  for (let i = 0; i < FE2_PARAMETER.length; i++) teile.push(FE2_PARAMETER[i][0] + "=" + FE2_PARAMETER[i][1])
+  return "/api/responda/alarm/" + (schluesselFormat(schluessel) ? schluessel : "SCHLÜSSEL") + "?" + teile.join("&")
+}
+
+/**
+ * Bremse: höchstens grenze Anfragen je Fenster (Millisekunden). stand = { start, n } (oder JSON-Text) aus dem Speicher
+ * des Servers; Ergebnis { erlaubt, stand } mit dem neuen Stand zum Zurückschreiben.
+ */
+function bremse(stand, jetzt, grenze, fenster) {
+  let s = stand
+  if (typeof s === "string") {
+    try { s = JSON.parse(s) } catch (err) { s = null }
+  }
+  const o = objektOderLeer(s)
+  let start = typeof o.start === "number" ? o.start : NaN
+  let n = typeof o.n === "number" && isFinite(o.n) && o.n >= 0 ? Math.floor(o.n) : 0
+  if (!isFinite(start) || start > jetzt || jetzt - start >= fenster) {
+    start = jetzt
+    n = 0
+  }
+  if (n >= grenze) return { erlaubt: false, stand: { start: start, n: n } }
+  return { erlaubt: true, stand: { start: start, n: n + 1 } }
+}
+
+/** Eine gezählte Anfrage zurückgeben (eine schon bekannte Meldung zählt nicht): n um eins kleiner; unlesbar: null. */
+function bremseErstatten(stand) {
+  let s = stand
+  if (typeof s === "string") {
+    try { s = JSON.parse(s) } catch (err) { s = null }
+  }
+  const o = objektOderLeer(s)
+  if (typeof o.start !== "number" || !isFinite(o.start) || typeof o.n !== "number" || !isFinite(o.n)) return null
+  return { start: o.start, n: Math.max(0, Math.floor(o.n) - 1) }
+}
+
 module.exports = {
   FASSUNG, GRENZEN, LAENGEN, FUNKTIONEN, FUNKTION_IDS, OHNE_FAHRZEUG, ANWESENHEIT_STATUS, QUELLEN, HERKUNFT, FAHRT_ARTEN,
   FAHRZEUG_ARTEN, MANGEL_SCHWERE, MANGEL_STATUS, KENNUNG, ROUTE_TAGE, ROUTE_MAX, ALARMTEXT_MAX, STICHWORT_WOERTER, WERTE_FELDER, FAHRT_FELDER,
-  FAHRZEUG_FELDER, BERICHT_ZEILEN, BERICHT_TEXTE, BERICHT_ZEITEN,
+  FAHRZEUG_FELDER, BERICHT_ZEILEN, BERICHT_TEXTE, BERICHT_ZEITEN, MODI, FAHRZEUG_QUELLEN, FE2_PARAMETER, ALARM_ADRESSE,
   // Text und Zeit
   txt, einzeilig, mehrzeilig, zahl, wahr, namensSchluessel, nummerSauber, kennzeichenSauber, kennungOk, hat, tausender,
   zeitMs, pbZeit, berlinTeile, berlinZuUtc, tagesbeginnBerlin, einsatzBeginn,
   // Rechte und Einsatz
   befristetGueltig, rechteAus, wirktPersoenlich, stichwortKurz,
   genauText, beginnText, einsatzKurz, routeTage, fensterAb, imFenster, herkunftGueltig, einsatzLoeschen, nenntEinsatzPfad,
+  istProbe, einsatzFahrzeugeLesen, einsatzFahrzeugeKurz, merkerLesen, einsatzEingabe,
   FAHRT_PERSON_FELDER, nenntFahrtPerson, fahrtPersonVerborgen,
   // Anwesenheit
   ANWESENHEIT_SERVER_FELDER, anwesenheitWerte, werteGleich, ueberschneidet, pruefeEintrag, neuAnwesenheit, aenderungAnwesenheit, loeschenAnwesenheit,
+  fuehrungsFunktion, neuBesatzung, fuehrerFenster, imFuehrerFenster, besatzungZuruecksetzen,
+  ANWESENHEIT_PRUEF_FELDER, nenntAnwesenheitPruefung, anwesenheitPruefungVerborgen,
+  // Einstellungen und Standortprüfung
+  einstellungenAusDatensatz, einstellungenFuerAnsicht, einstellungenPruefen, entfernungM, geofencePruefen,
+  // Alarm-Eingang (FE2, Probealarm)
+  fahrzeugSchluessel, fe2Wert, fahrzeugTexte, alarmZeit, alarmLesen, fahrzeugeZuordnen, alarmNummerSchluessel, probeNummerAus, alarmPlan, nenntAdresse,
+  alarmAdresse, schluesselFormat, fe2Vorlage, bremse, bremseErstatten,
   // Fahrtenbuch
   wirksameFahrten, kmPruefen, fahrtAbgeschlossen, ketteSperre, bearbeitbar, darfKorrigieren, pruefeFahrt, neueFahrt, aenderungFahrt, fahrtLoeschen,
+  istEntwurf, fahrtEntwurf, entwurfNachfuehren, herausnehmenPruefen, fahrtLoeschbar,
   // Fahrzeuge, Mängel, Bericht
   pruefeFahrzeug, fahrzeugLoeschen, mangelErledigt, neuMangel, aenderungMangel, mangelLoeschen, pruefeBericht,
 }

@@ -1,11 +1,12 @@
 // Gemeinsame Teile der App Einsätze: Eigenschaften der Seiten, Symbole, Marken und Striche für Einsatzzeiten,
-// ruhige Hinweise „noch nicht eingerichtet“.
+// ruhige Hinweise „noch nicht eingerichtet“, Herkunft (FE2, Probe) und Fahrzeuge am Einsatz.
 import React from 'react'
 import { selbstBestaetigt, zustand } from '../../lib/einsatzdoku/anwesenheit'
 import type { EdRechte } from '../../lib/einsatzdoku/rechte'
 import type { AnwesenheitStatus, EdAnwesenheit } from '../../lib/einsatzdoku/typen'
 import type { User } from '../../types'
 import type { EinsatzDaten } from './daten'
+import { herkunftMarke, vomGruppenfuehrer, type AmEinsatz } from './rechnung'
 
 export interface EzProps {
   d: EinsatzDaten
@@ -29,18 +30,63 @@ export function Strich({ status }: { status: AnwesenheitStatus | string }) {
   return <span className={`ez-strich ${status}`} aria-hidden="true" />
 }
 
-/** Marke rechts: Stand, dazu „selbst bestätigt“, wenn die Führungskraft ihre eigene Zeit bestätigt hat */
-export function StandMarke({ status, selbst }: { status: AnwesenheitStatus; selbst?: boolean }) {
+/**
+ * Marke rechts: Stand, dazu „selbst bestätigt“, wenn die Führungskraft ihre eigene Zeit bestätigt hat, und „vom
+ * Gruppenführer eingetragen“ (Quelle am Eintrag, setzt der Server)
+ */
+export function StandMarke({ status, selbst, gf, probe }: { status: AnwesenheitStatus; selbst?: boolean; gf?: boolean; probe?: boolean }) {
   return (
     <span className="ez-marken">
+      {probe && <span className="ez-marke probe">Probe</span>}
       <span className={`ez-marke ${status}`}>{STATUS_NAME[status]}</span>
       {selbst && <span className="ez-marke selbst">selbst bestätigt</span>}
+      {gf && <span className="ez-marke gf">vom Gruppenführer eingetragen</span>}
     </span>
   )
 }
 
 export function EintragMarke({ e }: { e: Partial<EdAnwesenheit> }) {
-  return <StandMarke status={zustand(e)} selbst={selbstBestaetigt(e)} />
+  return <StandMarke status={zustand(e)} selbst={selbstBestaetigt(e)} gf={vomGruppenfuehrer(e)} />
+}
+
+/** Herkunft eines Einsatzes als kleine Marke: „FE2“ oder „Probe“ (sonst nichts). */
+export function HerkunftMarke({ e }: { e: { herkunft?: unknown; probe?: unknown } | null | undefined }) {
+  const m = herkunftMarke(e)
+  if (!m) return null
+  return <span className={`ez-marke ${m === 'Probe' ? 'probe' : 'fe2'}`}>{m}</span>
+}
+
+/** Band oben auf Seiten eines Probealarms: deutlich, aber ruhig. */
+export function ProbeBand({ text }: { text?: string }) {
+  return (
+    <div className="ez-probe-band" role="note">
+      <b>Probe</b>{text || 'Probealarm: zählt in keiner Stunden-Übersicht, Bescheinigung oder Statistik.'}
+    </div>
+  )
+}
+
+/**
+ * Fahrzeuge am Einsatz mit Funkrufnamen (aus FE2, dem Probealarm oder einer Anwesenheit mit Fahrzeug); nicht
+ * zuordenbare Namen aus dem Alarm stehen als Text darunter.
+ */
+export function FahrzeugeAmEinsatz({ fahrzeuge, unbekannt, leer }: { fahrzeuge: AmEinsatz[]; unbekannt: string[]; leer?: string }) {
+  if (!fahrzeuge.length && !unbekannt.length) return leer ? <div className="bv-flaeche"><div className="ez-leer">{leer}</div></div> : null
+  return (
+    <div className="bv-flaeche">
+      {fahrzeuge.map(f => (
+        <div key={f.id} className="bv-z">
+          <ZeilenSym n="fahrzeug" />
+          <span className="bv-tx ez-fahrzeug-am"><b>{f.funkrufname || f.name}</b>{f.funkrufname && f.name && f.funkrufname.toLowerCase() !== f.name.toLowerCase() && <small>{f.name}</small>}</span>
+        </div>
+      ))}
+      {unbekannt.map(n => (
+        <div key={`t:${n}`} className="bv-z">
+          <ZeilenSym n="fahrzeug" />
+          <span className="bv-tx ez-fahrzeug-am"><b>{n}</b><small>Aus dem Alarm, keinem Fahrzeug zugeordnet</small></span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 /** Ruhiger Hinweis, solange die Einsatzdokumentation am Server fehlt oder noch gesperrt ist */

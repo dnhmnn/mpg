@@ -93,6 +93,16 @@ export function useFahrzeugDaten(user: User | null, r: EdRechte) {
     zeit.current = window.setTimeout(() => setMeldung(null), fehler ? 6000 : 3500)
   }, [])
 
+  /** Eine Fahrt aus der Liste nehmen (herausgenommener Entwurf). */
+  const fahrtWeg = useCallback((id: string) => {
+    setFahrtenRoh(alt => {
+      if (!alt.has(id)) return alt
+      const m = new Map(alt)
+      m.delete(id)
+      return m
+    })
+  }, [])
+
   /** Fahrten übernehmen (neuere Stände ersetzen ältere derselben Kennung). */
   const fahrtenDazu = useCallback((liste: EdFahrt[]) => {
     if (!liste.length) return
@@ -166,12 +176,14 @@ export function useFahrzeugDaten(user: User | null, r: EdRechte) {
     // Echtzeit: einzelne Datensätze übernehmen statt alles neu zu laden. Abmelden nur der eigenen Hörer.
     const aus: (() => Promise<void> | void)[] = []
     let vorbei = false
-    const hoeren = (sammlung: string, f: (rec: Record<string, unknown>) => void) => {
+    const hoeren = (sammlung: string, f: (rec: Record<string, unknown>) => void, weg?: (id: string) => void) => {
       pb.collection(sammlung).subscribe('*', (ev: { action: string; record: Record<string, unknown> }) => {
-        if (ev && ev.record && ev.action !== 'delete' && ev.record.organization_id === org) f(ev.record)
+        if (!ev || !ev.record || ev.record.organization_id !== org) return
+        if (ev.action === 'delete') { if (weg && typeof ev.record.id === 'string') weg(ev.record.id) } else f(ev.record)
       }).then(u => { if (vorbei) void u(); else aus.push(u) }).catch(() => { /* ohne Echtzeit oder noch nicht eingerichtet */ })
     }
-    hoeren('fahrten', rec => fahrtenDazu([rec as unknown as EdFahrt]))
+    // Gelöscht werden nur herausgenommene automatische Entwürfe (Fahrten sonst nie)
+    hoeren('fahrten', rec => fahrtenDazu([rec as unknown as EdFahrt]), fahrtWeg)
     hoeren('fahrzeug_maengel', rec => setMaengel(l => {
       const m = mangelLesen(rec as unknown as EdMangel)
       return l.some(x => x.id === m.id) ? l.map(x => (x.id === m.id ? m : x)) : [m, ...l]
@@ -181,7 +193,7 @@ export function useFahrzeugDaten(user: User | null, r: EdRechte) {
       return l.some(x => x.id === f.id) ? l.map(x => (x.id === f.id ? f : x)) : [...l, f]
     }))
     return () => { vorbei = true; for (const u of aus) { try { void u() } catch { /* schon weg */ } } }
-  }, [uid, zugang, org, laden, fahrtenDazu])
+  }, [uid, zugang, org, laden, fahrtenDazu, fahrtWeg])
 
   /** Korrekturen zu diesen Fahrten nachladen (Stufe um Stufe, höchstens vier, je 40 Kennungen in einer Anfrage). */
   const korrekturenZu = useCallback(async (ids: string[]): Promise<EdFahrt[]> => {
@@ -337,6 +349,28 @@ export function useFahrzeugDaten(user: User | null, r: EdRechte) {
     }
   }, [schreiber, melden, nachSchreiben])
 
+  /**
+   * Einen automatischen Entwurf herausnehmen (wirklich löschen; Owner 10.12.2026). Nur unbestätigte Entwürfe ohne
+   * Kilometer; der Server prüft, wer darf, und merkt sich das Paar Einsatz und Fahrzeug (es entsteht nicht neu).
+   */
+  const herausnehmen = useCallback(async (id: string): Promise<Ausgang> => {
+    const r = await ausfuehren([{ collection: 'fahrten', aktion: 'delete', id, body: {} }], 'Herausgenommen. Der automatische Eintrag entsteht nicht neu.')
+    if (r === 'ok') fahrtWeg(id)
+    return r
+  }, [ausfuehren, fahrtWeg])
+
+  /** Eigene Einsatzzeiten (Einsatz, Fahrzeug, Stand): Wer auf dem Fahrzeug war, darf dessen Entwurf bearbeiten. */
+  const [eigeneZeiten, setEigeneZeiten] = useState<{ einsatz_id: string; fahrzeug_id: string; status: string }[] | null>(null)
+  const eigeneZeitenLaden = useCallback(async () => {
+    if (!org || !uid || !zugang) return
+    try {
+      const l = await pb.collection('einsatz_anwesenheit').getFullList<{ einsatz_id: string; fahrzeug_id: string; status: string }>({
+        filter: pb.filter('organization_id = {:o} && user_id = {:u} && fahrzeug_id != ""', { o: org, u: uid }), fields: 'einsatz_id,fahrzeug_id,status', batch: 500, ...pbOptionen(),
+      })
+      setEigeneZeiten(l)
+    } catch { setEigeneZeiten([]) }
+  }, [org, uid, zugang])
+
   const fahrzeuge = useMemo(() => fahrzeugListe(fahrzeugeAlle) as EdFahrzeug[], [fahrzeugeAlle])
   const fahrzeugeMitArchiv = useMemo(() => fahrzeugListe(fahrzeugeAlle, true) as EdFahrzeug[], [fahrzeugeAlle])
   const fahrtenListe = useMemo(() => [...fahrtenRoh.values()], [fahrtenRoh])
@@ -353,6 +387,7 @@ export function useFahrzeugDaten(user: User | null, r: EdRechte) {
     mitglieder, mitgliederLaden,
     lagerOrte, lagerOrteLaden,
     laden, ausfuehren, busy,
+    herausnehmen, eigeneZeiten, eigeneZeitenLaden,
     meldung, setMeldung, melden,
   }
 }

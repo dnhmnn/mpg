@@ -71,11 +71,14 @@ function datumIso(datum, created) {
   return isNaN(c.getTime()) ? new Date().toISOString() : c.toISOString()
 }
 
-/** Gibt es schon einen Einsatz mit dieser Nummer? kandidaten: { id, unit } derselben Organisation. */
+/**
+ * Gibt es schon einen Einsatz mit dieser Nummer? kandidaten: { id, unit, herkunft } derselben Organisation. Ein
+ * Probealarm (herkunft "probe") zählt nie: Ein Protokoll gehört nie an eine Probe (Durchsicht 11.12.2026).
+ */
 function vorhanden(kandidaten, nummer) {
   const s = nummerSchluessel(nummer)
   if (!s) return null
-  for (const k of kandidaten || []) if (nummerSchluessel(k.unit) === s) return k
+  for (const k of kandidaten || []) if (k && k.herkunft !== "probe" && nummerSchluessel(k.unit) === s) return k
   return null
 }
 
@@ -130,10 +133,10 @@ function ausDoku(app, rec, anlegen, neuerRecord) {
   let kandidaten = []
   try {
     const recs = app.findRecordsByFilter("einsaetze", "organization_id = {:org} && created >= {:ab}", "-created", 500, 0, { org: org, ab: R.suchenAb(Date.now()) })
-    for (let i = 0; i < recs.length; i++) kandidaten.push({ id: recs[i].id, unit: recs[i].getString("unit") })
+    for (let i = 0; i < recs.length; i++) kandidaten.push({ id: recs[i].id, unit: recs[i].getString("unit"), herkunft: recs[i].getString("herkunft") })
   } catch (err) {
     const recs = app.findRecordsByFilter("einsaetze", "organization_id = {:org}", "", 500, 0, { org: org })
-    for (let i = 0; i < recs.length; i++) kandidaten.push({ id: recs[i].id, unit: recs[i].getString("unit") })
+    for (let i = 0; i < recs.length; i++) kandidaten.push({ id: recs[i].id, unit: recs[i].getString("unit"), herkunft: recs[i].getString("herkunft") })
   }
   let einsatzId = ""
   const schon = R.vorhanden(kandidaten, daten.nummer)

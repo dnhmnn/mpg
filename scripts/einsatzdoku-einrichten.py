@@ -24,6 +24,12 @@
 #    heutigen Regeln im Wortlaut und, was es setzen würde.
 # 5. users: „Fahrzeuge verwalten“ in die Liste der Rechte, die Ausbildungs-Verwalter nicht vergeben (Fassung aus
 #    scripts/hygiene-einrichten.py, NEU3), nur wenn die Regel genau einer bekannten Fassung entspricht.
+# Paket 2 (Owner 10.12.2026): einsatz_einstellungen (Modus, Standorte, FE2-Schlüssel nur als Hash; alle Regeln
+# gesperrt, nur über die Routen des Hooks), an einsaetze einsatz_fahrzeuge und fahrt_merker, an einsatz_anwesenheit
+# einsatz_probe, geo_im_bereich und geo_standort, an fahrten automatisch, entwurf und einsatz_probe (fahrer_id nicht
+# mehr Pflicht: Entwürfe haben keinen Fahrer), Auswahl quelle + „gruppenfuehrer“ und herkunft + „probe“ (ergänzt, nie
+# gekürzt). Regeln: Besatzung durch den Führer (body.besatzung), Lesen eigener eingetragener Einträge, Entwürfe
+# ausfüllen und herausnehmen.
 # Beliebig oft ausführbar. Zeigt nie Namen, Adressen oder Inhalte, nur Zahlen und Regeln.
 # Gesperrt heißt null (Schloss), nie "" (das hieße öffentlich).
 import getpass, importlib.util, json, os, sys, time, urllib.error, urllib.parse, urllib.request
@@ -32,6 +38,9 @@ API = os.environ.get("RESPONDA_API", "https://api.responda.systems").rstrip("/")
 SICHERUNG = os.environ.get("RESPONDA_SICHERUNG", os.path.expanduser("~"))
 TOKEN = ""
 REGELN = ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]
+KANN = []  # was der Hook von Paket 2 meldet (GET /api/responda/einsatzdoku/stand, „kann“)
+# Regeln dieser Sammlungen setzen Paket 2 voraus (Besatzung, Entwürfe): nur, wenn der Hook es meldet
+PAKET2 = {"einsatz_anwesenheit": "gruppenfuehrer", "fahrten": "entwuerfe"}
 
 # ── Regeln (wörtlich in docs/pocketbase-regeln.md, „Einsatzdokumentation: API-Regeln“) ─────────────────
 
@@ -55,6 +64,14 @@ LESEN_ZUGANG = f"{AKTIV} && {ORG} && {ZUGANG}"
 ANLEGEN_ZUGANG = f"{AKTIV} && {NEU_ORG} && {ZUGANG}"
 
 ZIEL = {
+    # Einstellungen der Organisation (Modus, Standorte, FE2-Schlüssel als Hash): nur über die Routen des Hooks
+    "einsatz_einstellungen": {
+        "listRule": None,
+        "viewRule": None,
+        "createRule": None,
+        "updateRule": None,
+        "deleteRule": None,
+    },
     # Adresse, Lage, Maßnahmen: nur wer Einsätze verwaltet; der Einsatz eines Berichts bleibt
     "einsatz_berichte": {
         "listRule": LESEN_FUEHRUNG,
@@ -70,21 +87,23 @@ ZIEL = {
         "updateRule": f"{AKTIV} && {ORG} && {BLEIBT} && {VERWALTEN}",
         "deleteRule": None,
     },
-    # Eigene Einträge oder Führung; selbst nur für sich und offen; geprüfte bleiben
+    # Eigene, selbst eingetragene (Besatzung durch den Führer) oder Führung; selbst nur für sich und offen, die Besatzung
+    # prüft der Hook (body.besatzung, Paket 2); geprüfte bleiben
     "einsatz_anwesenheit": {
-        "listRule": f"{AKTIV} && {ORG} && (user_id = @request.auth.id || {FUEHRUNG_TEIL})",
-        "viewRule": f"{AKTIV} && {ORG} && (user_id = @request.auth.id || {FUEHRUNG_TEIL})",
-        "createRule": f'{AKTIV} && {NEU_ORG} && {ZUGANG} && ((@request.body.user_id = @request.auth.id && (@request.body.status:isset = false || @request.body.status = "offen")) || {FUEHRUNG_TEIL})',
+        "listRule": f'{AKTIV} && {ORG} && (user_id = @request.auth.id || (quelle = "gruppenfuehrer" && eingetragen_von = @request.auth.id) || {FUEHRUNG_TEIL})',
+        "viewRule": f'{AKTIV} && {ORG} && (user_id = @request.auth.id || (quelle = "gruppenfuehrer" && eingetragen_von = @request.auth.id) || {FUEHRUNG_TEIL})',
+        "createRule": f'{AKTIV} && {NEU_ORG} && {ZUGANG} && ((@request.body.user_id = @request.auth.id && (@request.body.status:isset = false || @request.body.status = "offen")) || @request.body.besatzung = true || {FUEHRUNG_TEIL})',
         "updateRule": f'{AKTIV} && {ORG} && {BLEIBT} && {EINSATZ_BLEIBT} && {PERSON_BLEIBT} && ((user_id = @request.auth.id && status = "offen" && {ZUGANG_DAUERHAFT} && (@request.body.status:isset = false || @request.body.status = "offen")) || {FUEHRUNG_TEIL})',
         "deleteRule": f'{AKTIV} && {ORG} && status = "offen" && (user_id = @request.auth.id || {FUEHRUNG_TEIL})',
     },
-    # Fahrtenbuch: alle mit Zugang; Zählerstand nur mit Fahrzeuge verwalten; nie löschen
+    # Fahrtenbuch: alle mit Zugang; Zählerstand nur mit Fahrzeuge verwalten; nie löschen, außer einen automatischen
+    # Entwurf herausnehmen (wer darf, prüft der Hook; Paket 2)
     "fahrten": {
         "listRule": LESEN_ZUGANG,
         "viewRule": LESEN_ZUGANG,
         "createRule": f'{ANLEGEN_ZUGANG} && (@request.body.art != "zaehlerstand" || {VERWALTEN_TEIL})',
-        "updateRule": f'{AKTIV} && {ORG} && {BLEIBT} && {ZUGANG} && (eingetragen_von = @request.auth.id || fahrer_id = @request.auth.id || {VERWALTEN_TEIL}) && (@request.body.art:isset = false || @request.body.art != "zaehlerstand" || {VERWALTEN_TEIL})',
-        "deleteRule": None,
+        "updateRule": f'{AKTIV} && {ORG} && {BLEIBT} && {ZUGANG} && (eingetragen_von = @request.auth.id || fahrer_id = @request.auth.id || (automatisch = true && entwurf = true) || {VERWALTEN_TEIL}) && (@request.body.art:isset = false || @request.body.art != "zaehlerstand" || {VERWALTEN_TEIL})',
+        "deleteRule": f'{AKTIV} && {ORG} && {ZUGANG} && automatisch = true && entwurf = true && bestaetigt_am = ""',
     },
     # Melden mit Zugang (immer offen), bearbeiten mit Fahrzeuge verwalten; nie löschen
     "fahrzeug_maengel": {
@@ -113,7 +132,7 @@ PERSONEN_ZIEL = {
 
 # Teile, die der Hook melden muss, damit die Regeln einer Sammlung gesetzt werden
 TEIL = {"einsatz_berichte": "bericht", "fahrzeuge": "fahrzeuge", "einsatz_anwesenheit": "anwesenheit", "fahrten": "fahrten",
-        "fahrzeug_maengel": "maengel"}
+        "fahrzeug_maengel": "maengel", "einsatz_einstellungen": "einstellungen"}
 
 # ── Felder (Datenmodell: src/lib/einsatzdoku/typen.ts; Auswahl gleich gehalten von einsatzdokuSkript.test.ts) ──
 
@@ -122,8 +141,9 @@ FUNKTIONEN = ["verbandsfuehrer", "zugfuehrer", "gruppenfuehrer", "staffelfuehrer
               "sonstiges"]
 OHNE_FAHRZEUG = ["geraetehaus", "nachgerueckt", "einsatzleitung", "sonstiges"]
 ANWESENHEIT_STATUS = ["offen", "bestaetigt", "korrigiert", "abgelehnt"]
-QUELLEN = ["selbst", "fuehrung", "protokoll"]
-HERKUNFT = ["hand", "alarmtext", "doku", "alamos", "fe2"]
+QUELLEN = ["selbst", "fuehrung", "protokoll", "gruppenfuehrer"]
+HERKUNFT = ["hand", "alarmtext", "doku", "alamos", "fe2", "probe"]
+MODI = ["selbst", "gruppenfuehrer"]
 FAHRT_ARTEN = ["einsatz", "uebung", "werkstatt", "bewegung", "dienst", "sonstiges", "zaehlerstand"]
 FAHRZEUG_ARTEN = ["kdow", "elw", "mtw", "hlf", "lf", "tsf", "tlf", "dlk", "rw", "gw", "wlf", "rtw", "ktw", "nef", "anhaenger", "boot",
                   "sonstiges"]
@@ -142,6 +162,10 @@ ZEITEN = [{"name": "created", "type": "autodate", "onCreate": True, "onUpdate": 
           {"name": "updated", "type": "autodate", "onCreate": True, "onUpdate": True}]
 
 FELDER = {
+    "einsatz_einstellungen": [
+        text("organization_id", True, 15), auswahl("modus", MODI), haken("geofence_an"), jsonfeld("standorte"), text("fe2_hash", False, 64),
+        haken("fe2_an"), datum("fe2_erzeugt_am"), datum("fe2_letzte_am"), text("fe2_letzte_ergebnis", False, 60),
+    ] + ZEITEN,
     "einsatz_berichte": [
         text("organization_id", True, 15), text("einsatz_id", True, 15),
         text("strasse", False, 120), text("hausnummer", False, 15), text("plz", False, 10), text("ort", False, 80),
@@ -165,17 +189,18 @@ FELDER = {
         datum("von", True), datum("bis", True), auswahl("status", ANWESENHEIT_STATUS, True), jsonfeld("angabe"), jsonfeld("verlauf"),
         auswahl("quelle", QUELLEN), text("eingetragen_von", False, 15), text("eingetragen_von_name", False, 200),
         text("geprueft_von", False, 15), text("geprueft_von_name", False, 200), datum("geprueft_am"), haken("selbst_bestaetigt"),
-        text("bemerkung", False, 300), text("pruef_grund", False, 300),
+        text("bemerkung", False, 300), text("pruef_grund", False, 300), haken("einsatz_probe"), haken("geo_im_bereich"), text("geo_standort", False, 60),
     ] + ZEITEN,
     "fahrten": [
         text("organization_id", True, 15), text("fahrzeug_id", True, 15), text("fahrzeug_name", False, 40),
         auswahl("art", FAHRT_ARTEN, True), text("einsatz_id", False, 15), text("einsatz_nummer", False, 60), text("zweck", False, 120),
-        text("fahrer_id", True, 15), text("fahrer_name", False, 200), datum("beginn", True), datum("ende"),
+        text("fahrer_id", False, 15), text("fahrer_name", False, 200), datum("beginn", True), datum("ende"),
         ganz("km_beginn", 9999999), ganz("km_ende", 9999999), ganz("pumpe_minuten", 1440),
         zahl_("getankt_liter", 0, 1000), zahl_("adblue_liter", 0, 200), text("km_hinweis", False, 200), haken("km_pruefen"),
         text("bemerkung", False, 500), text("korrektur_von", False, 15), text("korrektur_grund", False, 200), haken("nichtig"),
         text("eingetragen_von", False, 15), text("eingetragen_von_name", False, 200), datum("abgeschlossen_am"),
         datum("bestaetigt_am"), text("bestaetigt_von", False, 15), text("bestaetigt_von_name", False, 200),
+        haken("automatisch"), haken("entwurf"), haken("einsatz_probe"),
     ] + ZEITEN,
     "fahrzeug_maengel": [
         text("organization_id", True, 15), text("fahrzeug_id", True, 15), text("fahrzeug_name", False, 40), text("fahrt_id", False, 15),
@@ -184,9 +209,13 @@ FELDER = {
         text("bearbeitet_von_name", False, 200), datum("erledigt_am"), text("notiz", False, 1000), jsonfeld("verlauf"),
     ] + ZEITEN,
 }
-EINSAETZE_FELDER = [datum("alarm_am"), datum("ende_am"), auswahl("herkunft", HERKUNFT)]
+EINSAETZE_FELDER = [datum("alarm_am"), datum("ende_am"), auswahl("herkunft", HERKUNFT), jsonfeld("einsatz_fahrzeuge"), jsonfeld("fahrt_merker")]
 
 INDIZES = {
+    "einsatz_einstellungen": [
+        ("idx_ed_einst_org", "CREATE UNIQUE INDEX `idx_ed_einst_org` ON `einsatz_einstellungen` (`organization_id`)"),
+        ("idx_ed_einst_fe2", "CREATE INDEX `idx_ed_einst_fe2` ON `einsatz_einstellungen` (`fe2_hash`)"),
+    ],
     "einsatz_berichte": [
         ("idx_einsatz_berichte_einsatz", "CREATE UNIQUE INDEX `idx_einsatz_berichte_einsatz` ON `einsatz_berichte` (`einsatz_id`)"),
         ("idx_einsatz_berichte_org", "CREATE INDEX `idx_einsatz_berichte_org` ON `einsatz_berichte` (`organization_id`)"),
@@ -285,8 +314,11 @@ def hook_pruefen():
     s2, d2 = anfrage("GET", "/api/responda/einsatzdoku/stand")
     fassung = d2.get("fassung") if s2 == 200 and isinstance(d2, dict) else None
     teile = d2.get("teile") if s2 == 200 and isinstance(d2, dict) and isinstance(d2.get("teile"), list) else []
+    KANN[:] = d2.get("kann") if s2 == 200 and isinstance(d2, dict) and isinstance(d2.get("kann"), list) else []
     if route and isinstance(fassung, int) and not isinstance(fassung, bool) and fassung >= 1:
         ok("läuft (Route einsaetze ohne Anmeldung 401, Route stand: Fassung " + str(fassung) + ", Teile " + ", ".join(teile) + ")")
+        if not KANN: warn("Der Hook kennt Paket 2 noch nicht (Gruppenführer, Standortprüfung, Entwürfe, FE2, Probealarm). Die neuen Regeln von "
+                          "einsatz_anwesenheit und fahrten setzt das Skript erst mit dem neuen Hook.")
         return teile
     warn(f"antwortet {s}/{s2} (404 heißt: Hook nicht geladen). Erst kopieren: cp pb_hooks/einsatzdoku.pb.js "
          "pb_hooks/einsatzdoku-server.js pb_hooks/einsatzdoku-regeln.js pb_hooks/einsaetze.pb.js pb_hooks/einsatz-regeln.js "
@@ -310,20 +342,37 @@ def einrichten(name, felder, indizes, anwenden):
         return sammlung(name)
     da = {f["name"]: f for f in c["fields"]}
     fehlt = [f for f in felder if f["name"] not in da]
+    # Paket 2: Auswahl ergänzen (nur dazu, nie weg) und Pflicht aufheben, wo das Ziel kein Pflichtfeld mehr ist (fahrer_id)
+    erweitern, lockern = [], []
     for f in felder:
         x = da.get(f["name"])
         if x and x.get("type") != f["type"]:
             warn(name + "." + f["name"] + " ist " + str(x.get("type")) + " statt " + f["type"] + ". Bitte von Hand ansehen.")
         elif x and f["type"] == "select" and sorted(x.get("values") or []) != sorted(f["values"]):
-            warn(name + "." + f["name"] + ": andere Auswahl (" + ", ".join(x.get("values") or []) + "). Bitte von Hand ansehen.")
+            if set(x.get("values") or []) < set(f["values"]): erweitern.append(f)
+            else: warn(name + "." + f["name"] + ": andere Auswahl (" + ", ".join(x.get("values") or []) + "). Bitte von Hand ansehen.")
+        if x and x.get("type") == f["type"] and x.get("required") and not f.get("required"): lockern.append(f)
     vorhanden = list(c.get("indexes") or [])
     neue_indizes = [sql for n, sql in indizes if not any(n in i for i in vorhanden)]
-    if not fehlt and not neue_indizes:
+    if not fehlt and not neue_indizes and not erweitern and not lockern:
         ok(name + ": alle Felder" + (" und Indizes" if indizes else "") + " da"); return c
-    was = ", ".join(([("Felder " + ", ".join(f["name"] for f in fehlt))] if fehlt else []) + ([str(len(neue_indizes)) + " Index/Indizes"] if neue_indizes else []))
+    was = ", ".join(([("Felder " + ", ".join(f["name"] for f in fehlt))] if fehlt else []) + ([str(len(neue_indizes)) + " Index/Indizes"] if neue_indizes else [])
+                    + ["Auswahl " + f["name"] + " + " + ", ".join(v for v in f["values"] if v not in (da[f["name"]].get("values") or [])) for f in erweitern]
+                    + [f["name"] + " nicht mehr Pflicht" for f in lockern])
     if not anwenden:
         ok(name + ": würde ergänzt: " + was); return c
     body = {}
+    if erweitern or lockern:
+        namen_e = {f["name"]: f for f in erweitern}
+        namen_l = {f["name"] for f in lockern}
+        neu_felder = []
+        for x in c["fields"]:
+            x = dict(x)
+            if x["name"] in namen_e: x["values"] = list(x.get("values") or []) + [v for v in namen_e[x["name"]]["values"] if v not in (x.get("values") or [])]
+            if x["name"] in namen_l: x["required"] = False
+            neu_felder.append(x)
+        c = dict(c, fields=neu_felder)
+        body["fields"] = neu_felder
     if fehlt: body["fields"] = c["fields"] + fehlt
     if neue_indizes: body["indexes"] = vorhanden + neue_indizes
     s, d = anfrage("PATCH", "/api/collections/" + name, body)
@@ -519,6 +568,8 @@ def main():
             ok(name + ": Regeln nach dem Anlegen (… anwenden)"); continue
         if TEIL[name] not in teile:
             warn(name + ": der Hook meldet den Teil „" + TEIL[name] + "“ nicht, Regeln bleiben gesperrt"); continue
+        if name in PAKET2 and PAKET2[name] not in KANN:
+            warn(name + ": Regeln für Paket 2 erst mit dem neuen Hook (meldet „" + PAKET2[name] + "“ nicht), nicht angefasst"); continue
         alt = {k: c.get(k) for k in REGELN}
         if alt == regeln: ok(name + ": schon so"); continue
         anders = [k for k in REGELN if alt[k] != regeln[k]]

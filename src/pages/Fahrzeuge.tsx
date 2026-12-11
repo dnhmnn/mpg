@@ -6,10 +6,13 @@
 // - „Fahrzeuge verwalten“ (fahrzeuge_verwalten, auch befristet; Leitung und Supervisor immer): Stammdaten anlegen und
 //   archivieren, Zählerstand setzen, Fahrten bestätigen, Kilometer prüfen, jede Fahrt korrigieren, Mängel bearbeiten.
 // - Fahrten und Mängel werden nie gelöscht. Ein Mangel sperrt nichts; Responda alarmiert nicht.
+// - Owner 10.12.2026: Je Einsatz und Fahrzeug legt der Server eine Einsatzfahrt als Entwurf an (automatisch, ohne
+//   Kilometer). Kilometer nachtragen oder, solange unbestätigt, „herausnehmen“ (wirklich löschen; entsteht danach nicht
+//   neu): wer Fahrzeuge oder Einsätze verwaltet, die Leitung oder wer bei dem Einsatz auf dem Fahrzeug eingetragen ist.
 // Seiten in der Adresse: ?seite=fahrzeug&id, fahrt&id, fahrt-neu(&fz&einsatz&art), fahrt-bearbeiten&id(&beenden=1),
 // fahrt-korrektur&id(&beenden=1|&aufheben=1), fahrtenbuch&fz&jahr, maengel(&fz), mangel&id, mangel-neu(&fz&fahrt),
 // pruefen, fahrzeug-neu, fahrzeug-bearbeiten&id. Rechnung in src/lib/einsatzdoku/ und src/pages/fahrzeuge/rechnung.ts.
-import React, { useLayoutEffect } from 'react'
+import React, { useEffect, useLayoutEffect } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useStatusleiste } from '../hooks/useStatusleiste'
@@ -41,6 +44,9 @@ export default function Fahrzeuge() {
   const r = rechteVon(user)
   const d = useFahrzeugDaten(user, r)
   useLayoutEffect(() => { scrollOben() }, [seite, id, adr.get('fz'), adr.get('jahr')])
+  // Eigene Einsatzzeiten mit Fahrzeug: wer auf dem Fahrzeug war, füllt dessen automatischen Eintrag aus
+  const { eigeneZeitenLaden } = d
+  useEffect(() => { void eigeneZeitenLaden() }, [eigeneZeitenLaden, seite])
 
   function oeffne(s: string, p: Record<string, string> = {}) {
     navigate({ search: `?${new URLSearchParams({ seite: s, ...p })}` }, { state: { fzUnter: true } })

@@ -22,7 +22,10 @@
 //   6. POST /api/crons/responda_push_takt als Superuser liefert 204 (Takt der Push-Hooks läuft,
 //      auch ohne Sammlungen und Dienst),
 //   7. GET /api/responda/einsatzdoku/stand ohne Anmeldung liefert 401 MIT grund "nicht_angemeldet"
-//      (Routen aus einsatzdoku.pb.js geladen, samt einsatzdoku-server.js und einsatzdoku-regeln.js).
+//      (Routen aus einsatzdoku.pb.js geladen, samt einsatzdoku-server.js und einsatzdoku-regeln.js),
+//   8. GET /api/responda/einsatzdoku/einstellungen ohne Anmeldung liefert 401 MIT grund "nicht_angemeldet", und der
+//      FE2-Eingang GET /api/responda/alarm/<unbekannter Schlüssel> liefert 403 { ok: false, grund: "schluessel" }
+//      (Paket 2 der Einsatzdokumentation: Einstellungen, Alarm-Eingang).
 // Nie gegen den echten Server: das Verzeichnis ist neu und wird danach gelöscht.
 
 import { spawn, execFileSync } from 'node:child_process'
@@ -116,7 +119,15 @@ else {
             const ed = await fetch(`${B}/api/responda/einsatzdoku/stand`)
             const eb = await ed.json().catch(() => null)
             if (ed.status !== 401 || !eb || eb.grund !== 'nicht_angemeldet') ende(1, `GET /api/responda/einsatzdoku/stand: ${ed.status} ${JSON.stringify(eb)} (einsatzdoku.pb.js nicht geladen?)`)
-            else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt und Einsatzdokumentation sind geladen.`)
+            else {
+              const es = await fetch(`${B}/api/responda/einsatzdoku/einstellungen`)
+              const esb = await es.json().catch(() => null)
+              const al = await fetch(`${B}/api/responda/alarm/${'R'.repeat(32)}?nummer=1&stichwort=Rauchprobe`)
+              const alb = await al.json().catch(() => null)
+              if (es.status !== 401 || !esb || esb.grund !== 'nicht_angemeldet') ende(1, `GET /api/responda/einsatzdoku/einstellungen: ${es.status} ${JSON.stringify(esb)} (Paket 2 nicht geladen?)`)
+              else if (al.status !== 403 || !alb || alb.ok !== false || alb.grund !== 'schluessel') ende(1, `GET /api/responda/alarm/<Schlüssel>: ${al.status} ${JSON.stringify(alb)} (FE2-Eingang nicht geladen?)`)
+              else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt, Einsatzdokumentation und FE2-Eingang sind geladen.`)
+            }
           }
         }
       }

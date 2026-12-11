@@ -4,6 +4,9 @@
 // über die Fahrt danach hinaus nur mit Begründung; dann markiert der Server die Fahrt zur Prüfung. Ein Mangel zur
 // Fahrt geht nach der Fahrt raus und sperrt nichts. Alle Prüfungen über src/lib/einsatzdoku/kilometer.ts (dieselben
 // wie im Hook), einzeln gesendet, mit Kennung vom Gerät: erneut senden legt nichts doppelt an.
+// Owner 10.12.2026: Automatische Einsatzfahrten (Entwurf, ohne Kilometer) füllt aus, wer auf dem Fahrzeug war oder
+// Fahrzeuge oder Einsätze verwaltet („Kilometer nachtragen“; Fahrzeug, Art und Einsatz bleiben); damit wird es eine
+// normale Fahrt. Solange unbestätigt, lässt sich ein Entwurf „herausnehmen“ (wirklich löschen, mit Rückfrage).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { newId } from '../../lib/ids'
 import type { Anfrage } from '../../lib/mpg/schreiben'
@@ -17,10 +20,10 @@ import { FAHRT_ARTEN, GRENZEN, istFehler, LAENGEN, MANGEL_SCHWERE, type EdEinsat
 import { einsatzBeginn, fuerEingabe, MINUTE, pbZeit, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { Abschnitt, Auswahl, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
 import {
-  einsatzTitel, einsatzWahl, fahrtEingabe, fahrtFeldVonGrund, fahrtLage, fahrtMinuten, fahrtTitel, formAusFahrt, kette, kmAusFeld, kmText, vorgaengerIn,
-  LAGE_MARKE, literText, minutenText, strecke, zeitraumText, zeitText, type FahrtFeld, type FahrtFormWerte,
+  einsatzTitel, einsatzWahl, fahrtEingabe, fahrtFeldVonGrund, fahrtLage, fahrtMinuten, fahrtTitel, formAusFahrt, istEntwurf, istProbeFahrt, kette, kmAusFeld, kmText,
+  vorgaengerIn, LAGE_MARKE, literText, minutenText, strecke, zeitraumText, zeitText, type FahrtFeld, type FahrtFormWerte,
 } from './rechnung'
-import { MangelZeile, NichtEingerichtet, Sym, type FzProps } from './teile'
+import { darfEntwurf, MangelZeile, NichtEingerichtet, Sym, type FzProps } from './teile'
 
 /** Jetzt, auf die Minute abgerundet, als Wert für datetime-local (Beginn) */
 const jetztFeld = () => fuerEingabe(pbZeit(Math.floor(Date.now() / MINUTE) * MINUTE))
@@ -68,6 +71,14 @@ export function FahrtFormular(p: FzProps & FahrtFormProps) {
   const ziel = k.letzte
   if (k.aufgehoben) return nichts(<Hinweis oben>Diese Fahrt ist aufgehoben.</Hinweis>)
   const vg = vorgaengerIn(d.fahrtenListe, ziel)
+  // Automatischer Entwurf: ausfüllen darf, wer auf dem Fahrzeug war oder Fahrzeuge oder Einsätze verwaltet; nie korrigieren
+  if (istEntwurf(ziel)) {
+    if (modus !== 'bearbeiten') return nichts(<Hinweis oben>Einen automatischen Eintrag bitte ausfüllen oder herausnehmen, nicht korrigieren.</Hinweis>)
+    if (!darfEntwurf(p, ziel)) {
+      return nichts(<Hinweis oben>{d.eigeneZeiten === null ? 'Wird geladen …' : 'Diesen automatischen Eintrag füllt aus, wer bei diesem Einsatz auf dem Fahrzeug eingetragen ist, oder wer Einsätze oder Fahrzeuge verwaltet.'}</Hinweis>)
+    }
+    return <FahrtFormInhalt key={`entwurf:${ziel.id}`} {...p} ziel={ziel} />
+  }
   const b = bearbeitbar(ziel, Date.now(), wer, vg)
   if (modus === 'bearbeiten' && b !== 'ja') {
     return nichts(<Hinweis oben>{b === 'korrektur' ? 'Diese Fahrt ist abgeschlossen. Änderungen bitte als Korrektur eintragen.'
@@ -93,10 +104,18 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
     if (p.fz && d.fahrzeuge.some(f => f.id === p.fz)) return p.fz
     return d.fahrzeuge.length === 1 ? d.fahrzeuge[0].id : ''
   }
+  const entwurf = modus === 'bearbeiten' && istEntwurf(ziel)
   const [f, setF] = useState<FahrtFormWerte>(() => {
     if (ziel) {
       const w = formAusFahrt(ziel)
       if (p.beenden && !w.ende) w.ende = endeJetztFeld()
+      // Entwurf: ohne Fahrer und Kilometer angelegt; wer ausfüllt, ist erst einmal selbst gefahren, der km-Stand folgt dem letzten
+      if (istEntwurf(ziel)) {
+        if (!w.fahrer_id) w.fahrer_id = wer.id
+        const s = letzterStand(d.wirksame.filter(x => x.fahrzeug_id === ziel.fahrzeug_id && x.id !== ziel.id), ziel.fahrzeug_id, zeitMs(ziel.beginn) ?? undefined)
+        if (!w.km_beginn || w.km_beginn === '0') w.km_beginn = s ? String(s.km) : ''
+        if (w.km_ende === '0') w.km_ende = ''
+      }
       return w
     }
     const fzId = startFz()
@@ -166,6 +185,10 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
 
   const istZaehler = f.art === 'zaehlerstand'
   const mitKm = !!fz && !fz.ohne_km
+  // Neue Einsatzfahrt, für die es schon einen automatischen Eintrag gibt: den ausfüllen (der Server lehnt eine zweite ab)
+  const vorhanden = modus === 'neu' && f.art === 'einsatz' && f.einsatz_id && f.fahrzeug_id
+    ? d.wirksame.find(x => istEntwurf(x) && x.einsatz_id === f.einsatz_id && x.fahrzeug_id === f.fahrzeug_id) || null
+    : null
   const alt = modus === 'bearbeiten' ? ziel : null
   const eing = fahrtEingabe(f, alt)
 
@@ -201,6 +224,7 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
     let g = gesendet
     if (!g) {
       setFehler(null)
+      if (vorhanden) { zeige('allgemein', 'Für dieses Fahrzeug gibt es zu diesem Einsatz schon einen automatischen Eintrag. Bitte diesen ausfüllen.'); return }
       if (istFehler(eing)) { zeige(fahrtFeldVonGrund(eing.grund), eing.fehler); return }
       const fzObj = d.fahrzeugVon(f.fahrzeug_id)
       const jetzt = Date.now()
@@ -210,6 +234,14 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
         const x = neueFahrt(eing.eingabe, { fahrzeug: fzObj, jetzt, wer, wirksame: wirksameFz, ur: null })
         if (istFehler(x)) { zeige(fahrtFeldVonGrund(x.grund), x.fehler); return }
         plan = planeFahrt({ id: kennung, neu: true, organization_id: org, werte: x.setzen })
+      } else if (entwurf && ziel) {
+        // Ausfüllen eines Entwurfs: geprüft wie eine neue Fahrt (ohne den Entwurf selbst), gesendet als Änderung; was der
+        // Server dazu setzt (eingetragen von, abgeschlossen), setzt er selbst
+        const ohne = wirksameFz.filter(x => x.id !== ziel.id)
+        const x = neueFahrt({ ...eing.eingabe, fahrzeug_id: ziel.fahrzeug_id, art: ziel.art, einsatz_id: ziel.einsatz_id }, { fahrzeug: fzObj, jetzt, wer, wirksame: ohne, ur: null, einsatzNummer: ziel.einsatz_nummer })
+        if (istFehler(x)) { zeige(fahrtFeldVonGrund(x.grund), x.fehler); return }
+        fahrtId = ziel.id
+        plan = planeFahrt({ id: ziel.id, neu: false, organization_id: org, werte: { ...x.setzen, fahrzeug_id: ziel.fahrzeug_id, art: ziel.art, einsatz_id: ziel.einsatz_id } })
       } else if (modus === 'bearbeiten' && ziel) {
         const x = aenderungFahrt(ziel, eing.eingabe, { fahrzeug: fzObj, jetzt, wer, wirksame: wirksameFz, vorgaenger: vorgaengerIn(d.fahrtenListe, ziel) })
         if (istFehler(x)) { zeige(fahrtFeldVonGrund(x.grund), x.fehler); return }
@@ -230,7 +262,8 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
       g = { fahrt: plan, fahrtFertig: false, mangel, fahrtId }
     }
     const erfolg = modus === 'neu' ? (eing.ok && eing.eingabe.ende ? 'Fahrt eingetragen.' : istZaehler ? 'Zählerstand gesetzt.' : 'Fahrt begonnen.')
-      : modus === 'bearbeiten' ? (p.beenden ? 'Fahrt beendet.' : 'Gespeichert.') : nichtig ? 'Fahrt aufgehoben.' : 'Korrektur eingetragen.'
+      : entwurf ? 'Nachgetragen. Die Fahrt steht jetzt im Fahrtenbuch.'
+        : modus === 'bearbeiten' ? (p.beenden ? 'Fahrt beendet.' : 'Gespeichert.') : nichtig ? 'Fahrt aufgehoben.' : 'Korrektur eingetragen.'
     if (!g.fahrtFertig) {
       const r = await d.ausfuehren(g.fahrt, erfolg, !!g.mangel)
       if (r === 'unklar') { setGesendet(g); return }
@@ -246,19 +279,25 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
         return
       }
     }
-    if (modus === 'bearbeiten') zurueck()
+    if (modus === 'bearbeiten' && !entwurf) zurueck()
     else ersetze('fahrt', { id: g.fahrtId })
   }
 
-  const knopf = gesendet ? 'Erneut senden' : modus === 'neu' ? (istZaehler ? 'Zählerstand setzen' : f.ende ? 'Fahrt eintragen' : 'Fahrt beginnen')
+  const knopf = gesendet ? 'Erneut senden' : entwurf ? 'Nachtragen' : modus === 'neu' ? (istZaehler ? 'Zählerstand setzen' : f.ende ? 'Fahrt eintragen' : 'Fahrt beginnen')
     : modus === 'bearbeiten' ? (!ziel?.ende && f.ende ? 'Fahrt beenden' : 'Speichern') : nichtig ? 'Fahrt aufheben' : 'Korrektur speichern'
-  const titel = modus === 'neu' ? (istZaehler ? 'Zählerstand setzen' : 'Fahrt eintragen') : modus === 'bearbeiten' ? (p.beenden ? 'Fahrt beenden' : 'Fahrt bearbeiten') : nichtig ? 'Fahrt aufheben' : 'Korrektur'
+  const titel = entwurf ? 'Kilometer nachtragen' : modus === 'neu' ? (istZaehler ? 'Zählerstand setzen' : 'Fahrt eintragen') : modus === 'bearbeiten' ? (p.beenden ? 'Fahrt beenden' : 'Fahrt bearbeiten') : nichtig ? 'Fahrt aufheben' : 'Korrektur'
   const leisteUnter = gesendet ? 'Erneut senden legt nichts doppelt an' : [fahrtTitel({ art: f.art, zweck: f.zweck, einsatz_nummer: einsatzListe.find(e => e.id === f.einsatz_id)?.nummer }), mitKm && !istZaehler ? kmText({ km_beginn: zahl(kmAusFeld(f.km_beginn)), km_ende: zahl(kmAusFeld(f.km_ende)) }) : ''].filter(Boolean).join(' · ')
 
   return (
     <Seite titel={titel} unter={fz ? [fz.name, fz.funkrufname].filter(Boolean).join(' · ') : 'Fahrtenbuch'} zurueck={zurueck}
       leiste={<Leiste titel={gesendet ? 'Nicht sicher gespeichert' : fz ? fz.name : 'Fahrzeug wählen'} unter={leisteUnter}
         knopf={knopf} onClick={() => { void speichern() }} laeuft={d.busy} disabled={!f.fahrzeug_id || !f.art} />}>
+      {entwurf && ziel && (
+        <div className="bv-notiz" style={{ marginTop: 4, marginBottom: 4 }}>
+          <b>Automatisch angelegt{istProbeFahrt(ziel) ? ' (Probe)' : ''}</b>
+          <p>{fahrtTitel(ziel)}, {zeitraumText(ziel.beginn, ziel.ende)}. Fahrzeug, Art und Einsatz bleiben. Mit den Kilometern wird daraus eine normale Fahrt.</p>
+        </div>
+      )}
       {modus === 'korrektur' && ziel && (
         <div className="bv-notiz" style={{ marginTop: 4, marginBottom: 4 }}>
           <b>Korrektur zu „{fahrtTitel(ziel)}“</b>
@@ -278,7 +317,7 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
           </div>
         </>}
         {!(modus === 'korrektur' && nichtig) && <>
-          <Feld label="Fahrzeug" gruppe erst={modus !== 'korrektur'} fehler={fehlerBei('fahrzeug')}>
+          {!entwurf && <><Feld label="Fahrzeug" gruppe erst={modus !== 'korrektur'} fehler={fehlerBei('fahrzeug')}>
             <div className="bv-segmente fz-wahl" role="group" aria-label="Fahrzeug">
               {fahrzeugWahl.map(x => (
                 <button key={x.id} type="button" className="bv-seg" aria-pressed={f.fahrzeug_id === x.id} onClick={() => setze('fahrzeug_id', x.id)}>
@@ -301,13 +340,14 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
                       {einsatzListe.map(k => (
                         <button key={k.id} type="button" className="bv-z bv-wahl" role="radio" aria-checked={f.einsatz_id === k.id} onClick={() => waehleEinsatz(k)}>
                           <span className="bv-radio" aria-hidden="true" />
-                          <span className="bv-tx"><b>{einsatzTitel(k)}</b><small>{[k.stichwort && k.nummer ? `Nr. ${k.nummer}` : '', zeitText(k.beginn)].filter(Boolean).join(' · ') || 'Einsatz dieser Fahrt'}</small></span>
+                          <span className="bv-tx"><b>{einsatzTitel(k)}</b><small>{[k.probe ? 'Probe' : '', k.stichwort && k.nummer ? `Nr. ${k.nummer}` : '', zeitText(k.beginn)].filter(Boolean).join(' · ') || 'Einsatz dieser Fahrt'}</small></span>
                         </button>
                       ))}
                     </div>
                   )}
             </Feld>
           )}
+          </>}
           {!istZaehler && (
             <Feld label="Zweck" zusatz="optional" fehler={fehlerBei('zweck')} hinweis="Kein Ziel und keine Adresse, keine Namen.">
               <input className="bv-eingabe" value={f.zweck} maxLength={LAENGEN.ZWECK} onChange={e => setze('zweck', e.target.value)} placeholder={f.art === 'werkstatt' ? 'z. B. TÜV, Reifenwechsel' : f.art === 'uebung' ? 'z. B. Übung Gruppe 2' : 'z. B. Bewegungsfahrt, Tanken'} />
@@ -394,6 +434,13 @@ function FahrtFormInhalt(p: FzProps & FahrtFormProps & { ziel: EdFahrt | null })
           </>}
         </>}
       </fieldset>
+      {vorhanden && (
+        <div className="bv-notiz" style={{ marginTop: 12 }}>
+          <b>Schon automatisch angelegt</b>
+          <p>Zu diesem Einsatz gibt es für {fz ? fz.name : 'dieses Fahrzeug'} schon einen automatischen Eintrag. Bitte dort die Kilometer nachtragen.</p>
+          <p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} onClick={() => ersetze(darfEntwurf(p, vorhanden) ? 'fahrt-bearbeiten' : 'fahrt', { id: vorhanden.id })}>Automatischen Eintrag öffnen</button></p>
+        </div>
+      )}
       {fehler && fehler.feld === 'allgemein' && <div className="fz-fehler-kasten" role="alert">{fehler.text}</div>}
       {gesendet && !d.busy && <Hinweis>Ob das gespeichert wurde, ist unklar. „Erneut senden“ schickt genau diesen Stand und legt nichts doppelt an.</Hinweis>}
       {modus === 'neu' && !f.ende && !istZaehler && <Hinweis>Ohne Ende läuft die Fahrt. Beenden über „Fahrzeuge“ oder die Seite der Fahrt, dann mit km am Ende.</Hinweis>}
@@ -441,11 +488,15 @@ export function FahrtSeite(p: FzProps & { id: string }) {
   const lage = fahrtLage(f, fz)
   const jetzt = Date.now()
   const vg = vorgaengerIn(d.fahrtenListe, f)
-  const b = k.aufgehoben ? 'nein' : bearbeitbar(f, jetzt, wer, vg)
-  const dk = darfKorrigieren(f, wer, vg)
+  // Automatischer Entwurf: ausfüllen oder herausnehmen (wer darf: darfEntwurf), nie korrigieren oder bestätigen
+  const entwurf = !k.aufgehoben && istEntwurf(f)
+  const entwurfRecht = entwurf && darfEntwurf(p, f)
+  const probe = istProbeFahrt(f)
+  const b = k.aufgehoben ? 'nein' : entwurf ? (entwurfRecht ? 'ja' : 'nein') : bearbeitbar(f, jetzt, wer, vg)
+  const dk = entwurf ? 'fremd' : darfKorrigieren(f, wer, vg)
   const laeuft = lage === 'laeuft'
   // Auch das Aufheben bestätigt die Verwaltung (es steht dann unter „Zu prüfen“ nicht mehr offen)
-  const kannBestaetigen = verwalten && !f.bestaetigt_am && (k.aufgehoben || fahrtAbgeschlossen(f, fz))
+  const kannBestaetigen = verwalten && !entwurf && !f.bestaetigt_am && (k.aufgehoben || fahrtAbgeschlossen(f, fz))
   const ids = new Set(k.glieder.map(x => x.id))
   const maengel = d.maengel.filter(m => m.fahrt_id && ids.has(m.fahrt_id))
   // Aufgehoben: die Angaben der Fahrt, die aufgehoben wurde
@@ -455,8 +506,16 @@ export function FahrtSeite(p: FzProps & { id: string }) {
   async function bestaetigen() {
     await d.ausfuehren(planeBestaetigung(f.id), 'Fahrt bestätigt.')
   }
+  async function herausnehmen() {
+    if (d.busy) return
+    if (!confirm(`Den automatischen Eintrag für ${f.fahrzeug_name || 'dieses Fahrzeug'} herausnehmen?\n\nEr wird gelöscht und entsteht für diesen Einsatz nicht neu. Ist das Fahrzeug doch gefahren, die Fahrt danach von Hand eintragen.`)) return
+    const r = await d.herausnehmen(f.id)
+    if (r === 'ok') zurueck()
+  }
 
-  const lageText = k.aufgehoben
+  const lageText = entwurf
+    ? `Automatisch angelegt, weil das Fahrzeug am Einsatz war. Die Kilometer fehlen noch${entwurfRecht ? '' : '; nachtragen kann, wer bei diesem Einsatz auf dem Fahrzeug eingetragen ist, oder wer Einsätze oder Fahrzeuge verwaltet'}.`
+    : k.aufgehoben
     ? `Aufgehoben am ${zeitText(f.created)}${f.eingetragen_von_name ? ` von ${f.eingetragen_von_name}` : ''}${f.korrektur_grund ? `: ${f.korrektur_grund}` : '.'}`
     : lage === 'laeuft' ? `Die Fahrt läuft seit ${zeitText(f.beginn)}.`
       : lage === 'bestaetigt' ? `Bestätigt am ${zeitText(f.bestaetigt_am)}${f.bestaetigt_von_name ? ` von ${f.bestaetigt_von_name}` : ''}. Änderungen nur noch als Korrektur durch die Verwaltung.`
@@ -466,10 +525,17 @@ export function FahrtSeite(p: FzProps & { id: string }) {
   return (
     <Seite titel={fahrtTitel(werte)} unter={[f.fahrzeug_name, zeitText(werte.beginn)].filter(Boolean).join(' · ')} zurueck={zurueck}>
       <div className="bv-notiz" style={{ marginTop: 4 }}>
-        <b className={`fz-marke ${lage}`} style={{ fontSize: 12 }}>{LAGE_MARKE[lage]}</b>
+        <b className={`fz-marke ${lage}`} style={{ fontSize: 12 }}>{LAGE_MARKE[lage]}</b>{probe && <> <span className="fz-marke probe">Probe</span></>}
         <p>{lageText}</p>
+        {probe && <p>Fahrt zu einem Probealarm: zählt in keiner Summe und geht mit dem Probealarm.</p>}
       </div>
-      {(k.aufgehoben ? kannBestaetigen : (laeuft || kannBestaetigen || b !== 'nein')) && (
+      {entwurf && entwurfRecht && (
+        <div className="fz-knoepfe" style={{ marginTop: 12 }}>
+          <button type="button" className="fz-haupt" onClick={() => oeffne('fahrt-bearbeiten', { id: f.id })}><Sym n="stift" />Kilometer nachtragen</button>
+          <button type="button" className="fz-neben" disabled={d.busy} onClick={() => { void herausnehmen() }}>Herausnehmen</button>
+        </div>
+      )}
+      {!entwurf && (k.aufgehoben ? kannBestaetigen : (laeuft || kannBestaetigen || b !== 'nein')) && (
         <div className="fz-knoepfe" style={{ marginTop: 12 }}>
           {laeuft && b !== 'nein' && (
             <button type="button" className="fz-haupt" onClick={() => oeffne(b === 'ja' ? 'fahrt-bearbeiten' : 'fahrt-korrektur', { id: f.id, beenden: '1' })}><Sym n="stopp" />Fahrt beenden</button>
@@ -530,19 +596,19 @@ export function FahrtSeite(p: FzProps & { id: string }) {
         )}
       </div>
       {k.doppelt && <Hinweis>Diese Fahrt wurde mehrfach korrigiert; es gilt die neueste Korrektur.</Hinweis>}
-      {!k.aufgehoben && dk === 'ja' && b !== 'nein' && (
+      {!k.aufgehoben && !entwurf && dk === 'ja' && b !== 'nein' && (
         <div className="bv-flaeche" style={{ marginTop: 16 }}>
           <button type="button" className="bv-z gefahr" onClick={() => oeffne('fahrt-korrektur', { id: f.id, aufheben: '1' })}>
             <span className="bv-tx"><b>Fahrt aufheben</b><small style={{ fontWeight: 400 }}>Als Korrektur mit Grund; die Fahrt bleibt als Nachweis sichtbar</small></span>
           </button>
         </div>
       )}
-      {b === 'nein' && !k.aufgehoben && !verwalten && (
+      {b === 'nein' && !k.aufgehoben && !verwalten && !entwurf && (
         dk === 'verwaltung' ? <Hinweis>{TEXT_VERWALTUNG}</Hinweis>
           : <Hinweis>Ändern kann, wer die Fahrt eingetragen hat oder gefahren ist, bis {GRENZEN.KORREKTUR_FENSTER_H} Stunden nach dem Abschluss; danach und nach der Bestätigung, wer Fahrzeuge verwaltet.</Hinweis>
       )}
       {stand === 'fehler' && <Hinweis>Keine Verbindung: Es steht der zuletzt geladene Stand da.</Hinweis>}
-      <Hinweis>Fahrten werden nie gelöscht. Was nicht stimmt, wird korrigiert; die bisherige Fahrt bleibt sichtbar.</Hinweis>
+      <Hinweis>{entwurf ? 'Nur automatische Einträge ohne Kilometer lassen sich herausnehmen. Ausgefüllte und bestätigte Fahrten werden nie gelöscht.' : 'Fahrten werden nie gelöscht. Was nicht stimmt, wird korrigiert; die bisherige Fahrt bleibt sichtbar.'}</Hinweis>
     </Seite>
   )
 }

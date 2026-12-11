@@ -27,9 +27,11 @@ export interface EdRechte {
   /** Einsatzbericht mit Adresse lesen und schreiben (wie fuehrung) */
   bericht: boolean
   supervisor: boolean
+  /** Leitung (role admin): mit dem Supervisor die Einstellungen der Organisation (Owner 10.12.2026) */
+  leitung: boolean
 }
 
-const KEINE: EdRechte = { aktiv: false, zugang: false, fuehrung: false, fahrzeugeVerwalten: false, bericht: false, supervisor: false }
+const KEINE: EdRechte = { aktiv: false, zugang: false, fuehrung: false, fahrzeugeVerwalten: false, bericht: false, supervisor: false, leitung: false }
 
 function objekt(x: unknown): Record<string, unknown> {
   let v = x
@@ -67,7 +69,17 @@ export function rechteVon(user: Partial<User> | null | undefined, jetzt = Date.n
     fahrzeugeVerwalten: supervisor || leitung || recht('fahrzeuge_verwalten'),
     bericht: fuehrung,
     supervisor,
+    leitung,
   }
+}
+
+/**
+ * Einstellungen der Einsatzdokumentation (wer die Anwesenheit einträgt, Standortprüfung, FE2-Anbindung): nur Leitung
+ * (role admin) und Supervisor, nicht das Recht „Einsätze verwalten“ allein (Owner 10.12.2026).
+ */
+export function darfEinstellen(user: Partial<User> | null | undefined, jetzt = Date.now()): boolean {
+  const r = rechteVon(user, jetzt)
+  return r.leitung || r.supervisor
 }
 
 /** „Ich war dabei“, Fahrten und Mängel eintragen; eigene Einsätze und Stunden sehen. */

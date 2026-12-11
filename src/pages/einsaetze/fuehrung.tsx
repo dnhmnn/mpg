@@ -9,8 +9,9 @@ import { alarmtextLesen, ALARMTEXT_MAX } from '../../lib/einsatzdoku/alarmtext'
 import { einsatzBeginn, berlinTeile, datumBerlin, fuerEingabe, pbZeit } from '../../lib/einsatzdoku/zeit'
 import { Abschnitt, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
 import { datumText, gruppieren, nummerVergeben, neueNummer, organisationenLesen, passt, titel, type Einsatz } from './logik'
-import { alarmEinsatz, alarmVorbelegung, beginnAnzeige, einsatzZeiten, kurzTitel } from './rechnung'
-import { Sym, ZeilenSym, type EzProps } from './teile'
+import { alarmEinsatz, alarmVorbelegung, beginnAnzeige, einsatzZeiten, istProbe, kurzTitel } from './rechnung'
+import { darfEinstellen, MODI } from './einstellung'
+import { HerkunftMarke, Sym, ZeilenSym, type EzProps } from './teile'
 
 // ── Liste ────────────────────────────────────────────────────────────────────
 
@@ -19,9 +20,11 @@ export function Liste({ d, user, r, orgName, oeffne, zurHub, geheZu }: EzProps) 
   const gruppen = useMemo(() => gruppieren(d.einsaetze.filter(e => passt(e, suche, d.orte[e.id] || ''))), [d.einsaetze, d.orte, suche])
   const pruefen = useMemo(() => zuPruefen(d.offene), [d.offene])
   const jahr = berlinTeile(Date.now()).jahr
-  const laufend = d.einsaetze.filter(e => e.status === 'aktiv').length
-  const imJahr = d.einsaetze.filter(e => { const b = einsatzBeginn(e).ms; return b !== null && berlinTeile(b).jahr === jahr }).length
-  const offenZahl = d.offene.length
+  // Probealarme zählen in keiner Statistik (Owner 10.12.2026)
+  const echte = d.einsaetze.filter(e => !istProbe(e as unknown as Record<string, unknown>))
+  const laufend = echte.filter(e => e.status === 'aktiv').length
+  const imJahr = echte.filter(e => { const b = einsatzBeginn(e).ms; return b !== null && berlinTeile(b).jahr === jahr }).length
+  const offenZahl = d.offene.filter(e => !d.probeIds.has(e.einsatz_id)).length
   const geladen = !d.einsaetzeLaedt
   const z = (n: number) => (geladen ? String(n) : '–')
   const zahlen = (
@@ -59,7 +62,7 @@ export function Liste({ d, user, r, orgName, oeffne, zurHub, geheZu }: EzProps) 
               <button key={g.einsatz_id} type="button" className="bv-z" onClick={() => oeffne('einsatz', { id: g.einsatz_id, teil: 'anwesenheit' })}>
                 <span className="ez-strich offen" aria-hidden="true" />
                 <span className="bv-tx"><b>{kurzTitel(g)}</b><small><span className="ez-zeit">{beginnAnzeige(g.beginn)}</span>{g.nummer && g.stichwort ? ` · Nr. ${g.nummer}` : ''}</small></span>
-                <span className="ez-marke offen">{g.eintraege.length} offen</span>
+                <span className="ez-marken">{d.probeIds.has(g.einsatz_id) && <span className="ez-marke probe">Probe</span>}<span className="ez-marke offen">{g.eintraege.length} offen</span></span>
                 <Icon n="weiter" className="bv-pfeil" />
               </button>
             ))}
@@ -82,6 +85,7 @@ export function Liste({ d, user, r, orgName, oeffne, zurHub, geheZu }: EzProps) 
               <button key={e.id} type="button" className="bv-z" onClick={() => oeffne('einsatz', { id: e.id })}>
                 <span className={`ez-strich ${e.status}`} aria-hidden="true" />
                 <span className="bv-tx"><b>{titel(e)}</b><small>{[datumText(e.alarm_am || e.datum, !!e.alarm_am), e.keyword && e.unit ? `Nr. ${e.unit}` : '', ...organisationenLesen(e.organisationen).slice(0, 2)].filter(Boolean).join(' · ')}</small></span>
+                <span className="ez-marken"><HerkunftMarke e={e as unknown as Record<string, unknown>} /></span>
                 <Icon n="weiter" className="bv-pfeil" />
               </button>
             ))}
@@ -89,14 +93,23 @@ export function Liste({ d, user, r, orgName, oeffne, zurHub, geheZu }: EzProps) 
         </section>
       ))}
 
-      {appFrei(user?.organization, 'fahrzeuge') && <>
+      {(appFrei(user?.organization, 'fahrzeuge') || darfEinstellen(user)) && <>
         <Abschnitt titel="Weiteres" />
         <div className="bv-flaeche">
-          <button type="button" className="bv-z" onClick={() => geheZu('/fahrzeuge')}>
-            <ZeilenSym n="fahrzeug" />
-            <span className="bv-tx"><b>Fahrzeuge und Fahrtenbuch</b><small>Fahrten, Kilometer, Mängel</small></span>
-            <Icon n="weiter" className="bv-pfeil" />
-          </button>
+          {appFrei(user?.organization, 'fahrzeuge') && (
+            <button type="button" className="bv-z" onClick={() => geheZu('/fahrzeuge')}>
+              <ZeilenSym n="fahrzeug" />
+              <span className="bv-tx"><b>Fahrzeuge und Fahrtenbuch</b><small>Fahrten, Kilometer, Mängel</small></span>
+              <Icon n="weiter" className="bv-pfeil" />
+            </button>
+          )}
+          {darfEinstellen(user) && (
+            <button type="button" className="bv-z" onClick={() => oeffne('einstellungen')}>
+              <ZeilenSym n="pruefen" />
+              <span className="bv-tx"><b>Einstellungen</b><small>{d.einstellungenStand === 'fehlt' ? 'Wer einträgt, Standortprüfung, FE2-Anbindung' : `${MODI.find(m => m.id === d.einstellungen.modus)?.name}${d.einstellungen.geofence.an ? ', Standortprüfung an' : ''}${d.einstellungen.fe2?.an ? ', FE2 angebunden' : ''}`}</small></span>
+              <Icon n="weiter" className="bv-pfeil" />
+            </button>
+          )}
         </div>
       </>}
       <Hinweis>Gleiche Einsatznummer, gleicher Einsatz: Protokolle und Produktausgaben mit der Nummer gehören von selbst dazu.</Hinweis>

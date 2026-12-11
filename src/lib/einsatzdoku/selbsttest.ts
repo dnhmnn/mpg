@@ -7,17 +7,20 @@
 import { nummerSchluessel } from '../einsatzNummer'
 import { alarmtextLesen, stichwortKurz } from './alarmtext'
 import {
-  aenderungAnwesenheit, funktionAusRolle, loeschenAnwesenheit, neuAnwesenheit, planeEintrag, planePruefung, pruefeEintrag,
+  aenderungAnwesenheit, besatzungZuruecksetzen, funktionAusRolle, imFuehrerFenster, loeschenAnwesenheit, neuAnwesenheit, neuBesatzung, planeEintrag, planePruefung, pruefeEintrag,
   selbstBestaetigt, staerke, statusText, vorschlaege, zaehlt, zumEintragen, zuPruefen, zustand,
 } from './anwesenheit'
 import { kartenSuche, ortsText, pruefeBericht } from './bericht'
-import { beginnText, einsatzKurz, einsatzLoeschen, imFenster, nenntEinsatzPfad, routeTage } from './einsatz'
+import { beginnText, einsatzEingabe, einsatzFahrzeugeLesen, einsatzKurz, einsatzLoeschen, imFenster, nenntEinsatzPfad, routeTage } from './einsatz'
+import { alarmAdresse, alarmLesen, alarmPlan, bremse, bremseErstatten, fahrzeugeZuordnen, fe2Vorlage, nenntAdresse } from './alarm'
+import { einstellungenAusDatensatz, einstellungenFuerAnsicht, einstellungenPruefen, entfernungM, geofencePruefen } from './einstellungen'
 import { fahrzeugLage, fahrzeugLoeschen, fahrzeugZahlen, pruefeFahrzeug } from './fahrzeuge'
 import {
-  aenderungFahrt, bearbeitbar, darfKorrigieren, fahrtenJahr, fahrtLoeschen, kmPruefen, letzterStand, neueFahrt, pruefeFahrt, wirksameFahrten,
+  aenderungFahrt, bearbeitbar, darfKorrigieren, entwurfNachfuehren, fahrtEntwurf, fahrtenJahr, fahrtLoeschbar, fahrtLoeschen, herausnehmenPruefen, istEntwurf, kmPruefen,
+  letzterStand, neueFahrt, pruefeFahrt, wirksameFahrten,
 } from './kilometer'
 import { aenderungMangel, mangelLoeschen, neuMangel } from './maengel'
-import { darfBericht, darfEintragen, darfFahrzeugeVerwalten, darfFuehrung, rechteVon } from './rechte'
+import { darfBericht, darfEinstellen, darfEintragen, darfFahrzeugeVerwalten, darfFuehrung, rechteVon } from './rechte'
 import { bescheinigung, csvZeilen, eigeneEinsaetze, stundenJeJahr, uebersicht, vereinigen } from './stunden'
 import { kennzeichenSauber, namensSchluessel, zahl } from './text'
 import type { EdAnwesenheit, EdEinsatz, EdFahrt, EdFahrzeug } from './typen'
@@ -578,8 +581,8 @@ export function laufeEinsatzdokuSelbsttest(): TestErgebnis[] {
 
   // ── Einsatz ────────────────────────────────────────────────────────────────────────────────────
   const kurz = einsatzKurz({ ...EINSATZ, keyword: 'B 3 Musterweg 5, 86150 Musterstadt', adresse: 'Musterweg 5', interne_vermerke: 'geheim', ende_am: P('2026-12-05', 16, 0) } as never)
-  r.push(eq('Einsatz für Einsatzkräfte: nur Kennung, Nummer, Stichwort gesäubert, Beginn, Ende, Status', kurz,
-    { id: E1, nummer: '2612050017', stichwort: '', beginn: P('2026-12-05', 14, 3), ende: P('2026-12-05', 16, 0), status: 'aktiv' }))
+  r.push(eq('Einsatz für Einsatzkräfte: nur Kennung, Nummer, Stichwort gesäubert, Beginn, Ende, Status, Probe, Fahrzeuge', kurz,
+    { id: E1, nummer: '2612050017', stichwort: '', beginn: P('2026-12-05', 14, 3), ende: P('2026-12-05', 16, 0), status: 'aktiv', probe: false, fahrzeuge: [] }))
   r.push(eq('Einsatz: Beginn aus Alarmzeit, Datum oder reinem Tag', [beginnText(EINSATZ), beginnText(EINSATZ_TAG), beginnText({ datum: '2026-12-04' }), beginnText({ datum: 'kaputt' }), beginnText(null)],
     [P('2026-12-05', 14, 3), '2026-12-04 12:00:00.000Z', '2026-12-04 12:00:00.000Z', '', '']))
   r.push(eq('Einsatz: Zeitfenster der Route (1 bis 90 Tage, sonst 30)', [routeTage('7'), routeTage('0'), routeTage('91'), routeTage('abc'), routeTage(undefined), routeTage(' 90 ')], [7, 30, 30, 30, 30, 90]))
@@ -625,5 +628,197 @@ export function laufeEinsatzdokuSelbsttest(): TestErgebnis[] {
     eingabeAlsPb(fuerEingabe('2026-12-05 13:03:27.000Z'), '2026-12-05 13:03:27.000Z'),
   ], [P('2026-12-05', 14, 3), P('2026-07-01', 2, 30), '', null, '2026-12-05 13:03:27.000Z']))
   r.push(eq('Zeit: Tag hat 24 Stunden in Ruhe, Rechnung unabhängig vom Gerät', [B('2026-12-06', 0) - B('2026-12-05', 0), B('2026-03-30', 0) - B('2026-03-29', 0)], [TAG, TAG - STUNDE]))
+  r.push(...paket2(), ...paket2Fahrten())
+  return r
+}
+
+// ── Paket 2 (Owner 10.12.2026): Einstellungen, Standortprüfung, Gruppenführer, FE2, Probealarm ────────────
+
+const GH = { name: 'Gerätehaus', lat: 49.3762, lng: 10.1784, radius: 300 }
+/** Ein Punkt etwa m Meter nördlich des Gerätehauses (1° Breite ≈ 111,2 km) */
+const noerdlich = (m: number, genauigkeit?: number) => ({ lat: GH.lat + m / 111195, lng: GH.lng, ...(genauigkeit === undefined ? {} : { genauigkeit }) })
+const PROBE: EdEinsatz = { ...EINSATZ, id: 'einsatzprobe001', unit: 'PROBE-20261205-1403-K7Q', herkunft: 'probe' }
+
+function paket2(): TestErgebnis[] {
+  const r: TestErgebnis[] = []
+  const nein = (x: { ok: boolean; grund?: string }) => (x.ok ? 'ok' : x.grund)
+  const u = (x: Partial<User>) => ({ id: MAX, email: 'probe@example.invalid', name: 'Max Mustermann', ...x }) as User
+
+  // Rechte der Einstellungen
+  r.push(eq('Einstellungen: nur Leitung und Supervisor, nicht „Einsätze verwalten“ allein', [
+    darfEinstellen(u({ role: 'admin' }), JETZT), darfEinstellen(u({ supervisor: true }), JETZT), darfEinstellen(u({ permissions: { einsaetze: true, dashboard: true } }), JETZT),
+    darfEinstellen(u({ role: 'admin', disabled: true }), JETZT),
+  ], [true, true, false, false]))
+
+  // Einstellungen lesen und speichern
+  const leer = einstellungenAusDatensatz(null)
+  r.push(eq('Einstellungen: ohne Datensatz Modus selbst, Standortprüfung aus, FE2 aus', [leer.modus, leer.geofence, leer.fe2.an], ['selbst', { an: false, standorte: [] }, false]))
+  const gespeichert = einstellungenPruefen(leer, { modus: 'gruppenfuehrer', geofence: { an: true, standorte: [{ name: ' Gerätehaus ', lat: '49,37623456', lng: 10.1784, radius: '' }] } })
+  r.push(eq('Einstellungen: Modus, Standort mit Komma, Radius leer → 300 m, Koordinaten auf sechs Stellen', gespeichert,
+    { ok: true, setzen: { modus: 'gruppenfuehrer', geofence_an: true, standorte: [{ name: 'Gerätehaus', lat: 49.376235, lng: 10.1784, radius: 300 }] } }))
+  r.push(eq('Einstellungen: abgelehnt ohne Standort, mit Radius 49 oder 5001, doppeltem Namen, Breite 0/0, unbekanntem Modus', [
+    nein(einstellungenPruefen(leer, { geofence: { an: true, standorte: [] } })),
+    nein(einstellungenPruefen(leer, { geofence: { an: true, standorte: [{ ...GH, radius: 49 }] } })),
+    nein(einstellungenPruefen(leer, { geofence: { an: true, standorte: [{ ...GH, radius: 5001 }] } })),
+    nein(einstellungenPruefen(leer, { geofence: { an: true, standorte: [GH, { ...GH, name: 'GERÄTEHAUS' }] } })),
+    nein(einstellungenPruefen(leer, { geofence: { an: true, standorte: [{ ...GH, lat: 0, lng: 0 }] } })),
+    nein(einstellungenPruefen(leer, { modus: 'alle' })),
+  ], ['standorte', 'standort_radius', 'standort_radius', 'standort_name', 'standort_lat', 'modus']))
+  const einst = einstellungenAusDatensatz({ modus: 'gruppenfuehrer', geofence_an: true, standorte: [GH], fe2_an: true, fe2_hash: 'a'.repeat(64), fe2_letzte_am: P('2026-12-05', 14, 3), fe2_letzte_ergebnis: 'neu' })
+  const mitglied = einstellungenFuerAnsicht(einst, false)
+  r.push(eq('Einstellungen: Mitglieder sehen Standorte ohne Koordinaten und nichts über FE2', [mitglied, JSON.stringify(mitglied).indexOf('49.37')],
+    [{ modus: 'gruppenfuehrer', geofence: { an: true, standorte: [{ name: 'Gerätehaus', radius: 300 }] }, fe2: null, darf_einstellen: false }, -1]))
+  r.push(eq('Einstellungen: Leitung sieht Koordinaten und die letzte FE2-Meldung, nie den Hash', [einstellungenFuerAnsicht(einst, true).fe2, JSON.stringify(einstellungenFuerAnsicht(einst, true)).indexOf('aaaa')],
+    [{ an: true, erzeugt_am: '', letzte: { am: P('2026-12-05', 14, 3), ergebnis: 'neu' } }, -1]))
+
+  // Standortprüfung
+  r.push(eq('Standort: Entfernung 300 m nördlich (Haversine)', Math.round(entfernungM(GH, noerdlich(300))), 300))
+  r.push(eq('Standort: aus → ohne Prüfung, nichts gespeichert', geofencePruefen(leer, undefined), { ok: true, im_bereich: false, standort: '' }))
+  r.push(eq('Standort: innen, am Rand mit Genauigkeit, außen, ungenau, ohne Standort', [
+    geofencePruefen(einst, noerdlich(100, 15)), geofencePruefen(einst, noerdlich(380, 90)).ok, nein(geofencePruefen(einst, noerdlich(380, 50))),
+    nein(geofencePruefen(einst, noerdlich(450, 400))), nein(geofencePruefen(einst, noerdlich(2000, 400))), nein(geofencePruefen(einst, undefined)),
+    nein(geofencePruefen(einst, { lat: 0, lng: 0 })), geofencePruefen(einst, noerdlich(450, 5000)).ok,
+  ], [{ ok: true, im_bereich: true, standort: 'Gerätehaus' }, true, 'standort_aussen', 'standort_ungenau', 'standort_aussen', 'standort_fehlt', 'standort_fehlt', false]))
+  const gut = { funktion: 'truppmann', fahrzeug_id: HLF, von: P('2026-12-05', 14, 5), bis: P('2026-12-05', 14, 55) }
+  const anlegen = (e: Record<string, unknown>, wer = KRAFT, modus = 'selbst') => neuAnwesenheit({ ...gut, ...e }, { einsatz: EINSATZ, jetzt: JETZT, wer, fahrzeuge: FAHRZEUGE, personName: 'Max Mustermann', modus, geofence: einst })
+  const innen = anlegen({ geo: noerdlich(50, 10) }) as unknown as { ok: boolean; setzen: Record<string, unknown> }
+  r.push(eq('Standort beim eigenen Eintrag: im Bereich und Name gespeichert, nie die Position', [innen.ok, innen.setzen.geo_im_bereich, innen.setzen.geo_standort, JSON.stringify(innen.setzen).indexOf('49.37')], [true, true, 'Gerätehaus', -1]))
+  r.push(eq('Standort beim eigenen Eintrag: außen und ohne Standort abgelehnt; Führung und Einträge für andere ohne Prüfung', [
+    nein(anlegen({ geo: noerdlich(900, 10) })), nein(anlegen({})), nein(anlegen({}, FUEHRUNG)), nein(anlegen({ user_id: MAX }, FUEHRUNG)),
+  ], ['standort_aussen', 'standort_fehlt', 'ok', 'ok']))
+
+  // Gruppenführer-Modus
+  const ohneGeo = (e: Record<string, unknown>, wer = KRAFT, modus = 'gruppenfuehrer') => neuAnwesenheit({ ...gut, ...e }, { einsatz: EINSATZ, jetzt: JETZT, wer, fahrzeuge: FAHRZEUGE, personName: 'Max Mustermann', modus })
+  r.push(eq('Gruppenführer-Modus: selbst nur als Führer eines Fahrzeugs oder ohne Fahrzeug; die Führung frei', [
+    nein(ohneGeo({})), nein(ohneGeo({ funktion: 'gruppenfuehrer' })), nein(ohneGeo({ fahrzeug_id: '', ohne_fahrzeug: 'geraetehaus' })), nein(ohneGeo({}, FUEHRUNG)), nein(ohneGeo({}, KRAFT, 'selbst')),
+  ], ['modus_gruppenfuehrer', 'ok', 'ok', 'ok', 'ok']))
+  const gfEigen = eintrag({ user_id: LENA, user_name: 'Lena Berger', funktion: 'gruppenfuehrer', status: 'offen', von: P('2026-12-05', 14, 0), bis: P('2026-12-05', 15, 5) })
+  const bk = { einsatz: EINSATZ, jetzt: JETZT, wer: { id: LENA, name: 'Lena Berger' }, modus: 'gruppenfuehrer', gfEintraege: [gfEigen], fahrzeuge: FAHRZEUGE, personName: 'Max Mustermann' }
+  const b1 = neuBesatzung({ ...gut, user_id: MAX, status: 'offen', quelle: 'selbst' }, bk) as unknown as { ok: boolean; setzen: Record<string, unknown> }
+  r.push(eq('Besatzung: sofort bestätigt, Quelle gruppenfuehrer, vom Führer eingetragen und geprüft, im Verlauf vermerkt', [
+    b1.ok, b1.setzen.status, b1.setzen.quelle, b1.setzen.eingetragen_von, b1.setzen.geprueft_von, b1.setzen.selbst_bestaetigt, (b1.setzen.verlauf as { gruppenfuehrer?: boolean }[])[0].gruppenfuehrer,
+    b1.setzen.user_id, b1.setzen.fahrzeug_name,
+  ], [true, 'bestaetigt', 'gruppenfuehrer', LENA, LENA, false, true, MAX, 'HLF 20']))
+  r.push(eq('Besatzung: fremdes Fahrzeug, ohne eigenen Führer-Eintrag, im Modus selbst, für sich selbst, nach 30 Tagen abgelehnt', [
+    nein(neuBesatzung({ ...gut, user_id: MAX, fahrzeug_id: MTW }, bk)), nein(neuBesatzung({ ...gut, user_id: MAX }, { ...bk, gfEintraege: [] })),
+    nein(neuBesatzung({ ...gut, user_id: MAX }, { ...bk, gfEintraege: [{ ...gfEigen, status: 'abgelehnt' }] })),
+    nein(neuBesatzung({ ...gut, user_id: MAX }, { ...bk, gfEintraege: [{ ...gfEigen, funktion: 'maschinist' }] })),
+    nein(neuBesatzung({ ...gut, user_id: MAX }, { ...bk, modus: 'selbst' })), nein(neuBesatzung({ ...gut, user_id: LENA }, bk)),
+    nein(neuBesatzung({ ...gut, user_id: MAX }, { ...bk, jetzt: JETZT + 31 * TAG })),
+  ], ['kein_fuehrer', 'kein_fuehrer', 'kein_fuehrer', 'kein_fuehrer', 'modus', 'selbst', 'nachtrag']))
+  r.push(eq('Besatzung (Durchsicht 11.12.2026): nur innerhalb der eigenen Zeit des Führers, je Person und Fahrzeug ein Eintrag', [
+    nein(neuBesatzung({ ...gut, user_id: MAX, von: P('2026-12-05', 13, 50) }, bk)), nein(neuBesatzung({ ...gut, user_id: MAX, bis: P('2026-12-05', 15, 8) }, bk)),
+    nein(neuBesatzung({ ...gut, user_id: MAX, von: P('2026-12-05', 14, 0), bis: P('2026-12-05', 15, 5) }, bk)),
+    nein(neuBesatzung({ ...gut, user_id: MAX, von: P('2026-12-05', 14, 10), bis: P('2026-12-05', 14, 20) }, { ...bk, andere: [eintrag({ user_id: MAX, status: 'bestaetigt', quelle: 'gruppenfuehrer', von: P('2026-12-05', 14, 30), bis: P('2026-12-05', 14, 40) })] })),
+    nein(neuBesatzung({ ...gut, user_id: MAX, von: P('2026-12-05', 14, 10), bis: P('2026-12-05', 14, 20) }, { ...bk, andere: [eintrag({ user_id: MAX, status: 'abgelehnt' })] })),
+  ], ['besatzung_zeit', 'besatzung_zeit', 'ok', 'besatzung_doppelt', 'ok']))
+  r.push(eq('Besatzung: auf die Minute genau (der Eintrag des Führers kann Sekunden haben, das Formular nicht)', [
+    imFuehrerFenster([{ von: '2026-12-05 13:00:27.000Z', bis: '2026-12-05 13:45:27.000Z' }], '2026-12-05 13:00:00.000Z', '2026-12-05 13:46:00.000Z'),
+    imFuehrerFenster([{ von: '2026-12-05 13:00:27.000Z', bis: '2026-12-05 13:45:27.000Z' }], '2026-12-05 12:59:00.000Z', '2026-12-05 13:30:00.000Z'),
+  ], [true, false]))
+  const crew = eintrag({ id: 'besatzung000001', user_id: MAX, status: 'bestaetigt', quelle: 'gruppenfuehrer', eingetragen_von: LENA, geprueft_von: LENA, verlauf: [{ am: P('2026-12-05', 16, 0), wer_id: LENA, wer_name: 'Lena Berger', status: 'bestaetigt', selbst: false, gruppenfuehrer: true }] })
+  const zurueck = (eigene: unknown[], b = [crew]) => besatzungZuruecksetzen(LENA, eigene, b, JETZT).map(x => [x.id, x.setzen.status, x.setzen.geprueft_von, x.setzen.verlauf.length, x.setzen.verlauf[1]?.wer_name])
+  r.push(eq('Besatzung: Führer-Eintrag abgelehnt, entfernt, Fahrzeug oder Zeit geändert: selbst bestätigte Besatzung zurück auf offen; was die Führung geprüft hat, bleibt', [
+    zurueck([gfEigen]), zurueck([{ ...gfEigen, status: 'abgelehnt' }]), zurueck([]), zurueck([{ ...gfEigen, fahrzeug_id: MTW }]), zurueck([{ ...gfEigen, bis: P('2026-12-05', 14, 30) }]),
+    zurueck([], [{ ...crew, geprueft_von: ERIKA }]), zurueck([], [{ ...crew, status: 'korrigiert' }]), zurueck([], [{ ...crew, quelle: 'fuehrung' }]),
+  ], [[], [['besatzung000001', 'offen', '', 2, 'Responda']], [['besatzung000001', 'offen', '', 2, 'Responda']], [['besatzung000001', 'offen', '', 2, 'Responda']],
+    [['besatzung000001', 'offen', '', 2, 'Responda']], [], [], []]))
+  r.push(eq('Probealarm: Einträge tragen die Markierung; zählen nicht in Stunden und Bescheinigung; gehen mit dem Probealarm', [
+    (neuAnwesenheit(gut, { einsatz: PROBE, jetzt: JETZT, wer: KRAFT, fahrzeuge: FAHRZEUGE }) as unknown as { setzen: Record<string, unknown> }).setzen.einsatz_probe,
+    stundenJeJahr([eintrag({ status: 'bestaetigt', einsatz_probe: true })], 2026).bestaetigtMs, bescheinigung([eintrag({ status: 'bestaetigt', einsatz_probe: true })], B('2026-01-01', 0), B('2027-01-01', 0)).zeilen.length,
+    nein(loeschenAnwesenheit({ status: 'bestaetigt', einsatz_probe: true }, null)), nein(loeschenAnwesenheit({ status: 'bestaetigt', einsatz_probe: true }, FUEHRUNG)),
+  ], [true, 0, 0, 'ok', 'nachweis']))
+  r.push(eq('Probealarm löschen: ohne Einträge jeder mit Führung, mit Einträgen nur Leitung oder Supervisor; echte Einsätze bleiben gesperrt', [
+    einsatzLoeschen({ probe: true }), nein(einsatzLoeschen({ probe: true, anwesenheit: 2 })), einsatzLoeschen({ probe: true, anwesenheit: 2, fahrten: 1, darf: true }), nein(einsatzLoeschen({ anwesenheit: 1, darf: true })),
+  ], [{ ok: true, setzen: { kinder: true } }, 'probe_recht', { ok: true, setzen: { kinder: true } }, 'nachweise']))
+  r.push(eq('Einsatz von Hand: Herkunft probe, fe2 und Merker setzt nur der Server; Fahrzeuge mit Namen vom Server', [
+    nein(einsatzEingabe(null, { herkunft: 'probe' }, { neu: true })), nein(einsatzEingabe(EINSATZ, { herkunft: 'probe' }, { neu: false })),
+    nein(einsatzEingabe({ ...EINSATZ, herkunft: 'probe' }, { herkunft: 'hand' }, { neu: false })), nein(einsatzEingabe(EINSATZ, { fahrt_merker: [HLF] }, { neu: false })),
+    einsatzEingabe(EINSATZ, { einsatz_fahrzeuge: [{ id: HLF, name: 'gefälscht' }] }, { neu: false, fahrzeuge: { [HLF]: { name: 'HLF 20', funkrufname: 'Florian Musterstadt 40/1' } } }),
+  ], ['herkunft', 'herkunft', 'herkunft', 'unveraenderlich',
+    { ok: true, setzen: { herkunft: '', fahrt_merker: [], einsatz_fahrzeuge: [{ id: HLF, name: 'HLF 20', funkrufname: 'Florian Musterstadt 40/1', quelle: 'hand' }] } }]))
+
+  // FE2-Eingang
+  const roh = { nummer: '2612050017', stichwort: 'B 3 Gebäude', fahrzeuge: 'Florian Musterstadt 40/1; florian-musterstadt 40/1\nFlorian Nachbarort 44/1', datum: '05.12.2026', zeit: '14:03' }
+  const gelesen = alarmLesen(roh, JETZT) as unknown as { ok: true; alarm: { nummer: string; stichwort: string; fahrzeuge: string[]; alarm_am: string; zeit_quelle: string } }
+  r.push(eq('FE2: Nummer, Stichwort mit Umlaut, Fahrzeuge getrennt und ohne Doppelte, Zeit deutscher Zeit', gelesen,
+    { ok: true, alarm: { nummer: '2612050017', stichwort: 'B 3 Gebäude', fahrzeuge: ['Florian Musterstadt 40/1', 'Florian Nachbarort 44/1'], alarm_am: P('2026-12-05', 14, 3), zeit_quelle: 'alarm' } }))
+  r.push(eq('FE2: nicht ersetzte Platzhalter sind leer, ohne Zeit gilt die des Servers, älter als 30 Tage abgelehnt', [
+    nein(alarmLesen({ nummer: '&EXTERNE_ID&', stichwort: '&STICHW&', fahrzeuge: '&EINSATZMITTEL_EIGENE&', datum: '&D&', zeit: '&U&' }, JETZT)),
+    (alarmLesen({ stichwort: 'THL 1' }, JETZT) as unknown as { alarm: { alarm_am: string; zeit_quelle: string } }).alarm.zeit_quelle,
+    nein(alarmLesen({ nummer: '1', datum: '04.11.2026', zeit: '14:00' }, JETZT)),
+  ], ['leer', 'server', 'zu_alt']))
+  const orgFz = [FZ_HLF, { ...FZ_MTW, funkrufname: 'Florian Musterstadt 19/1' }, { id: 'fahrzeugrw00001', name: 'RW', funkrufname: 'Florian Musterstadt 52/1' }, { id: 'fahrzeugrw00002', name: 'RW 2', funkrufname: 'Florian Musterstadt 52/1' }]
+  const zu = fahrzeugeZuordnen(['FLORIAN MUSTERSTADT 40-1', 'mtw', 'Florian Musterstadt 52/1', 'Florian Nachbarort 44/1'], orgFz)
+  r.push(eq('FE2: Fahrzeuge über Funkrufname oder Name (Groß/Klein, Leerzeichen, Bindestriche egal); mehrdeutig oder fremd bleibt Text', zu, {
+    zugeordnet: [{ id: HLF, name: 'HLF 20', funkrufname: 'Florian Musterstadt 40/1' }, { id: MTW, name: 'MTW', funkrufname: 'Florian Musterstadt 19/1' }],
+    unbekannt: ['Florian Musterstadt 52/1', 'Florian Nachbarort 44/1'],
+  }))
+  const plan1 = alarmPlan(gelesen.alarm, zu, [], 'fe2') as unknown as { ok: true; aktion: string; setzen: Record<string, unknown>; fahrzeug_ids: string[] }
+  r.push(eq('FE2: neuer Einsatz mit Herkunft fe2, laufend, Fahrzeuge zugeordnet und als Text', [plan1.aktion, plan1.setzen.unit, plan1.setzen.herkunft, plan1.setzen.status, plan1.fahrzeug_ids,
+    (plan1.setzen.einsatz_fahrzeuge as unknown[]).length], ['neu', '2612050017', 'fe2', 'aktiv', [HLF, MTW], 4]))
+  const vorhanden = { id: 'einsatzecht0001', unit: '2612 050017', keyword: '', alarm_am: P('2026-12-05', 14, 3), herkunft: 'fe2', einsatz_fahrzeuge: [{ id: HLF, name: 'HLF 20', quelle: 'alarm' }] }
+  const plan2 = alarmPlan(gelesen.alarm, zu, [vorhanden], 'fe2') as unknown as { aktion: string; id: string; setzen: Record<string, unknown> }
+  r.push(eq('FE2: gleiche Nummer ist derselbe Einsatz, nur neue Fahrzeuge und das fehlende Stichwort kommen dazu', [plan2.aktion, plan2.id, (plan2.setzen.einsatz_fahrzeuge as unknown[]).length, plan2.setzen.keyword],
+    ['ergaenzen', 'einsatzecht0001', 4, 'B 3 Gebäude']))
+  const voll = { ...vorhanden, keyword: 'B 3', einsatz_fahrzeuge: einsatzFahrzeugeLesen(plan1.setzen.einsatz_fahrzeuge) }
+  r.push(eq('FE2: doppelter Alarm ändert nichts', (alarmPlan(gelesen.alarm, zu, [voll], 'fe2') as unknown as { aktion: string }).aktion, 'gleich'))
+  r.push(eq('Probealarm: Nummer immer mit „PROBE-“, trifft nur Proben; die Nummer eines echten Einsatzes ist belegt; ohne Nummer „PROBE-…“', [
+    (alarmPlan(gelesen.alarm, zu, [vorhanden], 'probe') as unknown as { aktion: string; setzen: { unit: string } }).setzen.unit,
+    nein(alarmPlan({ ...gelesen.alarm, nummer: '17' }, zu, [{ ...vorhanden, unit: 'probe-17' }], 'probe')),
+    (alarmPlan({ ...gelesen.alarm, nummer: '' }, zu, [], 'probe') as unknown as { setzen: { unit: string } }).setzen.unit,
+    (alarmPlan(gelesen.alarm, zu, [{ ...vorhanden, herkunft: 'probe' }], 'fe2') as unknown as { aktion: string }).aktion,
+  ], ['PROBE-2612050017', 'nummer_belegt', 'PROBE-20261205-1403', 'neu']))
+  r.push(eq('FE2 ohne Nummer: dieselbe Minute mit anderem Stichwort bekommt „-2“', (alarmPlan({ ...gelesen.alarm, nummer: '', stichwort: 'THL 1' }, zu,
+    [{ id: 'einsatzfe2ohne1', unit: 'FE2-20261205-1403', keyword: 'B 3', alarm_am: P('2026-12-05', 14, 3), herkunft: 'fe2' }], 'fe2') as unknown as { setzen: { unit: string } }).setzen.unit, 'FE2-20261205-1403-2'))
+  r.push(eq('FE2: Adresse nur aus dem POST-Body, gekürzt, nie aus anderen Feldern', [alarmAdresse({ strasse: ' Musterweg ', hausnummer: '5', ort: 'Musterstadt', stichwort: 'B 3' }), nenntAdresse({ nummer: '1' }), alarmAdresse({ nummer: '1' })],
+    [{ strasse: 'Musterweg', hausnummer: '5', plz: '', ort: 'Musterstadt', ortsteil: '', objekt: '', adresse_alt: '' }, false, null]))
+  r.push(eq('FE2: Adresse mit Platzhaltern zum Eintragen', fe2Vorlage(''), '/api/responda/alarm/SCHLÜSSEL?nummer=&EXTERNE_ID&&stichwort=&STICHW&&fahrzeuge=&EINSATZMITTEL_EIGENE&&datum=&D&&zeit=&U&'))
+  let st: unknown = null
+  const erlaubt: boolean[] = []
+  for (let i = 0; i < 4; i++) { const x = bremse(st, JETZT, 3, 600000); erlaubt.push(x.erlaubt); st = x.stand }
+  r.push(eq('Bremse: drei je Fenster, danach gesperrt, nach dem Fenster wieder frei', [...erlaubt, bremse(st, JETZT + 600000, 3, 600000).erlaubt], [true, true, true, false, true]))
+  r.push(eq('Bremse: eine schon bekannte Meldung wird erstattet und zählt nicht', [
+    bremse(bremseErstatten(st), JETZT, 3, 600000).erlaubt, bremseErstatten({ start: JETZT, n: 0 }), bremseErstatten('kaputt'),
+  ], [true, { start: JETZT, n: 0 }, null]))
+  return r
+}
+
+function paket2Fahrten(): TestErgebnis[] {
+  const r: TestErgebnis[] = []
+  const nein = (x: { ok: boolean; grund?: string }) => (x.ok ? 'ok' : x.grund)
+  const ende = { ...EINSATZ, ende_am: P('2026-12-05', 14, 50) }
+  const e1 = fahrtEntwurf(ende, FZ_HLF, JETZT) as unknown as { ok: true; setzen: Record<string, unknown> }
+  r.push(eq('Automatische Fahrt: Einsatz, Beginn Alarmzeit, Ende Einsatzende, ohne km und Fahrer, unbestätigt, Entwurf', [
+    e1.setzen.art, e1.setzen.einsatz_id, e1.setzen.beginn, e1.setzen.ende, e1.setzen.km_beginn, e1.setzen.fahrer_id, e1.setzen.bestaetigt_am, e1.setzen.automatisch, e1.setzen.entwurf, e1.setzen.einsatz_nummer,
+  ], ['einsatz', E1, P('2026-12-05', 14, 3), P('2026-12-05', 14, 50), 0, '', '', true, true, '2612050017']))
+  r.push(eq('Automatische Fahrt: keine für archivierte Fahrzeuge; Probealarm markiert', [nein(fahrtEntwurf(EINSATZ, FZ_ALT, JETZT)), (fahrtEntwurf(PROBE, FZ_HLF, JETZT) as unknown as { setzen: { einsatz_probe: boolean } }).setzen.einsatz_probe], ['fahrzeug_archiviert', true]))
+  const ew = { ...e1.setzen, id: 'entwurf00000001' } as unknown as Partial<EdFahrt>
+  r.push(eq('Automatische Fahrt: zieht Ende und Nummer des Einsatzes nach', entwurfNachfuehren(ew, { ...EINSATZ, unit: '2612050099', ende_am: P('2026-12-05', 15, 0) }, JETZT),
+    { ok: true, setzen: { ende: P('2026-12-05', 15, 0), einsatz_nummer: '2612050099' } }))
+  const vorg = fahrt('fahrt0000000001', P('2026-12-01', 10, 0), 12400, 12500)
+  const wirk = wirksameFahrten([vorg, { ...ew, beginn: P('2026-12-02', 9, 0) }, fahrt('fahrt0000000070', P('2026-12-02', 9, 30), 99000, 99100, { einsatz_probe: true })]).fahrten
+  r.push(eq('Entwürfe und Fahrten eines Probealarms zählen in keiner Kilometer-Prüfung',
+    kmPruefen(wirk, { fahrzeug_id: HLF, art: 'uebung', beginn: P('2026-12-02', 10, 0), ende: P('2026-12-02', 11, 0), km_beginn: 12500, km_ende: 12550 }, FZ_HLF).ok, true))
+  const max = { id: MAX, name: 'Max Mustermann', verwalten: false }
+  const ausf = aenderungFahrt(ew, { km_beginn: 12500, km_ende: 12520 }, { fahrzeug: FZ_HLF, jetzt: JETZT, wer: max, wirksame: wirksameFahrten([vorg]).fahrten, entwurfDarf: true }) as unknown as { ok: true; setzen: Record<string, unknown> }
+  r.push(eq('Entwurf ausfüllen: mit Kilometern eine normale Fahrt dessen, der ausfüllt (Herkunft automatisch bleibt)', [
+    ausf.ok, ausf.setzen.entwurf, ausf.setzen.automatisch, ausf.setzen.eingetragen_von, ausf.setzen.fahrer_id, istEntwurf(ausf.setzen as unknown as Partial<EdFahrt>), ausf.setzen.abgeschlossen_am,
+  ], [true, false, true, MAX, MAX, false, pbZeit(JETZT)]))
+  r.push(eq('Entwurf ausfüllen: nur wer dabei war oder verwaltet; ohne km, nicht bestätigen, Fahrzeug bleibt', [
+    nein(aenderungFahrt(ew, { km_beginn: 12500, km_ende: 12520 }, { fahrzeug: FZ_HLF, jetzt: JETZT, wer: max, wirksame: [], entwurfDarf: false })),
+    nein(aenderungFahrt(ew, {}, { fahrzeug: FZ_HLF, jetzt: JETZT, wer: max, wirksame: [], entwurfDarf: true })),
+    nein(aenderungFahrt(ew, { bestaetigen: true }, { fahrzeug: FZ_HLF, jetzt: JETZT, wer: { ...max, verwalten: true }, wirksame: [], entwurfDarf: true })),
+    nein(aenderungFahrt(ew, { fahrzeug_id: MTW }, { fahrzeug: FZ_HLF, jetzt: JETZT, wer: max, wirksame: [], entwurfDarf: true })),
+    bearbeitbar(ew, JETZT, { ...max, beteiligt: true }), bearbeitbar(ew, JETZT, max),
+  ], ['nicht_eigen', 'km_beginn', 'entwurf', 'unveraenderlich', 'ja', 'nein']))
+  r.push(eq('Herausnehmen: Entwurf durch Beteiligte, Führung, Verwaltung; ausgefüllte, bestätigte und normale Fahrten nie', [
+    nein(herausnehmenPruefen(ew, { beteiligt: true })), nein(herausnehmenPruefen(ew, { wer: { fuehrung: true } })), nein(herausnehmenPruefen(ew, {})),
+    nein(herausnehmenPruefen(ausf.setzen as unknown as Partial<EdFahrt>, { wer: { verwalten: true } })), nein(herausnehmenPruefen({ ...ew, bestaetigt_am: P('2026-12-05', 14, 0) }, { wer: { verwalten: true } })),
+    nein(herausnehmenPruefen(vorg, { wer: { verwalten: true } })), fahrtLoeschbar(ew), fahrtLoeschbar(vorg), fahrtLoeschbar({ ...vorg, einsatz_probe: true }),
+  ], ['ok', 'ok', 'recht', 'ausgefuellt', 'bestaetigt', 'nicht_automatisch', true, false, true]))
+  r.push(eq('Einsatzfahrt von Hand neben einem Entwurf abgelehnt (genau eine je Einsatz und Fahrzeug)', nein(neueFahrt(
+    { fahrzeug_id: HLF, art: 'einsatz', einsatz_id: E1, beginn: P('2026-12-05', 14, 5), ende: P('2026-12-05', 14, 50), km_beginn: 12500, km_ende: 12520 },
+    { fahrzeug: FZ_HLF, jetzt: JETZT, wer: max, wirksame: [], entwurfDa: true })), 'entwurf_da'))
   return r
 }

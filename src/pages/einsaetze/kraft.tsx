@@ -2,6 +2,8 @@
 // Stunden. Keine Adresse, kein Bericht, keine fremden Einträge: Einsätze kommen nur aus der Route
 // GET /api/responda/einsatzdoku/einsaetze (Nummer, Stichwort, Beginn, Ende, Status), Einträge nur die eigenen.
 // Die Führung sieht dieselbe Seite unter „Ich war dabei“ (?seite=meine) für sich selbst.
+// Owner 10.12.2026: Probealarme stehen mit Marke „Probe“ da und zählen in keiner Stunde; am Einsatz die Fahrzeuge mit
+// Funkrufnamen; im Gruppenführer-Modus „Besatzung eintragen“ für den, der ein Fahrzeug führt.
 import React, { useMemo } from 'react'
 import { funktionName, zumEintragen, zustand, selbstBestaetigt } from '../../lib/einsatzdoku/anwesenheit'
 import { eigeneEinsaetze, stundenJeJahr, dauerText, type EinsatzZeile } from '../../lib/einsatzdoku/stunden'
@@ -10,12 +12,12 @@ import { berlinTeile, einsatzBeginn, TAG, zeitMs } from '../../lib/einsatzdoku/z
 import { appFrei } from '../../lib/freigabe'
 import { Abschnitt, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { STATUS_TEXT, type EinsatzStatus } from './logik'
-import { beginnAnzeige, gesamtStand, kurzAusEintrag, kurzTitel, stundenKurz, zeitpunktText, zeitraumText } from './rechnung'
-import { KeineVerbindung, NichtEingerichtet, StandMarke, Strich, ZeilenSym, type EzProps } from './teile'
+import { beginnAnzeige, einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, gesamtStand, istProbe, kurzAusEintrag, kurzTitel, ohneProbe, stundenKurz, zeitpunktText, zeitraumText } from './rechnung'
+import { FahrzeugeAmEinsatz, KeineVerbindung, NichtEingerichtet, ProbeBand, StandMarke, Strich, ZeilenSym, type EzProps } from './teile'
 
 const heuteJahr = () => berlinTeile(Date.now()).jahr
 
-export function EinsatzZeilen({ zeilen, oeffne }: { zeilen: EinsatzZeile[]; oeffne: (id: string) => void }) {
+export function EinsatzZeilen({ zeilen, oeffne, probe }: { zeilen: EinsatzZeile[]; oeffne: (id: string) => void; probe?: ReadonlySet<string> }) {
   return (
     <div className="bv-flaeche">
       {zeilen.map(z => {
@@ -28,7 +30,7 @@ export function EinsatzZeilen({ zeilen, oeffne }: { zeilen: EinsatzZeile[]; oeff
               <b>{kurzTitel(z)}</b>
               <small><span className="ez-zeit">{beginnAnzeige(z.beginn)}</span>{[z.nummer && z.stichwort ? `Nr. ${z.nummer}` : '', dauer, z.atemschutz ? 'Atemschutz' : ''].filter(Boolean).map(x => ` · ${x}`).join('')}</small>
             </span>
-            <StandMarke status={g.status} selbst={g.selbst} />
+            <StandMarke status={g.status} selbst={g.selbst} probe={!!probe && (probe.has(z.einsatz_id) || z.eintraege.some(e => (e as { einsatz_probe?: unknown }).einsatz_probe === true))} />
             <Icon n="weiter" className="bv-pfeil" />
           </button>
         )
@@ -42,8 +44,10 @@ export function EinsatzZeilen({ zeilen, oeffne }: { zeilen: EinsatzZeile[]; oeff
 export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSicht }: EzProps & { eigeneSicht?: boolean }) {
   const uid = user?.id || ''
   const jahr = heuteJahr()
-  const s = useMemo(() => stundenJeJahr(d.eigene, jahr), [d.eigene, jahr])
-  const offen = d.eigene.filter(e => zustand(e) === 'offen').length
+  // Probealarme zählen in keiner Stunde und keiner Zahl
+  const echte = useMemo(() => ohneProbe(d.eigene, d.probeIds), [d.eigene, d.probeIds])
+  const s = useMemo(() => stundenJeJahr(echte, jahr), [echte, jahr])
+  const offen = echte.filter(e => zustand(e) === 'offen').length
   const eintragen = useMemo(() => zumEintragen(d.kurz, d.eigene, Date.now(), uid), [d.kurz, d.eigene, uid])
   const zeilen = useMemo(() => [...eigeneEinsaetze(d.eigene, jahr), ...eigeneEinsaetze(d.eigene, jahr - 1)].slice(0, 30), [d.eigene, jahr])
   const geladen = d.anwesenheit === 'ok'
@@ -71,6 +75,7 @@ export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSi
                       <div key={k.id} className="bv-z ez-mit-knopf">
                         <span className={`ez-strich ${k.status}`} aria-hidden="true" />
                         <span className="bv-tx"><b>{kurzTitel(k)}</b><small><span className="ez-zeit">{beginnAnzeige(k.beginn)}</span>{k.nummer && k.stichwort ? ` · Nr. ${k.nummer}` : ''}</small></span>
+                        {d.probeIds.has(k.id) && <span className="ez-marke probe">Probe</span>}
                         <button type="button" className="ez-mini voll" onClick={() => oeffne('dabei', { id: k.id })}>Ich war dabei</button>
                       </div>
                     ))}
@@ -80,7 +85,7 @@ export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSi
           <Abschnitt titel="Deine Einsätze" rechts={zeilen.length || undefined} />
           {!geladen ? <Hinweis>Wird geladen …</Hinweis> : !zeilen.length
             ? <div className="bv-notiz"><b>Noch keine Einträge</b><p>Tipp bei einem Einsatz auf „Ich war dabei“. Wer Einsätze verwaltet, bestätigt deine Zeit.</p></div>
-            : <EinsatzZeilen zeilen={zeilen} oeffne={id => oeffne('einsatz', { id, ...(d.fuehrung ? { teil: 'anwesenheit' } : {}) })} />}
+            : <EinsatzZeilen zeilen={zeilen} probe={d.probeIds} oeffne={id => oeffne('einsatz', { id, ...(d.fuehrung ? { teil: 'anwesenheit' } : {}) })} />}
 
           <Abschnitt titel="Stunden" />
           <div className="bv-flaeche">
@@ -118,14 +123,22 @@ export function KraftEinsatz({ d, user, orgName, oeffne, zurueck, geheZu, id }: 
   // Fahrzeuge und solange sich die Fahrt selbst eintragen lässt (wie die Einsatzzeit 30 Tage)
   const mitFahrzeug = eigene.find(e => e.fahrzeug_id && zustand(e) !== 'abgelehnt')
   const gefahren = nochEintragen && !!mitFahrzeug && appFrei(user?.organization, 'fahrzeuge')
+  const roh = d.einsatzRoh(id)
+  const probe = istProbe(roh) || eigene.some(e => (e as { einsatz_probe?: unknown }).einsatz_probe === true)
+  const amEinsatz = einsatzFahrzeuge(roh, d.fahrzeugeAlle)
+  // Gruppenführer-Modus: wer hier ein Fahrzeug führt, trägt dessen Besatzung ein
+  const fuehrer = d.einstellungen.modus === 'gruppenfuehrer' ? fuehrerEintrag(eigene, id, user?.id || '') : null
+  const fuehrerFz = fuehrer ? d.fahrzeugeAlle.find(x => x.id === fuehrer.fahrzeug_id) : null
   return (
     <Seite titel={kurzTitel(k)} unter={[k.nummer && k.stichwort ? `Nr. ${k.nummer}` : '', orgName].filter(Boolean).join(' · ')} zurueck={zurueck}
       reiter={<div className="ez-kopfzeile">
         {k.status && <span className="ez-pille">{STATUS_TEXT[k.status as EinsatzStatus] || k.status}</span>}
         {beginnAnzeige(k.beginn) && <span className="ez-pille">{beginnAnzeige(k.beginn)}</span>}
         {zeitpunktText(k.ende) && <span className="ez-pille">Ende {zeitpunktText(k.ende)}</span>}
+        {probe && <span className="ez-pille probe">Probe</span>}
       </div>}>
-      <Abschnitt titel={eigene.length > 1 ? 'Deine Einträge' : 'Dein Eintrag'} erst rechts={eigene.length || undefined} />
+      {probe && <ProbeBand />}
+      <Abschnitt titel={eigene.length > 1 ? 'Deine Einträge' : 'Dein Eintrag'} erst={!probe} rechts={eigene.length || undefined} />
       {!eigene.length ? <div className="bv-notiz"><b>Noch kein Eintrag</b><p>{nochEintragen ? 'Warst du dabei? Dann trag dich ein.' : `Selbst eintragen ging bis ${GRENZEN.NACHTRAG_TAGE} Tage nach dem Einsatz. Bitte wende dich an jemanden, der Einsätze verwaltet.`}</p></div> : (
         <div className="bv-flaeche">
           {eigene.map(e => (
@@ -149,6 +162,24 @@ export function KraftEinsatz({ d, user, orgName, oeffne, zurueck, geheZu, id }: 
           </button>
         </div>
       )}
+      {fuehrer && (
+        <>
+          <Abschnitt titel="Besatzung" />
+          <div className="bv-flaeche">
+            <button type="button" className="bv-z akzent" onClick={() => oeffne('besatzung', { id })}>
+              <ZeilenSym n="person" />
+              <span className="bv-tx"><b>Besatzung eintragen</b><small>{fuehrerFz ? fahrzeugAnzeige(fuehrerFz) : (fuehrer.fahrzeug_name || 'Dein Fahrzeug')}: wen du einträgst, gilt sofort als bestätigt</small></span>
+              <Icon n="weiter" className="bv-pfeil" />
+            </button>
+          </div>
+        </>
+      )}
+      {(amEinsatz.fahrzeuge.length > 0 || amEinsatz.unbekannt.length > 0) && (
+        <>
+          <Abschnitt titel="Fahrzeuge am Einsatz" rechts={amEinsatz.fahrzeuge.length + amEinsatz.unbekannt.length} />
+          <FahrzeugeAmEinsatz fahrzeuge={amEinsatz.fahrzeuge} unbekannt={amEinsatz.unbekannt} />
+        </>
+      )}
       {gefahren && mitFahrzeug && (
         <>
           <Abschnitt titel="Fahrtenbuch" />
@@ -169,8 +200,10 @@ export function KraftEinsatz({ d, user, orgName, oeffne, zurueck, geheZu, id }: 
 // ── Eigene Stunden ───────────────────────────────────────────────────────────
 
 export function Stunden({ d, orgName, oeffne, ersetze, zurueck, jahr }: EzProps & { jahr: number }) {
-  const s = useMemo(() => stundenJeJahr(d.eigene, jahr), [d.eigene, jahr])
-  const zeilen = useMemo(() => eigeneEinsaetze(d.eigene, jahr), [d.eigene, jahr])
+  // Probealarme zählen nicht (Owner 10.12.2026)
+  const echte = useMemo(() => ohneProbe(d.eigene, d.probeIds), [d.eigene, d.probeIds])
+  const s = useMemo(() => stundenJeJahr(echte, jahr), [echte, jahr])
+  const zeilen = useMemo(() => eigeneEinsaetze(echte, jahr), [echte, jahr])
   const jahre = useMemo(() => {
     const m = new Set<number>([heuteJahr()])
     for (const e of d.eigene) { const v = zeitMs(e.von); if (v !== null) m.add(berlinTeile(v).jahr) }

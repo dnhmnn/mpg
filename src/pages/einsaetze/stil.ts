@@ -105,4 +105,37 @@ textarea.bv-eingabe.ez-alarmtext{ min-height: 168px; font-size: 15px; }
 .bv .ez-jahr button:disabled{ opacity: 0.35; }
 .ez-jahr b{ min-width: 64px; text-align: center; font-size: 17px; color: var(--lbf-kopf-text); }
 .ez-knoepfe{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* Paket 10.12.2026: Einstellungen (Standorte, FE2), Herkunft und Probe, Fahrzeuge am Einsatz, Besatzung, Entwürfe */
+.ez-standort{ margin-top: 12px; }
+.ez-standort-kopf{ display: flex; align-items: center; gap: 8px; padding: 6px 4px 0 14px; }
+.ez-standort-kopf b{ flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ez-standort-felder{ padding: 0 14px 14px; }
+.ez-standort-felder .bv-feld.erst{ margin-top: 4px; }
+.ez-zwei{ display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.ez-zwei > .bv-feld{ min-width: 0; }
+.ez-url code{ display: block; padding: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere; word-break: break-all; color: var(--lbf-text); }
+.ez-anleitung ol{ margin: 6px 0 4px; padding-left: 20px; font-size: 14px; line-height: 1.45; }
+.ez-anleitung li{ margin: 3px 0; }
+.ez-parameter{ padding: 8px 0 0; font-size: 13px; }
+.ez-parameter code{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--lbf-akzent); }
+.ez-marke.probe{ color: var(--lbf-akzent); border: 1px solid rgba(var(--lbf-rot-rgb), 0.35); border-radius: 6px; padding: 1px 6px; }
+.ez-marke.fe2{ color: var(--bv-text-2); }
+.ez-marke.gf{ font-weight: 400; font-style: italic; text-transform: none; letter-spacing: 0; font-size: 11px; color: var(--bv-text-2); white-space: normal; text-align: right; max-width: 132px; line-height: 1.25; }
+.ez-pille.probe{ background: #fde8d8; color: #600812; }
+.ez-probe-band{ margin-bottom: 12px; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; line-height: 1.4;
+  background: rgba(var(--lbf-rot-rgb), 0.07); color: var(--lbf-akzent); border: 1px dashed rgba(var(--lbf-rot-rgb), 0.35); }
+.ez-probe-band b{ text-transform: uppercase; letter-spacing: 0.12em; font-size: 11px; margin-right: 6px; }
+.ez-fahrzeug-am{ display: flex; flex-direction: column; gap: 2px; }
+.ez-fahrzeug-am b{ font-size: 15px; }
+.ez-wahl .bv-seg em{ display: block; font-style: italic; font-size: 10.5px; font-weight: 400; opacity: 0.85; }
+.ez-besatzung-zeile{ display: grid; grid-template-columns: 1fr; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--bv-linie); }
+.ez-besatzung-zeile:first-child{ border-top: none; }
+.ez-besatzung-kopf{ display: flex; align-items: center; gap: 8px; }
+.ez-besatzung-kopf b{ flex: 1; min-width: 0; font-size: 15px; }
+.ez-besatzung-werte{ display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ez-besatzung-zeile .ez-fehler{ font-size: 13px; color: var(--lbf-fehler-text-2); }
+.ez-geo{ margin-top: 12px; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; line-height: 1.4; background: rgba(var(--lbf-grau-rgb), 0.1); color: var(--lbf-text); }
+.ez-strich.entwurf{ background: rgba(var(--lbf-grau-rgb), 0.45); }
+.ez-marke.entwurf{ color: var(--bv-text-2); font-style: italic; text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 700; }
 `

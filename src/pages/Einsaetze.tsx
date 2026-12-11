@@ -5,9 +5,12 @@
 // - Einsatzkraft (Grundrecht dashboard): eigene Einsätze aus der Route des Servers, „Ich war dabei“ mit Fahrzeug,
 //   Funktion und Zeiten, eigene Stunden. Keine Adresse, kein Bericht, keine fremden Einträge.
 // - Responda alarmiert nicht, und nichts hier sperrt ein Fahrzeug.
+// - Owner 10.12.2026: Einstellungen der Organisation (Leitung, Supervisor: wer trägt ein, Standortprüfung, FE2),
+//   „Besatzung eintragen“ im Gruppenführer-Modus, Fahrzeuge am Einsatz mit Funkrufnamen, Herkunft FE2 und Probe.
 // Seiten in der Adresse: ?seite=einsatz&id=…(&teil=anwesenheit|fahrzeuge|bericht), neu, bearbeiten&id, alarm,
-// bericht&id, anwesenheit&id (Eintrag prüfen), dabei&id(&eintrag|&fuer=1&person&protokoll=1), meine, stunden&jahr,
-// uebersicht&jahr(&person). Rechnung in src/lib/einsatzdoku/ und src/pages/einsaetze/rechnung.ts, Stile EZ_CSS.
+// bericht&id, anwesenheit&id (Eintrag prüfen), dabei&id(&eintrag|&fuer=1&person&protokoll=1), besatzung&id, meine,
+// stunden&jahr, uebersicht&jahr(&person), einstellungen. Rechnung in src/lib/einsatzdoku/ und
+// src/pages/einsaetze/rechnung.ts, Stile EZ_CSS.
 import React, { useLayoutEffect } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -24,6 +27,8 @@ import { DabeiSeite, PruefSeite } from './einsaetze/anwesenheit'
 import { BerichtSeite } from './einsaetze/bericht'
 import { KraftEinsatz, KraftStart, Stunden } from './einsaetze/kraft'
 import { Uebersicht } from './einsaetze/uebersicht'
+import { BesatzungSeite } from './einsaetze/besatzung'
+import { EinstellungenSeite } from './einsaetze/einstellungen'
 import type { EzProps } from './einsaetze/teile'
 import Zwischenschirm from '../components/Zwischenschirm'
 
@@ -99,6 +104,8 @@ export default function Einsaetze() {
       case 'bericht': inhalt = <BerichtSeite key={id} {...p} einsatz={einsatz} einsatzId={id} />; break
       case 'anwesenheit': inhalt = <PruefSeite key={id} {...p} eintragId={id} />; break
       case 'dabei': inhalt = <DabeiSeite {...p} a={dabei} />; break
+      case 'besatzung': inhalt = <BesatzungSeite key={id} {...p} einsatzId={id} />; break
+      case 'einstellungen': inhalt = <EinstellungenSeite {...p} />; break
       case 'meine': inhalt = <KraftStart {...p} eigeneSicht />; break
       case 'stunden': inhalt = <Stunden {...p} jahr={jahrAus(adr.get('jahr'))} />; break
       case 'uebersicht': inhalt = <Uebersicht {...p} jahr={jahrAus(adr.get('jahr'))} person={adr.get('person') || ''} />; break
@@ -107,13 +114,14 @@ export default function Einsaetze() {
   } else {
     switch (seite) {
       case 'dabei': inhalt = <DabeiSeite {...p} a={dabei} />; break
+      case 'besatzung': inhalt = <BesatzungSeite key={id} {...p} einsatzId={id} />; break
       case 'einsatz': inhalt = <KraftEinsatz {...p} id={id} />; break
       case 'stunden': inhalt = <Stunden {...p} jahr={jahrAus(adr.get('jahr'))} />; break
       default: inhalt = <KraftStart {...p} />
     }
   }
 
-  const mitLeiste = ['neu', 'bearbeiten', 'alarm', 'bericht', 'anwesenheit', 'dabei'].includes(seite)
+  const mitLeiste = ['neu', 'bearbeiten', 'alarm', 'bericht', 'anwesenheit', 'dabei', 'besatzung', 'einstellungen'].includes(seite)
   return (
     <>
       <style>{STIL}</style>

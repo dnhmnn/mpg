@@ -4,7 +4,7 @@
 // und Druck). Die eigentlichen Prüfungen (Kilometer, Fenster, Rechte) stehen in src/lib/einsatzdoku/ und gelten
 // gleich im Hook. Prüffälle: src/lib/__tests__/fahrzeugeSeiten.test.ts.
 import { csvText } from '../../lib/csv'
-import { fahrtAbgeschlossen, type WirksameFahrt } from '../../lib/einsatzdoku/kilometer'
+import { fahrtAbgeschlossen, istEntwurf as istEntwurfKern, type WirksameFahrt } from '../../lib/einsatzdoku/kilometer'
 import { mangelErledigt } from '../../lib/einsatzdoku/maengel'
 import { einzeilig, tausender, txt, wahr, zahl } from '../../lib/einsatzdoku/text'
 import {
@@ -100,22 +100,65 @@ export function fahrtTitel(f: Partial<EdFahrt>): string {
   return zweck ? `${kopf} · ${zweck}` : kopf
 }
 
-export type FahrtLage = 'laeuft' | 'offen' | 'pruefen' | 'bestaetigt' | 'aufgehoben'
+export type FahrtLage = 'laeuft' | 'offen' | 'pruefen' | 'bestaetigt' | 'aufgehoben' | 'entwurf'
 
 /**
- * Stand einer Fahrt für Strich und Marke: aufgehoben (nichtig), läuft (ohne Ende oder km am Ende), km prüfen
- * (markiert, nicht bestätigt), bestätigt, sonst offen (fertig, noch nicht bestätigt).
+ * Stand einer Fahrt für Strich und Marke: aufgehoben (nichtig), bestätigt, automatischer Entwurf (ohne Kilometer),
+ * läuft (ohne Ende oder km am Ende), km prüfen (markiert, nicht bestätigt), sonst offen (fertig, noch nicht bestätigt).
  */
 export function fahrtLage(f: Partial<EdFahrt>, fz: Partial<EdFahrzeug> | null | undefined): FahrtLage {
   if (wahr(f.nichtig)) return 'aufgehoben'
   if (txt(f.bestaetigt_am)) return 'bestaetigt'
+  if (istEntwurf(f)) return 'entwurf'
   if (!fahrtAbgeschlossen(f, fz)) return 'laeuft'
   if (wahr(f.km_pruefen)) return 'pruefen'
   return 'offen'
 }
 
 export const LAGE_MARKE: Record<FahrtLage, string> = {
-  laeuft: 'Läuft', offen: 'Offen', pruefen: 'km prüfen', bestaetigt: 'Bestätigt', aufgehoben: 'Aufgehoben',
+  laeuft: 'Läuft', offen: 'Offen', pruefen: 'km prüfen', bestaetigt: 'Bestätigt', aufgehoben: 'Aufgehoben', entwurf: 'Automatisch',
+}
+
+// ── Automatische Einsatzfahrten (Owner, 10.12.2026) ─────────────────────────────────────────────
+// Hat ein Einsatz Fahrzeuge (aus FE2, dem Probealarm oder aus einer Anwesenheit mit Fahrzeug), legt der Server je
+// Einsatz und Fahrzeug genau eine Einsatzfahrt als Entwurf an: Herkunft automatisch, Beginn = Alarmzeit, Ende = Ende
+// des Einsatzes, ohne Kilometer, ohne Fahrer, unbestätigt. Mit Kilometern wird daraus eine normale Fahrt. Solange
+// unbestätigt, lässt sich ein Entwurf herausnehmen (wirklich löschen); danach entsteht er für dieses Paar nicht neu.
+
+/** Vom Server automatisch angelegt (Feld automatisch, setzt nur der Server)? */
+export function istAutoFahrt(f: Partial<EdFahrt> | null | undefined): boolean {
+  const x = (f || {}) as Record<string, unknown>
+  return wahr(x.automatisch)
+}
+
+/**
+ * Ein automatischer Entwurf: dieselbe Rechnung wie am Server (istEntwurf im Rechenkern, Zwilling in
+ * pb_hooks/einsatzdoku-regeln.js): automatisch und entwurf, nicht bestätigt, nicht aufgehoben. Wer ihn ausfüllt, macht
+ * daraus eine normale Fahrt (entwurf false); automatisch bleibt als Herkunft.
+ */
+export function istEntwurf(f: Partial<EdFahrt> | null | undefined): boolean {
+  return istEntwurfKern(f)
+}
+
+/** Fahrt eines Probealarms (einsatz_probe, setzt der Server): zählt in keiner Summe. */
+export function istProbeFahrt(f: Partial<EdFahrt> | null | undefined): boolean {
+  return !!f && wahr((f as Record<string, unknown>).einsatz_probe)
+}
+
+/**
+ * Darf jemand einen Entwurf herausnehmen oder seine Kilometer nachtragen? Wer Fahrzeuge oder Einsätze verwaltet, die
+ * Leitung, oder wer bei diesem Einsatz auf diesem Fahrzeug eingetragen ist (nicht abgelehnt). Der Server prüft dasselbe.
+ */
+export function entwurfDarf(
+  f: Partial<EdFahrt> | null | undefined,
+  wer: { fahrzeugeVerwalten?: boolean; fuehrung?: boolean; leitung?: boolean },
+  eigeneZeiten: { einsatz_id?: string; fahrzeug_id?: string; status?: string }[] = [],
+): boolean {
+  if (!f || !istEntwurf(f)) return false
+  if (wer.fahrzeugeVerwalten || wer.fuehrung || wer.leitung) return true
+  const e = txt(f.einsatz_id)
+  const fz = txt(f.fahrzeug_id)
+  return !!e && !!fz && eigeneZeiten.some(z => txt(z.einsatz_id) === e && txt(z.fahrzeug_id) === fz && txt(z.status) !== 'abgelehnt')
 }
 
 // ── Korrekturketten ──────────────────────────────────────────────────────────────────────────────
@@ -216,9 +259,14 @@ const neuesteZuerst = (a: Partial<EdFahrt>, b: Partial<EdFahrt>) =>
 /** Laufende Fahrten (ohne Ende, kein Zählerstand), neueste zuerst; optional nur die einer Person (gefahren oder eingetragen). */
 export function laufendeFahrten(wirksame: WirksameFahrt[], userId?: string): WirksameFahrt[] {
   return wirksame
-    .filter(f => !wahr(f.nichtig) && txt(f.art) !== 'zaehlerstand' && zeitMs(f.ende) === null)
+    .filter(f => !wahr(f.nichtig) && txt(f.art) !== 'zaehlerstand' && zeitMs(f.ende) === null && !istEntwurf(f))
     .filter(f => !userId || txt(f.fahrer_id) === userId || txt(f.eingetragen_von) === userId)
     .sort(neuesteZuerst)
+}
+
+/** Automatische Entwürfe (Kilometer fehlen), neueste zuerst; optional nur eines Fahrzeugs. */
+export function entwuerfe(wirksame: WirksameFahrt[], fahrzeugId?: string): WirksameFahrt[] {
+  return wirksame.filter(f => istEntwurf(f) && (!fahrzeugId || txt(f.fahrzeug_id) === fahrzeugId)).sort(neuesteZuerst)
 }
 
 /** Fahrten mit Kilometern zur Prüfung (km_pruefen), noch nicht bestätigt; neueste zuerst. */
@@ -230,7 +278,7 @@ export function kmZuPruefen(wirksame: WirksameFahrt[]): WirksameFahrt[] {
 export function zuBestaetigen(wirksame: WirksameFahrt[], fahrzeuge: Partial<EdFahrzeug>[]): WirksameFahrt[] {
   const fz = new Map(fahrzeuge.map(f => [txt(f.id), f]))
   return wirksame
-    .filter(f => !wahr(f.nichtig) && !txt(f.bestaetigt_am) && !wahr(f.km_pruefen) && txt(f.art) !== 'zaehlerstand')
+    .filter(f => !wahr(f.nichtig) && !txt(f.bestaetigt_am) && !wahr(f.km_pruefen) && txt(f.art) !== 'zaehlerstand' && !istEntwurf(f))
     .filter(f => fahrtAbgeschlossen(f, fz.get(txt(f.fahrzeug_id)) || null))
     .sort(neuesteZuerst)
 }
@@ -272,7 +320,7 @@ export function mangelKlasse(m: Partial<EdMangel>): 'erledigt' | 'schwer' | 'mit
 export function einsatzWahl(liste: EdEinsatzKurz[], aktuell?: { id: string; nummer?: string } | null): EdEinsatzKurz[] {
   const l = (liste || []).filter(x => x && txt(x.id))
   if (aktuell && txt(aktuell.id) && !l.some(x => x.id === aktuell.id)) {
-    return [{ id: aktuell.id, nummer: txt(aktuell.nummer), stichwort: '', beginn: '', ende: '', status: '' }, ...l]
+    return [{ id: aktuell.id, nummer: txt(aktuell.nummer), stichwort: '', beginn: '', ende: '', status: '', probe: false, fahrzeuge: [] }, ...l]
   }
   return l
 }
