@@ -7,112 +7,174 @@ import { appFrei } from '../../lib/freigabe'
 import { zuPruefen } from '../../lib/einsatzdoku/anwesenheit'
 import { alarmtextLesen, ALARMTEXT_MAX } from '../../lib/einsatzdoku/alarmtext'
 import { einsatzBeginn, berlinTeile, datumBerlin, fuerEingabe, pbZeit } from '../../lib/einsatzdoku/zeit'
-import { Abschnitt, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
-import { datumText, gruppieren, nummerVergeben, neueNummer, organisationenLesen, passt, titel, type Einsatz } from './logik'
-import { alarmEinsatz, alarmVorbelegung, beginnAnzeige, einsatzZeiten, istProbe, kurzTitel } from './rechnung'
-import { darfEinstellen, MODI } from './einstellung'
-import { HerkunftMarke, Sym, ZeilenSym, type EzProps } from './teile'
+import { Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
+import { nummerVergeben, neueNummer, titel, type Einsatz } from './logik'
+import { alarmEinsatz, alarmVorbelegung, einsatzFahrzeuge, einsatzZeiten, herkunftMarke, istProbe } from './rechnung'
+import { darfEinstellen } from './einstellung'
+import { Sym, type EzProps } from './teile'
+import {
+  archivBloecke, archivZeile, aufmacherText, einsaetzeText, einsatzTeile, einstellungenKurz, fuehrungReihen, fuehrungStart, fuehrungSuche, karteMonat, kartePruefen,
+  pruefenKopf, REIHE_MAX, seitText, weitereText, type MonatZustand,
+} from './start'
+import { AbKopf, Aufmacher, AuchLaufend, Buendel, BuendelZeile, Karte, KopfZahlen, Reihe, TagFeld, Werkzeug, Werkzeuge, ZeilenIcon } from './tiefe'
 
 // ── Liste ────────────────────────────────────────────────────────────────────
+// Entwurf A mit Tiefe (Owner, 11.12.2026; Vorbild ARTE Mediathek): oben groß der laufende Einsatz (Aufmacher, darunter
+// „Auch laufend“), vier Werkzeuge, die Reihen „Zu prüfen“ und der neueste Monat zum seitlichen Wischen, darunter das
+// Archiv mit Suche und Monaten (zugeklappt als Bündel), dann „Weiteres“. Was wo steht, rechnet start.ts.
+
+/** Ein Einsatz als Zeile im Archiv: Tag wie im Kalender, Uhrzeit und Nummer, Herkunft und Stand als Marke. */
+function ArchivEintrag({ e, onClick }: { e: Einsatz; onClick: () => void }) {
+  const a = archivZeile(e)
+  const marke = a.marke || a.laeuft || a.abgebrochen
+    ? <span className="ez-marken">
+        {a.laeuft && <span className="ez-marke offen">Läuft</span>}
+        {a.abgebrochen && <span className="ez-marke">Abgebrochen</span>}
+        {a.marke && <span className={`ez-marke ${a.marke === 'Probe' ? 'probe' : 'fe2'}`}>{a.marke}</span>}
+      </span>
+    : undefined
+  return <BuendelZeile vorn={<TagFeld wochentag={a.wochentag} tag={a.tag} />} titel={a.titel} unter={a.unter} marke={marke} aus={a.abgebrochen} label={a.label} onClick={onClick} />
+}
 
 export function Liste({ d, user, r, orgName, oeffne, zurHub, geheZu }: EzProps) {
   const [suche, setSuche] = useState('')
-  const gruppen = useMemo(() => gruppieren(d.einsaetze.filter(e => passt(e, suche, d.orte[e.id] || ''))), [d.einsaetze, d.orte, suche])
+  const [gewaehlt, setGewaehlt] = useState<Record<string, MonatZustand>>({})
+  const [monatAlle, setMonatAlle] = useState(false)
+  const [pruefenAlle, setPruefenAlle] = useState(false)
+  const jetzt = Date.now()
+  const m = useMemo(() => fuehrungStart(d.einsaetze), [d.einsaetze])
+  const treffer = useMemo(() => (suche.trim() ? fuehrungSuche(d.einsaetze, suche, d.orte) : null), [d.einsaetze, d.orte, suche])
+  const bloecke = useMemo(() => archivBloecke(treffer ?? m.archiv, gewaehlt, !!treffer), [treffer, m.archiv, gewaehlt])
   const pruefen = useMemo(() => zuPruefen(d.offene), [d.offene])
-  const jahr = berlinTeile(Date.now()).jahr
+  // Titel und Nummer der Karten „Zu prüfen“ aus dem Einsatz selbst (die Kopie am Eintrag ist bei langen Stichwörtern leer)
+  const einsatzVon = useMemo(() => new Map(d.einsaetze.map(e => [e.id, e])), [d.einsaetze])
+  const jahr = berlinTeile(jetzt).jahr
   // Probealarme zählen in keiner Statistik (Owner 10.12.2026)
   const echte = d.einsaetze.filter(e => !istProbe(e as unknown as Record<string, unknown>))
   const laufend = echte.filter(e => e.status === 'aktiv').length
   const imJahr = echte.filter(e => { const b = einsatzBeginn(e).ms; return b !== null && berlinTeile(b).jahr === jahr }).length
   const offenZahl = d.offene.filter(e => !d.probeIds.has(e.einsatz_id)).length
+  const pruefenZahl = pruefen.reduce((n, g) => n + g.eintraege.length, 0)
   const geladen = !d.einsaetzeLaedt
   const z = (n: number) => (geladen ? String(n) : '–')
-  const zahlen = (
-    <div className="ez-zahlen">
-      <div><small>Laufend</small><b>{z(laufend)}</b><span>{laufend === 1 ? 'Einsatz' : 'Einsätze'}</span></div>
-      <div><small>Zu prüfen</small><b>{d.anwesenheit === 'ok' ? String(offenZahl) : '–'}</b><span>{offenZahl === 1 ? 'Einsatzzeit' : 'Einsatzzeiten'}</span></div>
-      <div><small>{jahr}</small><b>{z(imJahr)}</b><span>{imJahr === 1 ? 'Einsatz' : 'Einsätze'}</span></div>
-    </div>
-  )
-  return (
-    <Seite titel="Einsätze" unter={orgName} zurueck={zurHub} zurueckLabel="Zurück zur Übersicht" reiter={zahlen}
-      rechts={<button type="button" className="bv-rund hell" aria-label="Neuer Einsatz" title="Neuer Einsatz" onClick={() => oeffne('neu')}><Icon n="plus" /></button>}>
-      <div className="ez-kacheln">
-        <button type="button" className="ez-kachel" onClick={() => oeffne('alarm')}>
-          <span className="ez-kachel-icon"><Sym n="alarm" /></span><span><b>Alarm einfügen</b><small>Nummer, Stichwort und Zeit aus dem Alarmtext</small></span>
-        </button>
-        <button type="button" className="ez-kachel" onClick={() => oeffne('neu')}>
-          <span className="ez-kachel-icon"><Sym n="plus" /></span><span><b>Neuer Einsatz</b><small>Von Hand anlegen</small></span>
-        </button>
-        {r.zugang && (
-          <button type="button" className="ez-kachel" onClick={() => oeffne('meine')}>
-            <span className="ez-kachel-icon"><Sym n="person" /></span><span><b>Ich war dabei</b><small>Deine Einsätze und Stunden</small></span>
-          </button>
-        )}
-        <button type="button" className="ez-kachel" onClick={() => oeffne('uebersicht', { jahr: String(jahr) })}>
-          <span className="ez-kachel-icon"><Sym n="stunden" /></span><span><b>Stunden</b><small>Übersicht je Person, CSV, Bescheinigung</small></span>
-        </button>
-      </div>
+  const reihen = fuehrungReihen({ pruefen: pruefen.length, anwesenheitGeladen: d.anwesenheit === 'ok', einsaetze: d.einsaetze.length, suche: !!suche.trim() })
+  const setze = (schluessel: string, zu: MonatZustand) => setGewaehlt(g => ({ ...g, [schluessel]: zu }))
+  const zumEinsatz = (id: string, teil?: string) => oeffne('einsatz', { id, ...(teil ? { teil } : {}) })
+  const fahrzeugeFrei = appFrei(user?.organization, 'fahrzeuge')
 
-      {d.anwesenheit === 'ok' && pruefen.length > 0 && (
-        <section>
-          <Abschnitt titel="Zu prüfen" rechts={offenZahl} />
-          <div className="bv-flaeche">
-            {pruefen.map(g => (
-              <button key={g.einsatz_id} type="button" className="bv-z" onClick={() => oeffne('einsatz', { id: g.einsatz_id, teil: 'anwesenheit' })}>
-                <span className="ez-strich offen" aria-hidden="true" />
-                <span className="bv-tx"><b>{kurzTitel(g)}</b><small><span className="ez-zeit">{beginnAnzeige(g.beginn)}</span>{g.nummer && g.stichwort ? ` · Nr. ${g.nummer}` : ''}</small></span>
-                <span className="ez-marken">{d.probeIds.has(g.einsatz_id) && <span className="ez-marke probe">Probe</span>}<span className="ez-marke offen">{g.eintraege.length} offen</span></span>
-                <Icon n="weiter" className="bv-pfeil" />
-              </button>
-            ))}
+  const kopf = (
+    <KopfZahlen zahlen={[
+      { wert: z(laufend), name: 'Laufend' },
+      { wert: d.anwesenheit === 'ok' ? String(offenZahl) : '–', name: 'Zu prüfen' },
+      { wert: z(imJahr), name: 'Einsätze' },
+    ]} />
+  )
+
+  let aufmacher: React.ReactNode = null
+  if (geladen && m.aufmacher) {
+    const e = m.aufmacher
+    const roh = e as unknown as Record<string, unknown>
+    const fz = einsatzFahrzeuge(roh, d.fahrzeugeAlle)
+    const a = aufmacherText({
+      t: einsatzTeile(e), jetzt, stichwort: e.keyword, nummer: e.unit, fe2: herkunftMarke(roh) === 'FE2',
+      fahrzeuge: [...fz.fahrzeuge.map(f => f.funkrufname || f.name), ...fz.unbekannt],
+      offen: d.anwesenheit === 'ok' ? d.offene.filter(x => x.einsatz_id === e.id).length : 0,
+    })
+    const name = titel(e)
+    const auch = m.auch
+    aufmacher = (
+      <>
+        <Aufmacher kicker={a.kicker} zusatz={a.zusatz} probe={istProbe(roh)} code={a.code} rest={a.rest} zeile={a.zeile} label={`Läuft: ${name}`}
+          vor={{ text: 'Öffnen', label: `${name} öffnen`, onClick: () => zumEinsatz(e.id) }}
+          leise={{ text: 'Anwesenheit', label: `Anwesenheit bei ${name}`, onClick: () => zumEinsatz(e.id, 'anwesenheit') }} />
+        {auch && <AuchLaufend titel={titel(auch)} seit={seitText(einsatzTeile(auch), jetzt)} weitere={m.weitere} onClick={() => zumEinsatz(auch.id)} />}
+      </>
+    )
+  }
+
+  return (
+    <Seite titel="Einsätze" unter={`${orgName} · ${jahr}`} zurueck={zurHub} zurueckLabel="Zurück zur Übersicht" reiter={kopf}>
+      {aufmacher}
+
+      <Werkzeuge>
+        <Werkzeug sym={<Sym n="alarm" />} text="Alarm einfügen" onClick={() => oeffne('alarm')} />
+        <Werkzeug sym={<Sym n="plus" />} text="Neuer Einsatz" onClick={() => oeffne('neu')} />
+        {r.zugang && <Werkzeug sym={<Sym n="person" />} text="Ich war dabei" onClick={() => oeffne('meine')} />}
+        <Werkzeug sym={<Sym n="stunden" />} text="Stunden" onClick={() => oeffne('uebersicht', { jahr: String(jahr) })} />
+      </Werkzeuge>
+
+      {reihen.pruefen === 'reihe' && (
+        <Reihe titel="Zu prüfen" zahl={`${pruefenZahl} ${pruefenZahl === 1 ? 'Einsatzzeit' : 'Einsatzzeiten'}`}
+          alle={{ n: pruefen.length, an: pruefenAlle, setzen: setPruefenAlle, liste: () => pruefen.map(g => {
+            const x = kartePruefen(g, d.probeIds.has(g.einsatz_id), einsatzVon.get(g.einsatz_id))
+            const t = pruefenKopf(g, einsatzVon.get(g.einsatz_id)).t
+            return (
+              <BuendelZeile key={g.einsatz_id} vorn={<TagFeld wochentag={t?.wochentag} tag={t?.tag || '–'} />} titel={x.titel} unter={[t?.zeit ? `${t.zeit} Uhr` : '', x.zeile].filter(Boolean).join(' · ')}
+                marke={x.ton === 'probe' ? <span className="ez-marke probe">Probe</span> : undefined} wert={`${x.zahl} offen`} label={x.label}
+                onClick={() => zumEinsatz(g.einsatz_id, 'anwesenheit')} />
+            )
+          }) }}>
+          {pruefen.slice(0, REIHE_MAX).map(g => <Karte key={g.einsatz_id} k={kartePruefen(g, d.probeIds.has(g.einsatz_id), einsatzVon.get(g.einsatz_id))} onClick={() => zumEinsatz(g.einsatz_id, 'anwesenheit')} />)}
+        </Reihe>
+      )}
+
+      {!geladen ? <><AbKopf titel="Einsätze" /><Hinweis>Wird geladen …</Hinweis></>
+        : reihen.monat === 'leer' ? (
+          <><AbKopf titel="Einsätze" /><p className="eza-leer">Noch keine Einsätze. Ein Einsatz entsteht mit „Alarm einfügen“, von Hand oder von selbst, sobald ein Protokoll oder eine Produktausgabe mit Einsatznummer abgeschickt wird.</p></>
+        ) : reihen.monat === 'reihe' && m.reihe ? (
+          <Reihe titel={m.reihe.titel} zahl={m.reihe.einsaetze.length}
+            alle={{ n: m.reihe.einsaetze.length, an: monatAlle, setzen: setMonatAlle, liste: () => m.reihe!.einsaetze.map(e => <ArchivEintrag key={e.id} e={e} onClick={() => zumEinsatz(e.id)} />) }}>
+            {m.reihe.karten.map(e => <Karte key={e.id} k={karteMonat(e)} onClick={() => zumEinsatz(e.id)} />)}
+          </Reihe>
+        ) : null}
+
+      {geladen && reihen.archiv && (
+        <section className="eza-sektion" aria-labelledby="eza-archiv">
+          <AbKopf id="eza-archiv" titel="Archiv" />
+          <div className="bv-suche eza-suche">
+            <Icon n="suche" />
+            <input type="search" placeholder="Nummer, Stichwort, Ort" aria-label="Einsätze suchen (Nummer, Stichwort, Ort, Organisation)" value={suche} onChange={(e) => setSuche(e.target.value)} />
+            {suche && <button type="button" aria-label="Suche leeren" onClick={() => setSuche('')}><Icon n="kreuz" /></button>}
           </div>
+          {treffer && !treffer.length && <p className="eza-leer eza-leer-suche">Nichts gefunden. Anders suchen oder die Suche leeren.</p>}
+          {bloecke.map(b => b.art === 'zu' ? (
+            <Buendel key={`zu:${b.monate[0].schluessel}`} className="eza-monate">
+              {b.monate.map(mo => (
+                <BuendelZeile key={mo.schluessel} titel={mo.titel} wert={einsaetzeText(mo.einsaetze.length)} wertStill offen={false}
+                  label={`${mo.titel}, ${einsaetzeText(mo.einsaetze.length)}, aufklappen`} onClick={() => setze(mo.schluessel, 'voll')} />
+              ))}
+            </Buendel>
+          ) : (
+            <section key={`auf:${b.monat.schluessel}`} className="eza-monat-block" aria-label={b.monat.titel}>
+              {treffer
+                ? <div className="eza-monat"><span>{b.monat.titel}</span><em>{b.monat.einsaetze.length}</em></div>
+                : (
+                  <button type="button" className="eza-monat" aria-expanded="true" aria-label={`${b.monat.titel}, ${einsaetzeText(b.monat.einsaetze.length)}, zuklappen`} onClick={() => setze(b.monat.schluessel, 'zu')}>
+                    <span>{b.monat.titel}</span><em>{b.monat.einsaetze.length}</em><Icon n="runter" />
+                  </button>
+                )}
+              <Buendel>
+                {b.zeigen.map(e => <ArchivEintrag key={e.id} e={e} onClick={() => zumEinsatz(e.id)} />)}
+                {b.weitere > 0 && <BuendelZeile akzent vorn={<TagFeld />} titel={weitereText(b.monat, b.weitere)} onClick={() => setze(b.monat.schluessel, 'voll')} />}
+              </Buendel>
+            </section>
+          ))}
         </section>
       )}
 
-      <div className="bv-suche ez-suche" style={{ marginTop: 18 }}>
-        <Icon n="suche" />
-        <input type="search" placeholder="Nummer, Stichwort, Ort, Organisation" aria-label="Einsätze suchen" value={suche} onChange={(e) => setSuche(e.target.value)} />
-        {suche && <button type="button" aria-label="Suche leeren" onClick={() => setSuche('')}><Icon n="kreuz" /></button>}
-      </div>
-      {d.einsaetzeLaedt ? <Hinweis>Wird geladen …</Hinweis> : !gruppen.length ? (
-        <div className="bv-notiz" style={{ marginTop: 14 }}><b>{suche ? 'Nichts gefunden' : 'Noch keine Einsätze'}</b><p>{suche ? 'Anders suchen oder die Suche leeren.' : 'Ein Einsatz entsteht mit „Alarm einfügen“, von Hand oder von selbst, sobald ein Protokoll oder eine Produktausgabe mit Einsatznummer abgeschickt wird.'}</p></div>
-      ) : gruppen.map((g) => (
-        <section key={g.titel}>
-          <Abschnitt titel={g.titel} rechts={g.einsaetze.length} />
-          <div className="bv-flaeche">
-            {g.einsaetze.map((e) => (
-              <button key={e.id} type="button" className="bv-z" onClick={() => oeffne('einsatz', { id: e.id })}>
-                <span className={`ez-strich ${e.status}`} aria-hidden="true" />
-                <span className="bv-tx"><b>{titel(e)}</b><small>{[datumText(e.alarm_am || e.datum, !!e.alarm_am), e.keyword && e.unit ? `Nr. ${e.unit}` : '', ...organisationenLesen(e.organisationen).slice(0, 2)].filter(Boolean).join(' · ')}</small></span>
-                <span className="ez-marken"><HerkunftMarke e={e as unknown as Record<string, unknown>} /></span>
-                <Icon n="weiter" className="bv-pfeil" />
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
-
-      {(appFrei(user?.organization, 'fahrzeuge') || darfEinstellen(user)) && <>
-        <Abschnitt titel="Weiteres" />
-        <div className="bv-flaeche">
-          {appFrei(user?.organization, 'fahrzeuge') && (
-            <button type="button" className="bv-z" onClick={() => geheZu('/fahrzeuge')}>
-              <ZeilenSym n="fahrzeug" />
-              <span className="bv-tx"><b>Fahrzeuge und Fahrtenbuch</b><small>Fahrten, Kilometer, Mängel</small></span>
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          )}
-          {darfEinstellen(user) && (
-            <button type="button" className="bv-z" onClick={() => oeffne('einstellungen')}>
-              <ZeilenSym n="pruefen" />
-              <span className="bv-tx"><b>Einstellungen</b><small>{d.einstellungenStand === 'fehlt' ? 'Wer einträgt, Standortprüfung, FE2-Anbindung' : `${MODI.find(m => m.id === d.einstellungen.modus)?.name}${d.einstellungen.geofence.an ? ', Standortprüfung an' : ''}${d.einstellungen.fe2?.an ? ', FE2 angebunden' : ''}`}</small></span>
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          )}
-        </div>
-      </>}
-      <Hinweis>Gleiche Einsatznummer, gleicher Einsatz: Protokolle und Produktausgaben mit der Nummer gehören von selbst dazu.</Hinweis>
+      <AbKopf titel="Weiteres" />
+      <Buendel className="umbruch">
+        {fahrzeugeFrei && (
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="fahrzeug" /></ZeilenIcon>} titel="Fahrzeuge und Fahrtenbuch" onClick={() => geheZu('/fahrzeuge')} />
+        )}
+        <BuendelZeile vorn={<ZeilenIcon><Sym n="liste" /></ZeilenIcon>} titel="Übersicht und Bescheinigungen" unter="Stunden je Person, CSV" onClick={() => oeffne('uebersicht', { jahr: String(jahr) })} />
+        {darfEinstellen(user) && (
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="pruefen" /></ZeilenIcon>} titel="Einstellungen"
+            unter={einstellungenKurz(d.einstellungen, d.einstellungenStand === 'fehlt')}
+            onClick={() => oeffne('einstellungen')} />
+        )}
+      </Buendel>
+      <p className="eza-fuss">Protokolle und Produktausgaben mit derselben Einsatznummer gehören von selbst dazu.</p>
     </Seite>
   )
 }
@@ -235,7 +297,7 @@ export function AlarmSeite({ d, user, orgName, zurueck, ersetze }: EzProps) {
       </Feld>
       {text && <div className="ez-knoepfe"><button type="button" className="bv-knopf" onClick={() => setText('')}>Text leeren</button></div>}
 
-      <Abschnitt titel="Erkannt" />
+      <AbKopf titel="Erkannt" />
       {hinweise.length > 0 && (
         <div className="bv-notiz" style={{ marginBottom: 4 }}>{hinweise.map(h => <p key={h.code}>{h.text}</p>)}</div>
       )}
@@ -244,12 +306,9 @@ export function AlarmSeite({ d, user, orgName, zurueck, ersetze }: EzProps) {
           <input className="bv-eingabe" value={f.nummer} onChange={setze('nummer')} autoCapitalize="none" autoComplete="off" />
         </Feld>
         {vorhanden && (
-          <div className="bv-flaeche" style={{ marginTop: 8 }}>
-            <button type="button" className="bv-z akzent" onClick={() => ersetze('einsatz', { id: vorhanden.id })}>
-              <span className="bv-tx"><b>Zum Einsatz {titel(vorhanden)}</b><small>Diese Nummer gibt es schon, er wird nicht doppelt angelegt.</small></span>
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          </div>
+          <Buendel className="umbruch eza-nach-feld">
+            <BuendelZeile akzent titel={`Zum Einsatz ${titel(vorhanden)}`} unter="Diese Nummer gibt es schon, er wird nicht doppelt angelegt." onClick={() => ersetze('einsatz', { id: vorhanden.id })} />
+          </Buendel>
         )}
         <Feld label="Stichwort" fehler={fe('stichwort')}><input className="bv-eingabe" value={f.stichwort} onChange={setze('stichwort')} autoComplete="off" /></Feld>
         <Feld label="Alarmzeit" fehler={fe('alarm')}><input className="bv-eingabe" type="datetime-local" value={f.alarm} onChange={setze('alarm')} /></Feld>

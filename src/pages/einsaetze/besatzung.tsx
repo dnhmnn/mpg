@@ -5,6 +5,7 @@
 // der Server, der auch prüft, dass der Absender dieses Fahrzeug führt, die Zeit in seiner eigenen liegt und die Person
 // auf dem Fahrzeug noch nicht eingetragen ist (Durchsicht 11.12.2026). Wer Einsätze verwaltet, korrigiert weiter alles.
 // Keine Standortprüfung für die Besatzung (nur für den eigenen Eintrag).
+// Entwurf A mit Tiefe (Owner, 11.12.2026): Eingetragene als flache Personenzeilen mit Statusstrich, Wege als Bündel.
 import { useEffect, useMemo, useState } from 'react'
 import { newId } from '../../lib/ids'
 import type { Anfrage } from '../../lib/mpg/schreiben'
@@ -12,10 +13,12 @@ import { fuehrerFenster, funktionName, imFuehrerFenster, pruefeEintrag, TEXT_BES
 import { FUNKTIONEN, GRENZEN, istFehler, type EdAnwesenheit, type EdEinsatz } from '../../lib/einsatzdoku/typen'
 import { eingabeAlsPb, fuerEingabe, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { dauerText } from '../../lib/einsatzdoku/stunden'
-import { Abschnitt, Auswahl, Feld, Hinweis, Leiste, SchalterZeile, Seite } from '../benutzer/bausteine'
+import { Auswahl, Feld, Hinweis, Leiste, SchalterZeile, Seite } from '../benutzer/bausteine'
 import { besatzungVon, nichtEingerichtet, planeBesatzung, type Mitglied } from './daten'
-import { fahrzeugAnzeige, feldVonGrund, fuehrerEintrag, istProbe, kurzTitel, zeitraumText, type FormFeld } from './rechnung'
-import { EintragMarke, KeineVerbindung, NichtEingerichtet, ProbeBand, Strich, type EzProps } from './teile'
+import { fahrzeugAnzeige, feldVonGrund, fuehrerEintrag, istProbe, kurzTitel, type FormFeld } from './rechnung'
+import { KeineVerbindung, NichtEingerichtet, ProbeBand, type EzProps } from './teile'
+import { personZeile, tagVon } from './ansicht'
+import { AbKopf, Buendel, BuendelZeile, Gruppe, PersonEintrag } from './tiefe'
 
 interface Form { person: string; funktion: string; atemschutz: boolean; minuten: string; von: string; bis: string }
 
@@ -45,9 +48,9 @@ export function BesatzungSeite(p: EzProps & { einsatzId: string }) {
           <b>Zuerst dich selbst eintragen</b>
           <p>Die Besatzung trägt ein, wer sich bei diesem Einsatz als Führer eines Fahrzeugs eingetragen hat: Funktion zum Beispiel Gruppenführer oder Fahrzeugführer, mit dem Fahrzeug.</p>
         </div>
-        <div className="bv-flaeche" style={{ marginTop: 12 }}>
-          <button type="button" className="bv-z akzent" onClick={() => oeffne('dabei', { id: einsatzId, funktion: 'gruppenfuehrer' })}><span className="bv-tx"><b>Ich war dabei</b><small>Als Führer eines Fahrzeugs</small></span></button>
-        </div>
+        <Buendel className="eza-nach-feld">
+          <BuendelZeile akzent titel="Ich war dabei" unter="Als Führer eines Fahrzeugs" onClick={() => oeffne('dabei', { id: einsatzId, funktion: 'gruppenfuehrer' })} />
+        </Buendel>
       </>
     ))
   }
@@ -169,27 +172,20 @@ function BesatzungForm({ d, user, zurueck, einsatz, fuehrer }: EzProps & { einsa
       </fieldset>
       <Hinweis>Die Zeiten sind mit deinen vorbelegt und liegen in deiner eigenen Zeit auf dem Fahrzeug. Wer später kam oder früher ging, bekommt eigene Zeiten; wer länger da war, den trägt die Führung ein.</Hinweis>
 
-      <Abschnitt titel="Von dir eingetragen" rechts={aufDiesem.length || undefined} />
+      <AbKopf titel="Von dir eingetragen" zahl={aufDiesem.length || undefined} />
       {stand === 'laedt' ? <Hinweis>Wird geladen …</Hinweis>
         : stand === 'fehler' ? <KeineVerbindung nochmal={() => setNr(n => n + 1)} />
-          : !aufDiesem.length ? <div className="bv-flaeche"><div className="ez-leer">Noch niemand von der Besatzung eingetragen.</div></div>
+          : !aufDiesem.length ? <p className="eza-leer">Noch niemand von der Besatzung eingetragen.</p>
             : (
-              <div className="bv-flaeche">
-                {aufDiesem.map(e => (
-                  <div key={e.id} className="bv-z">
-                    <Strich status={zustand(e)} />
-                    <span className="bv-tx">
-                      <b>{e.user_name || name(e.user_id) || 'Unbekannt'}</b>
-                      <small>{[funktionName(e.funktion || ''), e.atemschutz ? `Atemschutz${Number(e.atemschutz_minuten) ? ` ${e.atemschutz_minuten} Min.` : ''}` : ''].filter(Boolean).join(' · ')}</small>
-                      <small className="ez-zeit">{zeitraumText(e.von, e.bis)}</small>
-                    </span>
-                    <EintragMarke e={e} />
-                  </div>
-                ))}
-              </div>
+              <Gruppe>
+                {aufDiesem.map(e => {
+                  const pz = personZeile({ ...e, user_name: e.user_name || name(e.user_id) }, { uid: '', bezugTag: tagVon(fuehrer.von) })
+                  return <PersonEintrag key={e.id} ton={pz.ton} name={pz.name} unter={pz.unter} atemschutz={pz.atemschutz} marke={pz.marke || 'Offen'} zusatz={pz.zusatz} label={pz.label} />
+                })}
+              </Gruppe>
             )}
-      <Hinweis>Ändern oder ablehnen kann diese Einträge, wer Einsätze verwaltet. Die eigene Zeit trägst du unter „Ich war dabei“ ein.</Hinweis>
-      <p style={{ marginTop: 10 }}><button type="button" className="bv-knopf" onClick={zurueck}>Fertig</button></p>
+      <p className="eza-fuss">Ändern oder ablehnen kann diese Einträge, wer Einsätze verwaltet. Die eigene Zeit trägst du unter „Ich war dabei“ ein.</p>
+      <div className="eza-tun-zeile"><button type="button" className="eza-klein" onClick={zurueck}>Fertig</button></div>
     </Seite>
   )
 }

@@ -6,6 +6,8 @@
 // ohne Fahrzeug ein; danach geht es weiter zu „Besatzung eintragen“. Standortprüfung beim eigenen Eintrag: Die App
 // fragt den Standort des Telefons einmal ab und schickt ihn mit (geraeteStandort, mitStandort); geprüft wird am
 // Server, gespeichert wird nie die Position, nur „im Bereich“ und der Name des Standorts.
+// Entwurf A mit Tiefe (Owner, 11.12.2026): im Kopf Stand und Zeit als Textzeile statt Pillen, Wege als Zeilen-Bündel,
+// Zurückziehen, Ablehnen und Zurück auf offen als leise Wege am Ende; Felder eingelassen (EZA_CSS).
 import React, { useEffect, useMemo, useState } from 'react'
 import { pb } from '../../lib/pocketbase'
 import { newId } from '../../lib/ids'
@@ -25,6 +27,9 @@ import {
 } from './rechnung'
 import { geoFehlerText, standorteText } from './einstellung'
 import { NichtEingerichtet, ProbeBand, STATUS_NAME, type EzProps } from './teile'
+import { beginnTeile } from './start'
+import { zeitspanne } from './ansicht'
+import { AbKopf, Buendel, BuendelZeile, EndeWege, KopfMeta } from './tiefe'
 
 /** Der Satz des Servers im Modus „gruppenfuehrer“ (TEXT_MODUS_GF in pb_hooks/einsatzdoku-regeln.js) */
 const TEXT_MODUS_GF = 'In deiner Organisation trägt der Führer eines Fahrzeugs die Besatzung ein. Selbst eintragen kannst du dich als Führer eines Fahrzeugs oder ohne Fahrzeug.'
@@ -325,6 +330,7 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, 
 
   return (
     <Seite titel={alt ? 'Dein Eintrag' : fuer ? 'Person eintragen' : 'Ich war dabei'} unter={kurzTitel({ nummer: einsatz.unit, stichwort: einsatz.keyword })} zurueck={zurueck}
+      reiter={<KopfMeta marken={alt ? [STATUS_NAME[zustand(alt)]] : []} probe={probe} zeit={zeitspanne(beginnTeile(beginnText(einsatz)), einsatz.ende_am)} />}
       leiste={<Leiste titel={fuer ? (personName(person) || 'Person wählen') : kurzTitel({ nummer: einsatz.unit, stichwort: einsatz.keyword })} unter={unterTitel || orgName}
         knopf={gesendet ? 'Erneut senden' : alt ? 'Speichern' : 'Eintragen'} onClick={() => { void speichern() }} laeuft={d.busy || ortet}
         laeuftText={ortet ? 'Standort …' : undefined} />}>
@@ -361,19 +367,18 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, 
       )}
       {geoHinweis && <p className="bv-fehltext" role="alert">{geoHinweis}</p>}
       {!r.fuehrung && !alt && nachtragBis && <Hinweis>Selbst eintragen geht bis {nachtragBis}. Danach hilft, wer Einsätze verwaltet.</Hinweis>}
-      {alt && (
+      {r.fuehrung && alt && (
         <>
-          <Abschnitt titel="Eintrag" />
-          <div className="bv-flaeche">
-            <button type="button" className="bv-z gefahr" disabled={d.busy || !!gesendet} onClick={() => { void zurueckziehen() }}>Eintrag zurückziehen</button>
-          </div>
-          <Hinweis>Solange der Eintrag offen ist, kannst du ihn ändern oder zurückziehen.</Hinweis>
+          <AbKopf titel="Prüfung" />
+          <Buendel>
+            <BuendelZeile akzent titel="Prüfen" unter="Bestätigen oder korrigieren" onClick={() => oeffne('anwesenheit', { id: alt.id })} />
+          </Buendel>
         </>
       )}
-      {r.fuehrung && alt && (
-        <div className="bv-flaeche" style={{ marginTop: 12 }}>
-          <button type="button" className="bv-z akzent" onClick={() => oeffne('anwesenheit', { id: alt.id })}><span className="bv-tx"><b>Prüfen</b><small>Bestätigen oder korrigieren</small></span></button>
-        </div>
+      {alt && (
+        <EndeWege hinweis="Solange der Eintrag offen ist, kannst du ihn ändern oder zurückziehen.">
+          <button type="button" className="gefahr" disabled={d.busy || !!gesendet} onClick={() => { void zurueckziehen() }}>Eintrag zurückziehen</button>
+        </EndeWege>
       )}
     </Seite>
   )
@@ -385,7 +390,7 @@ function EintragAnsicht({ d, zurueck, oeffne, r, e }: EzProps & { e: EdAnwesenhe
   const k = kurzAusEintrag(e)
   return (
     <Seite titel="Dein Eintrag" unter={kurzTitel(k)} zurueck={zurueck}
-      reiter={<div className="ez-kopfzeile">{eintragIstProbe(e, d.probeIds) && <span className="ez-pille probe">Probe</span>}<span className="ez-pille">{STATUS_NAME[z]}{selbstBestaetigt(e) ? ', selbst bestätigt' : ''}</span></div>}>
+      reiter={<KopfMeta marken={[STATUS_NAME[z]]} probe={eintragIstProbe(e, d.probeIds)} zeit={[selbstBestaetigt(e) ? 'selbst bestätigt' : '', zeitraumText(e.von, e.bis)].filter(Boolean).join(' · ')} />}>
       <Abschnitt titel={z === 'korrigiert' ? 'Gilt (korrigiert)' : 'Werte'} erst />
       <div className="bv-flaeche"><WerteListe w={e} vergleich={z === 'korrigiert' ? e.angabe : null} bemerkung={e.bemerkung} /></div>
       {z === 'korrigiert' && e.angabe && <>
@@ -401,12 +406,12 @@ function EintragAnsicht({ d, zurueck, oeffne, r, e }: EzProps & { e: EdAnwesenhe
         {vomGruppenfuehrer(e) && <p>Vom Gruppenführer eingetragen{e.eingetragen_von_name ? ` (${e.eingetragen_von_name})` : ''}; gilt sofort als bestätigt.</p>}
         {bereichVon(e as unknown as Record<string, unknown>) && <p>Beim Eintragen im Bereich {bereichVon(e as unknown as Record<string, unknown>)}.</p>}
       </div>
-      <Hinweis>Geprüfte Einsatzzeiten sind Nachweise und lassen sich nicht mehr ändern.</Hinweis>
       {r.fuehrung && (
-        <div className="bv-flaeche" style={{ marginTop: 12 }}>
-          <button type="button" className="bv-z akzent" onClick={() => oeffne('anwesenheit', { id: e.id })}><span className="bv-tx"><b>Prüfung ansehen</b></span></button>
-        </div>
+        <Buendel className="eza-nach-feld">
+          <BuendelZeile akzent titel="Prüfung ansehen" onClick={() => oeffne('anwesenheit', { id: e.id })} />
+        </Buendel>
       )}
+      <p className="eza-fuss">Geprüfte Einsatzzeiten sind Nachweise und lassen sich nicht mehr ändern.</p>
     </Seite>
   )
 }
@@ -494,7 +499,7 @@ function PruefInhalt({ d, user, zurueck, e, andere }: EzProps & { e: EdAnwesenhe
 
   return (
     <Seite titel={e.user_name || 'Einsatzzeit'} unter={kurzTitel(kurzAusEintrag(e))} zurueck={zurueck}
-      reiter={<div className="ez-kopfzeile">{eintragIstProbe(e, d.probeIds) && <span className="ez-pille probe">Probe</span>}<span className="ez-pille">{STATUS_NAME[z]}{selbstBestaetigt(e) ? ', selbst bestätigt' : ''}</span>{e.einsatz_nummer && <span className="ez-pille">Nr. {e.einsatz_nummer}</span>}</div>}
+      reiter={<KopfMeta marken={[STATUS_NAME[z]]} probe={eintragIstProbe(e, d.probeIds)} zeit={[e.einsatz_nummer ? `Nr. ${e.einsatz_nummer}` : '', selbstBestaetigt(e) ? 'selbst bestätigt' : '', zeitraumText(e.von, e.bis)].filter(Boolean).join(' · ')} />}
       leiste={<Leiste titel={e.user_name || 'Einsatzzeit'} unter={gleich ? 'Werte wie angegeben' : 'Werte geändert: wird „korrigiert“'} knopf={gleich ? 'Bestätigen' : 'Korrigiert speichern'} onClick={() => { void bestaetigen() }} laeuft={d.busy} />}>
       {eigen && <Hinweis oben>Das ist dein eigener Eintrag. Bestätigst du ihn, wird er sichtbar als „selbst bestätigt“ vermerkt.</Hinweis>}
       <Abschnitt titel={e.quelle === 'selbst' ? 'Angabe der Person' : 'Angabe beim Eintragen'} erst={!eigen} />
@@ -510,11 +515,12 @@ function PruefInhalt({ d, user, zurueck, e, andere }: EzProps & { e: EdAnwesenhe
           <textarea className="bv-eingabe" value={grund} maxLength={400} onChange={x => { setGrund(x.target.value); setGrundFehler('') }} />
         </Feld>
       </fieldset>
-      <div className="bv-flaeche" style={{ marginTop: 16 }}>
-        {z !== 'abgelehnt' && <button type="button" className="bv-z gefahr" disabled={d.busy} onClick={() => { void ablehnen() }}>Ablehnen</button>}
-        {z === 'abgelehnt' && grund.trim() !== (e.pruef_grund || '').trim() && <button type="button" className="bv-z gefahr" disabled={d.busy} onClick={() => { void ablehnen() }}>Grund ändern</button>}
-        {z !== 'offen' && <button type="button" className="bv-z akzent" disabled={d.busy} onClick={() => { void zurueckAufOffen() }}>Zurück auf offen</button>}
-      </div>
+      {/* Offen: Ablehnen; abgelehnt: Zurück auf offen (und Grund ändern); sonst beides */}
+      <EndeWege hinweis={z !== 'abgelehnt' ? 'Ablehnen braucht einen Grund; die Person sieht ihn.' : undefined}>
+        {z !== 'abgelehnt' && <button type="button" className="gefahr" disabled={d.busy} onClick={() => { void ablehnen() }}>Ablehnen</button>}
+        {z === 'abgelehnt' && grund.trim() !== (e.pruef_grund || '').trim() && <button type="button" className="gefahr" disabled={d.busy} onClick={() => { void ablehnen() }}>Grund ändern</button>}
+        {z !== 'offen' && <button type="button" disabled={d.busy} onClick={() => { void zurueckAufOffen() }}>Zurück auf offen</button>}
+      </EndeWege>
 
       {verlauf.length > 0 && <>
         <Abschnitt titel="Verlauf" rechts={verlauf.length} />

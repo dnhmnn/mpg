@@ -3,7 +3,8 @@
 // Personenstunden; Export als CSV; je Person die Bescheinigung für den Arbeitgeber zum Drucken (Datum, Zeiten,
 // Nummer; ohne Stichwort und Ort). Rechnung: src/lib/einsatzdoku/stunden.ts. Am Rechner Tabelle, am Telefon Zeilen.
 // Einträge von Probealarmen zählen nirgends (ohneProbe; Owner 10.12.2026).
-import React, { useEffect, useMemo, useState } from 'react'
+// Entwurf A mit Tiefe (Owner, 11.12.2026): Zahlen als Zeile im Kopf, Personen, Monate und Export als Zeilen-Bündel.
+import { useEffect, useMemo, useState } from 'react'
 import { pb } from '../../lib/pocketbase'
 import { herunterladen } from '../../lib/csv'
 import { druckFensterOeffnen } from '../../lib/cirsDruck'
@@ -11,12 +12,13 @@ import { pbOptionen } from '../../lib/mpg/schreiben'
 import { bescheinigung, csvAus, csvEintraege, csvZeilen, eigeneEinsaetze, stundenJeJahr, uebersicht, dauerText } from '../../lib/einsatzdoku/stunden'
 import type { EdAnwesenheit } from '../../lib/einsatzdoku/typen'
 import { berlinTeile, datumBerlin, jahrGrenzen, pbZeit } from '../../lib/einsatzdoku/zeit'
-import { Abschnitt, Feld, Hinweis, Icon, Seite } from '../benutzer/bausteine'
+import { Feld, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { eintragLesen, nichtEingerichtet, type Stand } from './daten'
 import { bescheinigungHtml } from './druck'
 import { EinsatzZeilen } from './kraft'
 import { bescheinigungZeitraum, ohneProbe, stundenKurz } from './rechnung'
 import { KeineVerbindung, NichtEingerichtet, Sym, type EzProps } from './teile'
+import { AbKopf, Buendel, BuendelZeile, KopfMeta, KopfZahlen, ZeilenIcon } from './tiefe'
 
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']
 const JAHRE_ZURUECK = 10
@@ -69,11 +71,12 @@ export function Uebersicht(p: EzProps & { jahr: number; person: string }) {
   const kopf = (
     <>
       <JahrWahl jahr={jahr} wechsel={wechsel} />
-      <div className="ez-zahlen">
-        <div><small>Einsätze</small><b>{z(String(u.summe.einsaetze))}</b><span>mit bestätigter Zeit</span></div>
-        <div><small>Personenstunden</small><b>{z(stundenKurz(u.summe.personenStunden * 3_600_000))}</b><span>bestätigt</span></div>
-        <div><small>Offen</small><b>{z(stundenKurz(u.summe.personenStundenOffen * 3_600_000))}</b><span>Stunden</span></div>
-      </div>
+      <KopfZahlen zahlen={[
+        { wert: z(String(u.summe.einsaetze)), name: 'Einsätze' },
+        { wert: z(stundenKurz(u.summe.personenStunden * 3_600_000)), name: 'Stunden' },
+        { wert: z(stundenKurz(u.summe.personenStundenOffen * 3_600_000)), name: 'Offen' },
+      ]} />
+      <KopfMeta marken={[]} zeit="Einsätze mit bestätigter Zeit; Personenstunden bestätigt und offen" />
     </>
   )
   function csv(art: 'uebersicht' | 'eintraege') {
@@ -86,21 +89,17 @@ export function Uebersicht(p: EzProps & { jahr: number; person: string }) {
     <Seite titel="Stunden-Übersicht" unter={orgName} zurueck={zurueck} reiter={kopf}>
       {stand === 'fehlt' ? <NichtEingerichtet was="„Ich war dabei“" oben /> : stand === 'fehler' ? <KeineVerbindung nochmal={neu} /> : stand === 'laedt' ? <Hinweis oben>Wird geladen …</Hinweis> : (
         <>
-          <Abschnitt titel="Je Person" erst rechts={u.personen.length || undefined} />
+          <AbKopf titel="Je Person" erst zahl={u.personen.length || undefined} />
           {!u.personen.length ? <div className="bv-notiz"><b>Keine Einsatzzeiten {jahr}</b><p>Sobald sich Einsatzkräfte bei „Ich war dabei“ eintragen, stehen ihre Stunden hier.</p></div> : (
             <>
-              <div className="bv-flaeche ez-schmal">
+              <Buendel className="ez-schmal umbruch">
                 {u.personen.map(x => (
-                  <button key={x.user_id} type="button" className="bv-z" onClick={() => oeffne('uebersicht', { jahr: String(jahr), person: x.user_id })}>
-                    <span className="bv-tx">
-                      <b>{x.name}</b>
-                      <small>{[`${x.einsaetze} ${x.einsaetze === 1 ? 'Einsatz' : 'Einsätze'}`, `${stundenKurz(x.bestaetigtMs)} Std.`, x.offenMs ? `${stundenKurz(x.offenMs)} Std. offen` : '', x.atemschutzEinsaetze ? `${x.atemschutzEinsaetze}× Atemschutz` : ''].filter(Boolean).join(' · ')}</small>
-                    </span>
-                    {x.ueberschneidungen.length > 0 && <span className="ez-marke offen">Überschneidung</span>}
-                    <Icon n="weiter" className="bv-pfeil" />
-                  </button>
+                  <BuendelZeile key={x.user_id} titel={x.name} onClick={() => oeffne('uebersicht', { jahr: String(jahr), person: x.user_id })}
+                    unter={[`${x.einsaetze} ${x.einsaetze === 1 ? 'Einsatz' : 'Einsätze'}`, x.offenMs ? `${stundenKurz(x.offenMs)} Std. offen` : '', x.atemschutzEinsaetze ? `${x.atemschutzEinsaetze}× Atemschutz` : ''].filter(Boolean).join(' · ')}
+                    marke={x.ueberschneidungen.length > 0 ? <span className="ez-marke offen">Überschneidung</span> : undefined}
+                    wert={`${stundenKurz(x.bestaetigtMs)} Std.`} />
                 ))}
-              </div>
+              </Buendel>
               <div className="bv-flaeche ez-breit">
                 <table className="ez-tabelle">
                   <thead><tr><th>Person</th><th className="zahl">Einsätze</th><th className="zahl">Std. bestätigt</th><th className="zahl">Std. offen</th><th className="zahl">Atemschutz</th><th className="zahl">Minuten AS</th><th className="zahl">Überschneidungen</th></tr></thead>
@@ -123,14 +122,13 @@ export function Uebersicht(p: EzProps & { jahr: number; person: string }) {
           )}
 
           {monate.length > 0 && <>
-            <Abschnitt titel="Je Monat" />
-            <div className="bv-flaeche ez-schmal">
+            <AbKopf titel="Je Monat" />
+            <Buendel className="ez-schmal">
               {monate.map(m => (
-                <div key={m.monat} className="bv-z">
-                  <span className="bv-tx"><b>{MONATE[m.monat - 1]}</b><small>{m.einsaetze} {m.einsaetze === 1 ? 'Einsatz' : 'Einsätze'} · {stundenKurz(m.personenMs)} Personenstunden</small></span>
-                </div>
+                <BuendelZeile key={m.monat} titel={MONATE[m.monat - 1]} unter={`${m.einsaetze} ${m.einsaetze === 1 ? 'Einsatz' : 'Einsätze'}`} wert={`${stundenKurz(m.personenMs)} Std.`}
+                  label={`${MONATE[m.monat - 1]}: ${m.einsaetze} ${m.einsaetze === 1 ? 'Einsatz' : 'Einsätze'}, ${stundenKurz(m.personenMs)} Personenstunden`} />
               ))}
-            </div>
+            </Buendel>
             <div className="bv-flaeche ez-breit">
               <table className="ez-tabelle">
                 <thead><tr><th>Monat</th><th className="zahl">Einsätze</th><th className="zahl">Personenstunden</th></tr></thead>
@@ -139,18 +137,12 @@ export function Uebersicht(p: EzProps & { jahr: number; person: string }) {
             </div>
           </>}
 
-          <Abschnitt titel="Export" />
-          <div className="bv-flaeche">
-            <button type="button" className="bv-z" onClick={() => csv('uebersicht')} disabled={!u.personen.length}>
-              <span className="ez-z-icon"><Sym n="datei" /></span>
-              <span className="bv-tx"><b>Übersicht als CSV</b><small>Je Person eine Zeile</small></span>
-            </button>
-            <button type="button" className="bv-z" onClick={() => csv('eintraege')} disabled={!eintraege.length}>
-              <span className="ez-z-icon"><Sym n="datei" /></span>
-              <span className="bv-tx"><b>Alle Einsatzzeiten als CSV</b><small>Je Eintrag eine Zeile, auch offene und abgelehnte</small></span>
-            </button>
-          </div>
-          <Hinweis>Bestätigte und korrigierte Zeiten zählen; offene stehen getrennt, abgelehnte zählen nicht. Überschneiden sich Einträge einer Person, zählt die Zeit einmal. Gerechnet wird nach deutscher Zeit.</Hinweis>
+          <AbKopf titel="Export" />
+          <Buendel className="umbruch">
+            <BuendelZeile vorn={<ZeilenIcon><Sym n="datei" /></ZeilenIcon>} titel="Übersicht als CSV" unter="Je Person eine Zeile" onClick={() => csv('uebersicht')} disabled={!u.personen.length} />
+            <BuendelZeile vorn={<ZeilenIcon><Sym n="datei" /></ZeilenIcon>} titel="Alle Einsatzzeiten als CSV" unter="Je Eintrag eine Zeile, auch offene und abgelehnte" onClick={() => csv('eintraege')} disabled={!eintraege.length} />
+          </Buendel>
+          <p className="eza-fuss">Es zählen bestätigte und korrigierte Zeiten, überschneidende Einträge einer Person einmal.</p>
         </>
       )}
     </Seite>
@@ -187,11 +179,12 @@ function PersonAnsicht({ d, orgName, zurueck, ersetze, oeffne, jahr, person, ein
   const kopf = (
     <>
       <JahrWahl jahr={jahr} wechsel={j => ersetze('uebersicht', { jahr: String(j), person })} />
-      <div className="ez-zahlen">
-        <div><small>Bestätigt</small><b>{z(stundenKurz(s.bestaetigtMs))}</b><span>Stunden</span></div>
-        <div><small>Offen</small><b>{z(stundenKurz(s.offenMs))}</b><span>Stunden</span></div>
-        <div><small>Einsätze</small><b>{z(String(s.einsaetze))}</b><span>{s.einsaetzeOffen ? `dazu ${s.einsaetzeOffen} offen` : 'bestätigt'}</span></div>
-      </div>
+      <KopfZahlen zahlen={[
+        { wert: z(stundenKurz(s.bestaetigtMs)), name: 'Stunden' },
+        { wert: z(stundenKurz(s.offenMs)), name: 'Offen' },
+        { wert: z(String(s.einsaetze)), name: 'Einsätze' },
+      ]} />
+      {geladen && s.einsaetzeOffen > 0 && <KopfMeta marken={[]} zeit={`Dazu ${s.einsaetzeOffen === 1 ? 'ein Einsatz' : `${s.einsaetzeOffen} Einsätze`} mit offener Zeit`} />}
     </>
   )
   const nachId = new Map(eintraege.map(e => [e.id, e]))
@@ -208,23 +201,20 @@ function PersonAnsicht({ d, orgName, zurueck, ersetze, oeffne, jahr, person, ein
               })}
             </div>
           )}
-          <Abschnitt titel={`Einsätze ${jahr}`} rechts={zeilen.length || undefined} erst={!(s.atemschutzEinsaetze > 0 || s.ueberschneidungen.length > 0)} />
+          <AbKopf titel={`Einsätze ${jahr}`} zahl={zeilen.length || undefined} erst={!(s.atemschutzEinsaetze > 0 || s.ueberschneidungen.length > 0)} />
           {!zeilen.length ? <div className="bv-notiz"><b>Keine Einträge {jahr}</b><p>Für dieses Jahr gibt es keine Einsatzzeiten dieser Person.</p></div>
             : <EinsatzZeilen zeilen={zeilen} oeffne={id => oeffne('einsatz', { id, teil: 'anwesenheit' })} />}
 
-          <Abschnitt titel="Bescheinigung für den Arbeitgeber" />
+          <AbKopf titel="Bescheinigung für den Arbeitgeber" />
           <div className="ez-zeiten">
             <Feld label="Von" erst><input className="bv-eingabe" type="date" value={von} min={`${jahr}-01-01`} max={`${jahr}-12-31`} onChange={e => setVon(e.target.value)} /></Feld>
             <Feld label="Bis"><input className="bv-eingabe" type="date" value={bis} min={`${jahr}-01-01`} max={`${jahr}-12-31`} onChange={e => setBis(e.target.value)} /></Feld>
           </div>
           {fehler && <p className="bv-fehltext" role="alert">{fehler}</p>}
-          <div className="bv-flaeche" style={{ marginTop: 12 }}>
-            <button type="button" className="bv-z" onClick={drucken}>
-              <span className="ez-z-icon"><Sym n="druck" /></span>
-              <span className="bv-tx"><b>Bescheinigung drucken</b><small>Datum, Zeiten, Dauer und Einsatznummer; ohne Stichwort und Ort</small></span>
-            </button>
-          </div>
-          <Hinweis>Auf die Bescheinigung kommen nur bestätigte und korrigierte Zeiten.</Hinweis>
+          <Buendel className="umbruch eza-nach-feld">
+            <BuendelZeile akzent vorn={<ZeilenIcon><Sym n="druck" /></ZeilenIcon>} titel="Bescheinigung drucken" unter="Datum, Zeiten, Dauer und Einsatznummer; ohne Stichwort und Ort" onClick={drucken} />
+          </Buendel>
+          <p className="eza-fuss">Auf die Bescheinigung kommen nur bestätigte und korrigierte Zeiten.</p>
         </>
       )}
     </Seite>

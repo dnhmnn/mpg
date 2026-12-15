@@ -5,29 +5,41 @@
 // Owner 22.11.2026 (Einsätze) und 05.12.2026 (Einsatzdokumentation). Owner 10.12.2026: Herkunft FE2 und Probe im
 // Kopf, Fahrzeuge am Einsatz mit Funkrufnamen, automatische Einsatzfahrten als Entwurf, „Besatzung eintragen“ im
 // Gruppenführer-Modus, Probealarm löschen (Leitung, Supervisor) samt Einträgen und automatischen Fahrten.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// Entwurf A mit Tiefe (Owner, 11.12.2026; Vorbild ARTE Mediathek): im Kopf eine Textzeile für Stand, Herkunft und Zeit
+// statt Pillen; Überblick mit großer Stärke und „x offen – Prüfen“, Reihe der Fahrzeuge, „Dazu gehört“ als Zeilen-Bündel
+// (aufklappbar: Organisationen, Protokolle, Produktausgaben, CIRS wie bisher), leise Wege am Ende; Anwesenheit mit Stärke,
+// je Fahrzeug ein Bündel mit flachen Personenzeilen und Statusstrich. Rechnung in ansicht.ts, Bausteine in tiefe.tsx.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { appFrei } from '../../lib/freigabe'
 import { pb } from '../../lib/pocketbase'
 import { pbOptionen } from '../../lib/mpg/schreiben'
 import { planePruefung, staerke, vorschlaege, zustand } from '../../lib/einsatzdoku/anwesenheit'
-import { tausender } from '../../lib/einsatzdoku/text'
 import type { EdAnwesenheit } from '../../lib/einsatzdoku/typen'
 import type { WirksameFahrt } from '../../lib/einsatzdoku/kilometer'
 import { funktionName } from '../../lib/einsatzdoku/anwesenheit'
+import { einsatzBeginn } from '../../lib/einsatzdoku/zeit'
 import { Abschnitt, Auswahl, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { besatzungLesen, POSTEN } from '../public/doku/besatzung'
 import type { Werte } from '../public/doku/DokuFeld'
 import {
-  ROLLEN_IM_EINSATZ, STATUS_TEXT, darfCirs, darfPatientennamen, datumText, loesen, organisationDazu, organisationVorschlaege, organisationWeg,
+  ROLLEN_IM_EINSATZ, darfCirs, darfPatientennamen, loesen, organisationDazu, organisationVorschlaege, organisationWeg,
   organisationenLesen, titel, verknuepfen, verknuepfungenLesen, zugeordnet, type Einsatz, type EinsatzStatus, type VerknuepfungArt,
 } from './logik'
 import { eintraegeDesEinsatzes, fahrtenZum, nichtEingerichtet, type Mitglied, type Stand } from './daten'
 import {
-  darfProbeLoeschen, einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, herkunftMarke, istProbe, jeFahrzeug, loeschenPruefen, zeitpunktText, zeitraumText,
+  darfProbeLoeschen, einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, herkunftMarke, istProbe, jeFahrzeug, loeschenPruefen,
 } from './rechnung'
 import { istEntwurf } from '../fahrzeuge/rechnung'
 import { BerichtTeil } from './bericht'
-import { EintragMarke, FahrzeugeAmEinsatz, KeineVerbindung, NichtEingerichtet, ProbeBand, Strich, type EzProps } from './teile'
+import { KeineVerbindung, NichtEingerichtet, ProbeBand, Sym, type EzProps } from './teile'
+import {
+  anzahlWert, einsatzKopf, endeHinweis, fahrtZeile, fahrzeugeImEinsatz, gruppeKopf, karteFahrzeug, namenKurz, personZeile, staerkeFolge, tagVon,
+  type FahrzeugImEinsatz,
+} from './ansicht'
+import { tagTeile } from './start'
+import {
+  AbKopf, Buendel, BuendelZeile, EndeWege, GrossAufmacher, Gruppe, GruppenKopf, Karte, KopfMeta, PersonEintrag, PlusWeg, Reihe, ZeilenIcon,
+} from './tiefe'
 
 interface EinsatzPerson { id: string; einsatz_id: string; user_id: string; rolle?: string; expand?: { user_id?: { id: string; name: string } } }
 interface Dok { id: string; title?: string; status: string; payload?: unknown; created: string }
@@ -47,6 +59,9 @@ function payload(x: unknown): Record<string, unknown> {
   return {}
 }
 const tag = (s: string) => new Date(s.replace(' ', 'T')).toLocaleDateString('de-DE')
+/** Unter der großen Stärke: was die fünf Zahlen sind */
+const STAERKE_UNTER = 'VF / ZF / UF / Mannschaft / gesamt'
+const STAERKE_LABEL = 'Stärke: Verbandsführer, Zugführer, Unterführer, Mannschaft, gesamt'
 
 export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: () => void }) {
   const { d, user, orgName, einsatz, teil, zurueck, oeffne, ersetze } = p
@@ -87,34 +102,51 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
   }, [org, einsatz.id])
   useEffect(() => { void ladeEintraege() }, [ladeEintraege, d.version])
 
+  // Fahrten des Einsatzes (Überblick, Reiter Fahrzeuge, Löschen); aufgehobene und anderen Einsätzen zugeordnete nicht
+  const [fahrten, setFahrten] = useState<WirksameFahrt[]>([])
+  const [fahrtStand, setFahrtStand] = useState<Stand>('laedt')
+  const [fahrtNr, setFahrtNr] = useState(0)
+  useEffect(() => {
+    let aus = false
+    fahrtenZum(d.org, einsatz.id)
+      .then(l => { if (!aus) { setFahrten(l); setFahrtStand('ok') } })
+      .catch(e => { if (!aus) setFahrtStand(nichtEingerichtet(e) ? 'fehlt' : 'fehler') })
+    return () => { aus = true }
+  }, [d.org, einsatz.id, fahrtNr, d.version])
+
+  const roh = einsatz as unknown as Record<string, unknown>
   const offen = eintraege.filter(e => zustand(e) === 'offen').length
-  const marke = herkunftMarke(einsatz as unknown as Record<string, unknown>)
+  const marke = herkunftMarke(roh)
+  const beginn = einsatzBeginn(einsatz)
+  const kopf = einsatzKopf({ status: einsatz.status, herkunft: marke, t: beginn.ms === null ? null : tagTeile(beginn.ms, beginn.nurTag), ende: einsatz.ende_am })
+  const bezugTag = tagVon(beginn.ms)
+  const amEinsatz = einsatzFahrzeuge(roh, d.fahrzeugeAlle)
+  const fz = fahrzeugeImEinsatz({ amEinsatz, fahrten, eintraege: anwStand === 'ok' ? eintraege : [], stamm: d.fahrzeugeAlle })
+  const zahl: Partial<Record<Teil, number>> = { anwesenheit: offen, fahrzeuge: fz.length }
   const reiter = (
     <>
-      <div className="ez-kopfzeile">
-        {marke && <span className={`ez-pille${marke === 'Probe' ? ' probe' : ''}`}>{marke === 'FE2' ? 'Aus FE2' : 'Probe'}</span>}
-        <span className="ez-pille">{STATUS_TEXT[einsatz.status] || einsatz.status}</span>
-        {datumText(einsatz.alarm_am || einsatz.datum, !!einsatz.alarm_am) && <span className="ez-pille">{datumText(einsatz.alarm_am || einsatz.datum, !!einsatz.alarm_am)}</span>}
-        {zeitpunktText(einsatz.ende_am) && <span className="ez-pille">Ende {zeitpunktText(einsatz.ende_am)}</span>}
-      </div>
+      <KopfMeta marken={kopf.marken} probe={kopf.probe} zeit={kopf.zeit} />
       <nav className="bv-reiter" role="tablist" aria-label="Einsatz">
         {TEILE.map(t => (
           <button key={t.id} type="button" role="tab" aria-selected={teil === t.id} onClick={() => ersetze('einsatz', { id: einsatz.id, ...(t.id !== 'ueberblick' ? { teil: t.id } : {}) })}>
-            {t.name}{t.id === 'anwesenheit' && offen > 0 ? <em>{offen}</em> : null}
+            {t.name}{zahl[t.id] ? <em>{zahl[t.id]}</em> : null}
           </button>
         ))}
       </nav>
     </>
   )
+  const zu = (t: Teil) => () => ersetze('einsatz', { id: einsatz.id, ...(t !== 'ueberblick' ? { teil: t } : {}) })
+  const gemeinsam = { eintraege, anwStand, fahrten, fahrtStand, fz, amEinsatz, bezugTag, neuFahrten: () => setFahrtNr(n => n + 1) }
 
   return (
     <Seite titel={titel(einsatz)} unter={[einsatz.keyword && einsatz.unit ? `Nr. ${einsatz.unit}` : '', orgName].filter(Boolean).join(' · ')} zurueck={zurueck} zurueckLabel="Zurück zu den Einsätzen"
       rechts={<button type="button" className="bv-rund" aria-label="Einsatz bearbeiten" title="Bearbeiten" onClick={() => oeffne('bearbeiten', { id: einsatz.id })}><svg className="bv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg></button>}
       reiter={reiter}>
       {marke === 'Probe' && <ProbeBand text="Probealarm: zählt in keiner Stunden-Übersicht, Bescheinigung oder Statistik. Leitung und Supervisor löschen ihn samt Einträgen und automatischen Fahrten." />}
-      {teil === 'ueberblick' && <Ueberblick {...p} protokolle={protokolle} ausgaben={ausgaben} cirs={cirs} cirsFrei={cirsFrei} ladeDetails={ladeDetails} anwesenheit={anwStand === 'ok' ? eintraege.length : 0} />}
-      {teil === 'anwesenheit' && <AnwesenheitTeil {...p} eintraege={eintraege} stand={anwStand} neu={ladeEintraege} personen={personen} protokolle={protokolle} ladeDetails={ladeDetails} />}
-      {teil === 'fahrzeuge' && <FahrzeugeTeil {...p} eintraege={anwStand === 'ok' ? eintraege : []} />}
+      {teil === 'ueberblick' && <Ueberblick {...p} {...gemeinsam} protokolle={protokolle} ausgaben={ausgaben} cirs={cirs} cirsFrei={cirsFrei} ladeDetails={ladeDetails}
+        zuAnwesenheit={zu('anwesenheit')} zuFahrzeuge={zu('fahrzeuge')} />}
+      {teil === 'anwesenheit' && <AnwesenheitTeil {...p} eintraege={eintraege} stand={anwStand} neu={ladeEintraege} personen={personen} protokolle={protokolle} ladeDetails={ladeDetails} bezugTag={bezugTag} />}
+      {teil === 'fahrzeuge' && <FahrzeugeTeil {...p} {...gemeinsam} />}
       {teil === 'bericht' && <BerichtTeil {...p} einsatz={einsatz} />}
     </Seite>
   )
@@ -122,14 +154,24 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
 
 // ── Überblick ────────────────────────────────────────────────────────────────
 
-function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, cirsFrei, ladeDetails, anwesenheit }: EzProps & {
-  einsatz: Einsatz; geloescht: () => void; protokolle: Dok[]; ausgaben: Dok[]; cirs: Cirs[]; cirsFrei: Cirs[]; ladeDetails: () => Promise<void>; anwesenheit: number
+interface Gemeinsam {
+  eintraege: EdAnwesenheit[]; anwStand: Stand; fahrten: WirksameFahrt[]; fahrtStand: Stand; fz: FahrzeugImEinsatz[]
+  amEinsatz: { unbekannt: string[] }; bezugTag: string; neuFahrten: () => void
+}
+
+function Ueberblick({ d, user, einsatz, geloescht, geheZu, protokolle, ausgaben, cirs, cirsFrei, ladeDetails, eintraege, anwStand, fahrten, fahrtStand, fz, amEinsatz, bezugTag, zuAnwesenheit, zuFahrzeuge }: EzProps & Gemeinsam & {
+  einsatz: Einsatz; geloescht: () => void; protokolle: Dok[]; ausgaben: Dok[]; cirs: Cirs[]; cirsFrei: Cirs[]; ladeDetails: () => Promise<void>
+  zuAnwesenheit: () => void; zuFahrzeuge: () => void
 }) {
   const org = user?.organization_id || ''
   const probe = istProbe(einsatz as unknown as Record<string, unknown>)
-  const amEinsatz = einsatzFahrzeuge(einsatz as unknown as Record<string, unknown>, d.fahrzeugeAlle)
   const cirsSicht = darfCirs(user)
   const namenSicht = darfPatientennamen(user)
+  const fahrzeugeFrei = appFrei(user?.organization, 'fahrzeuge')
+  const anwesenheit = anwStand === 'ok' ? eintraege.length : 0
+  /** Welche Zeile unter „Dazu gehört“ aufgeklappt ist */
+  const [auf, setAuf] = useState<'' | 'org' | 'protokoll' | 'produktausgabe' | 'cirs'>('')
+  /** Liste zum Verknüpfen offen */
   const [offen, setOffen] = useState<'' | 'protokoll' | 'produktausgabe' | 'cirs'>('')
   const [laeuft, setLaeuft] = useState(false)
   const orgs = organisationenLesen(einsatz.organisationen)
@@ -232,7 +274,7 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
   const dokListe = (art: VerknuepfungArt, liste: { dok: Dok; wie: 'nummer' | 'hand' }[], alleDoks: Dok[], zeile: (dok: Dok) => { b: string; small: string }) => {
     const frei = alleDoks.filter((x) => !liste.some((y) => y.dok.id === x.id)).slice(0, 20)
     return (
-      <div className="bv-flaeche">
+      <div className="eza-zl-auf">
         {!liste.length && <div className="ez-leer">{art === 'protokoll' ? 'Kein Protokoll.' : 'Keine Produktausgabe.'}</div>}
         {liste.map(({ dok, wie }) => {
           const z = zeile(dok)
@@ -259,53 +301,69 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
     )
   }
 
+  const st = staerke(eintraege)
+  const folge = staerkeFolge(eintraege, { ueberblick: true, alarm: einsatz.alarm_am, ende: einsatz.ende_am })
+  const wirksameFahrten = fahrten.filter(f => !istEntwurf(f)).length
+  const fahrtNeu = () => geheZu(`/fahrzeuge?seite=fahrt-neu&einsatz=${encodeURIComponent(einsatz.id)}`)
+  const klappen = (z: typeof auf) => () => { setAuf(auf === z ? '' : z); setOffen('') }
+  const orgWert = anzahlWert(orgs.length), protWert = anzahlWert(zuProtokolle.length), ausgWert = anzahlWert(zuAusgaben.length), cirsWert = anzahlWert(cirs.length)
+
   return (
     <>
-      {einsatz.interne_vermerke && <div className="bv-notiz" style={{ marginBottom: 12 }}><b>Vermerke</b><p>{einsatz.interne_vermerke}</p></div>}
-      <div className="bv-flaeche">
-        {(['aktiv', 'abgeschlossen'] as EinsatzStatus[]).filter((s) => s !== einsatz.status).map((s) => (
-          <button key={s} type="button" className="bv-z akzent" onClick={() => void aendern({ status: s }, s === 'aktiv' ? 'Einsatz läuft wieder.' : 'Einsatz abgeschlossen.')}>
-            <span className="bv-tx"><b>{s === 'aktiv' ? 'Wieder öffnen' : 'Abschließen'}</b>{s === 'abgeschlossen' && !einsatz.ende_am && <small>Das Ende trägst du unter Bearbeiten ein.</small>}</span>
-          </button>
-        ))}
-      </div>
+      <GrossAufmacher kicker="Stärke" gross={anwStand === 'ok' ? st.text : '–'} unter={STAERKE_UNTER} label={STAERKE_LABEL}
+        folge={anwStand === 'ok' ? { zahl: folge.zahl, text: folge.text, zeile: folge.zeile || undefined }
+          : { text: anwStand === 'laedt' ? 'Einsatzzeiten werden geladen …' : anwStand === 'fehlt' ? '„Ich war dabei“ ist noch nicht eingerichtet' : 'Einsatzzeiten konnten nicht geladen werden' }}
+        knopf={<button type="button" className={`eza-klein${folge.offen ? ' voll' : ''}`} onClick={zuAnwesenheit}>{folge.offen ? 'Prüfen' : 'Anwesenheit'}</button>} />
 
-      <Abschnitt titel="Fahrzeuge am Einsatz" rechts={amEinsatz.fahrzeuge.length + amEinsatz.unbekannt.length || undefined} />
-      <FahrzeugeAmEinsatz fahrzeuge={amEinsatz.fahrzeuge} unbekannt={amEinsatz.unbekannt} leer="Noch kein Fahrzeug. Fahrzeuge kommen aus FE2 oder mit der Anwesenheit dazu." />
-      {amEinsatz.unbekannt.length > 0 && <Hinweis>Nicht zugeordnet: In den Fahrzeugen den Funkrufnamen so eintragen, wie FE2 ihn meldet, dann ordnet Responda beim nächsten Alarm zu.</Hinweis>}
+      {einsatz.interne_vermerke && <>
+        <AbKopf titel="Vermerke" />
+        <div className="bv-notiz ez-vermerke"><p>{einsatz.interne_vermerke}</p></div>
+      </>}
 
-      <Abschnitt titel="Organisationen" rechts={orgs.length || undefined} />
-      <div className="bv-flaeche">
-        {orgs.length ? (
-          <div className="ez-chips">
-            {orgs.map((o) => (
-              <span key={o} className="ez-chip">{o}<button type="button" aria-label={`${o} entfernen`} onClick={() => void aendern({ organisationen: organisationWeg(orgs, o) })}><Icon n="kreuz" /></button></span>
-            ))}
-          </div>
-        ) : <div className="ez-leer">Keine weiteren Organisationen eingetragen.</div>}
-        <div className="ez-eingabe-zeile">
-          <input className="bv-eingabe" placeholder="z. B. Rettungsdienst, Polizei" value={neueOrg} maxLength={80} onChange={(e) => setNeueOrg(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void orgDazu(neueOrg) }} aria-label="Organisation hinzufügen" />
-          <button type="button" className="ez-knopf" disabled={!neueOrg.trim()} onClick={() => void orgDazu(neueOrg)}>Dazu</button>
-        </div>
-        {!!vorschlaegeOrg.length && (
-          <div className="ez-chips" style={{ paddingTop: 0 }}>
-            {vorschlaegeOrg.map((v) => <button key={v} type="button" className="ez-chip vorschlag" onClick={() => void orgDazu(v)}>+ {v}</button>)}
+      {fz.length ? (
+        <Reihe titel="Fahrzeuge" zahl={fz.length} aktion={fahrzeugeFrei ? { text: 'Fahrt eintragen', label: 'Fahrt im Fahrtenbuch eintragen, mit diesem Einsatz', onClick: fahrtNeu } : undefined}>
+          {fz.map(x => <Karte key={x.id || `alarm:${x.name}`} k={karteFahrzeug(x, { bezugTag, probe, mitFahrtenbuch: fahrzeugeFrei, fahrtenBekannt: fahrtStand === 'ok' })} onClick={zuFahrzeuge} />)}
+        </Reihe>
+      ) : (
+        <>
+          <AbKopf titel="Fahrzeuge" aktion={fahrzeugeFrei ? { text: 'Fahrt eintragen', label: 'Fahrt im Fahrtenbuch eintragen, mit diesem Einsatz', onClick: fahrtNeu } : undefined} />
+          <p className="eza-leer">{fahrtStand === 'laedt' ? 'Wird geladen …' : 'Noch kein Fahrzeug. Fahrzeuge kommen aus FE2, mit der Anwesenheit oder einer Fahrt dazu.'}</p>
+        </>
+      )}
+      {amEinsatz.unbekannt.length > 0 && <p className="eza-fuss">Nicht zugeordnet: In den Fahrzeugen den Funkrufnamen so eintragen, wie FE2 ihn meldet, dann ordnet Responda beim nächsten Alarm zu.</p>}
+
+      <AbKopf titel="Dazu gehört" />
+      <Buendel>
+        <BuendelZeile titel="Organisationen" unter={namenKurz(orgs) || undefined} wert={orgWert.wert} wertStill={orgWert.still} offen={auf === 'org'} onClick={klappen('org')} />
+        {auf === 'org' && (
+          <div className="eza-zl-auf">
+            {orgs.length ? (
+              <div className="ez-chips">
+                {orgs.map((o) => (
+                  <span key={o} className="ez-chip">{o}<button type="button" aria-label={`${o} entfernen`} onClick={() => void aendern({ organisationen: organisationWeg(orgs, o) })}><Icon n="kreuz" /></button></span>
+                ))}
+              </div>
+            ) : <div className="ez-leer">Keine weiteren Organisationen eingetragen.</div>}
+            <div className="ez-eingabe-zeile">
+              <input className="bv-eingabe" placeholder="z. B. Rettungsdienst, Polizei" value={neueOrg} maxLength={80} onChange={(e) => setNeueOrg(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void orgDazu(neueOrg) }} aria-label="Organisation hinzufügen" />
+              <button type="button" className="ez-knopf" disabled={!neueOrg.trim()} onClick={() => void orgDazu(neueOrg)}>Dazu</button>
+            </div>
+            {!!vorschlaegeOrg.length && (
+              <div className="ez-chips" style={{ paddingTop: 0 }}>
+                {vorschlaegeOrg.map((v) => <button key={v} type="button" className="ez-chip vorschlag" onClick={() => void orgDazu(v)}>+ {v}</button>)}
+              </div>
+            )}
           </div>
         )}
-      </div>
-
-      <Abschnitt titel="Protokolle" rechts={zuProtokolle.length || undefined} />
-      {dokListe('protokoll', zuProtokolle, protokolle, protokollZeile)}
-
-      <Abschnitt titel="Produktausgaben" rechts={zuAusgaben.length || undefined} />
-      {dokListe('produktausgabe', zuAusgaben, ausgaben, ausgabeZeile)}
-
-      {cirsSicht && (
-        <>
-          <Abschnitt titel="CIRS-Meldungen" rechts={cirs.length || undefined} />
-          <Hinweis>Nur für dich und andere CIRS-Berechtigte sichtbar. Wer sonst den Einsatz öffnet, sieht hier nichts.</Hinweis>
-          <div className="bv-flaeche">
+        <BuendelZeile titel="Protokolle" wert={protWert.wert} wertStill={protWert.still} offen={auf === 'protokoll'} onClick={klappen('protokoll')} />
+        {auf === 'protokoll' && dokListe('protokoll', zuProtokolle, protokolle, protokollZeile)}
+        <BuendelZeile titel="Produktausgaben" wert={ausgWert.wert} wertStill={ausgWert.still} offen={auf === 'produktausgabe'} onClick={klappen('produktausgabe')} />
+        {auf === 'produktausgabe' && dokListe('produktausgabe', zuAusgaben, ausgaben, ausgabeZeile)}
+        {cirsSicht && <BuendelZeile titel="CIRS-Meldungen" wert={cirsWert.wert} wertStill={cirsWert.still} offen={auf === 'cirs'} onClick={klappen('cirs')} />}
+        {cirsSicht && auf === 'cirs' && (
+          <div className="eza-zl-auf">
+            <Hinweis>Nur für dich und andere CIRS-Berechtigte sichtbar. Wer sonst den Einsatz öffnet, sieht hier nichts.</Hinweis>
             {!cirs.length && <div className="ez-leer">Keine CIRS-Meldung verknüpft.</div>}
             {cirs.map((c) => (
               <div key={c.id} className="bv-z">
@@ -322,24 +380,26 @@ function Ueberblick({ d, user, einsatz, geloescht, protokolle, ausgaben, cirs, c
               </button>
             )) : <div className="ez-leer">Keine offene Meldung ohne Einsatz.</div>)}
           </div>
-        </>
-      )}
+        )}
+      </Buendel>
 
-      <div className="bv-flaeche" style={{ marginTop: 28 }}>
-        <button type="button" className="bv-z gefahr" disabled={laeuft} onClick={() => void loeschen()}>
-          <span className="bv-tx"><b>{probe ? 'Probealarm löschen' : 'Einsatz löschen'}</b>{probe
-            ? <small>{darfProbeLoeschen(user) ? 'Samt Einträgen und automatischen Fahrten.' : anwesenheit > 0 ? 'Mit Einträgen löschen ihn Leitung oder Supervisor.' : 'Ohne Einträge.'}</small>
-            : anwesenheit > 0 && <small>Gesperrt, solange Einsatzzeiten oder Fahrten daran hängen.</small>}</span>
-        </button>
-      </div>
+      <EndeWege hinweis={endeHinweis({ probe, darf: darfProbeLoeschen(user), anwesenheit, fahrten: wirksameFahrten, laeuft: einsatz.status !== 'abgeschlossen', mitEnde: !!einsatz.ende_am }) || undefined}>
+        {(['aktiv', 'abgeschlossen'] as EinsatzStatus[]).filter((s) => s !== einsatz.status).map((s) => (
+          <button key={s} type="button" disabled={laeuft} onClick={() => void aendern({ status: s }, s === 'aktiv' ? 'Einsatz läuft wieder.' : 'Einsatz abgeschlossen.')}>
+            {s === 'aktiv' ? 'Wieder öffnen' : 'Abschließen'}
+          </button>
+        ))}
+        <button type="button" className="aus" disabled={laeuft} onClick={() => void loeschen()}>{probe ? 'Probealarm löschen' : 'Einsatz löschen'}</button>
+      </EndeWege>
     </>
   )
 }
 
 // ── Anwesenheit ──────────────────────────────────────────────────────────────
 
-function AnwesenheitTeil({ d, r, user, einsatz, oeffne, eintraege, stand, neu, personen, protokolle, ladeDetails }: EzProps & {
+function AnwesenheitTeil({ d, r, user, einsatz, oeffne, eintraege, stand, neu, personen, protokolle, ladeDetails, bezugTag }: EzProps & {
   einsatz: Einsatz; eintraege: EdAnwesenheit[]; stand: Stand; neu: () => Promise<void>; personen: EinsatzPerson[]; protokolle: Dok[]; ladeDetails: () => Promise<void>
+  bezugTag: string
 }) {
   const uid = user?.id || ''
   const gruppen = useMemo(() => jeFahrzeug(eintraege, d.fahrzeuge), [eintraege, d.fahrzeuge])
@@ -406,71 +466,58 @@ function AnwesenheitTeil({ d, r, user, einsatz, oeffne, eintraege, stand, neu, p
     )
   }
 
+  const folge = staerkeFolge(eintraege, { ueberblick: false })
   return (
     <>
-      <div className="bv-notiz">
-        <div className="ez-staerke"><b>{st.text}</b><span>Stärke: Verbandsführer / Zugführer / Unterführer / Mannschaft / gesamt</span></div>
-        <p>{eintraege.length ? `${eintraege.length} ${eintraege.length === 1 ? 'Eintrag' : 'Einträge'}${offene.length ? `, ${offene.length} offen` : ''}. Abgelehnte zählen nicht.` : 'Noch niemand eingetragen.'}</p>
-      </div>
-      <div className="bv-flaeche" style={{ marginTop: 12 }}>
-        {r.zugang && (
-          <button type="button" className="bv-z neu" onClick={() => oeffne('dabei', { id: einsatz.id, fuer: '1' })}>
-            <Icon n="personplus" /><span className="bv-tx"><b>Person eintragen</b><small>Auch dich selbst</small></span>
-          </button>
-        )}
-        {fuehrer && (
-          <button type="button" className="bv-z neu" onClick={() => oeffne('besatzung', { id: einsatz.id })}>
-            <Icon n="personplus" /><span className="bv-tx"><b>Besatzung eintragen</b><small>{fuehrerFz ? fahrzeugAnzeige(fuehrerFz) : (fuehrer.fahrzeug_name || 'Dein Fahrzeug')}, gleich bestätigt</small></span>
-          </button>
-        )}
-        {offene.length > 1 && (
-          <button type="button" className="bv-z neu" disabled={d.busy} onClick={() => { void alleBestaetigen() }}>
-            <Icon n="haken" /><span className="bv-tx"><b>Alle offenen bestätigen</b><small>{offene.length} Einträge, so wie eingetragen</small></span>
-          </button>
-        )}
-      </div>
+      <GrossAufmacher kicker="Stärke" gross={st.text} unter={STAERKE_UNTER} label={STAERKE_LABEL} umbruch
+        folge={{ zahl: folge.zahl, text: folge.text, zeile: folge.zeile || undefined }}
+        knopf={offene.length > 1 ? <button type="button" className="eza-vor" disabled={d.busy} onClick={() => { void alleBestaetigen() }}><Icon n="haken" />Alle offenen bestätigen</button> : undefined} />
+      {r.zugang && <PlusWeg sym={<Icon n="personplus" />} text="Person eintragen" unter="Auch dich selbst" onClick={() => oeffne('dabei', { id: einsatz.id, fuer: '1' })} />}
+      {fuehrer && (
+        <PlusWeg sym={<Icon n="personplus" />} text="Besatzung eintragen" unter={`${fuehrerFz ? fahrzeugAnzeige(fuehrerFz) : (fuehrer.fahrzeug_name || 'Dein Fahrzeug')}, gleich bestätigt`}
+          onClick={() => oeffne('besatzung', { id: einsatz.id })} />
+      )}
 
-      {gruppen.map(g => (
-        <section key={g.schluessel}>
-          <Abschnitt titel={g.titel} rechts={g.eintraege.length} />
-          <div className="bv-flaeche">
-            {g.eintraege.map(e => (
-              <div key={e.id} className="bv-z ez-mit-knopf">
-                <button type="button" className="ez-zeile-knopf" onClick={() => oeffne('anwesenheit', { id: e.id || '' })}>
-                  <Strich status={zustand(e)} />
-                  <span className="bv-tx">
-                    <b>{e.user_name || 'Unbekannt'}{e.user_id === uid ? ' (du)' : ''}</b>
-                    <small>{[funktionName(e.funktion || ''), e.atemschutz ? `Atemschutz${Number(e.atemschutz_minuten) ? ` ${e.atemschutz_minuten} Min.` : ''}` : ''].filter(Boolean).join(' · ')}</small>
-                    <small className="ez-zeit">{zeitraumText(e.von, e.bis)}</small>
-                  </span>
-                  <EintragMarke e={e} />
-                </button>
-                {zustand(e) === 'offen' && <button type="button" className="ez-mini" disabled={d.busy} onClick={() => { void bestaetigen(e as EdAnwesenheit) }} aria-label={`Eintrag von ${e.user_name || 'Unbekannt'} bestätigen`}>Bestätigen</button>}
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+      {gruppen.map(g => {
+        const k = gruppeKopf(g, d.fahrzeugeAlle)
+        return (
+          <section key={g.schluessel} aria-label={`${k.titel}, ${g.eintraege.length} ${g.eintraege.length === 1 ? 'Eintrag' : 'Einträge'}`}>
+            <GruppenKopf titel={k.titel} zusatz={k.zusatz} />
+            <Gruppe>
+              {g.eintraege.map(e => {
+                const pz = personZeile(e, { uid, bezugTag })
+                return (
+                  <PersonEintrag key={e.id} ton={pz.ton} name={pz.name} unter={pz.unter} atemschutz={pz.atemschutz} marke={pz.marke} zusatz={pz.zusatz}
+                    label={`${pz.label}. Öffnen zum Prüfen, Korrigieren oder Ablehnen`} onClick={() => oeffne('anwesenheit', { id: e.id || '' })}
+                    knopf={pz.status === 'offen' ? <button type="button" className="eza-klein" disabled={d.busy} onClick={() => { void bestaetigen(e as EdAnwesenheit) }} aria-label={e.user_id === uid ? 'Eigenen Eintrag bestätigen (wird als selbst bestätigt vermerkt)' : `Eintrag von ${e.user_name || 'Unbekannt'} bestätigen`}>Bestätigen</button> : undefined} />
+                )
+              })}
+            </Gruppe>
+          </section>
+        )
+      })}
 
       {(vorschlagListe.length > 0 || besatzungFehlt.length > 0) && (
-        <>
-          <Abschnitt titel="Laut Protokoll dabei, noch nicht eingetragen" rechts={vorschlagListe.length || undefined} />
-          <div className="bv-flaeche">
-            {vorschlagListe.map(v => (
-              <div key={v.user_id} className="bv-z ez-mit-knopf">
-                <span className="bv-tx"><b>{v.name}</b><small>{[v.rolle, v.funktion && funktionName(v.funktion) !== v.rolle ? funktionName(v.funktion) : '', v.atemschutz ? 'Atemschutz' : ''].filter(Boolean).join(' · ') || 'Ohne Funktion'}</small></span>
-                {r.zugang && <button type="button" className="ez-mini" onClick={() => oeffne('dabei', { id: einsatz.id, fuer: '1', person: v.user_id, protokoll: '1', ...(v.funktion ? { funktion: v.funktion } : {}), ...(v.atemschutz ? { as: '1' } : {}) })}>Übernehmen</button>}
-              </div>
-            ))}
-            {besatzungFehlt.length > 0 && (
-              <button type="button" className="bv-z neu" disabled={laeuft} onClick={() => { void besatzungUebernehmen() }}>
-                <Icon n="personplus" /><span className="bv-tx"><b>Besatzung aus älteren Protokollen holen</b><small>{besatzungFehlt.length === 1 ? 'Eine Person' : `${besatzungFehlt.length} Personen`} mit Konto, danach hier übernehmen</small></span>
-              </button>
-            )}
-          </div>
-        </>
+        <section aria-label="Laut Protokoll dabei, noch nicht eingetragen">
+          <GruppenKopf titel="Laut Protokoll dabei" zusatz={vorschlagListe.length ? `${vorschlagListe.length} noch nicht eingetragen` : 'noch nicht eingetragen'} />
+          {vorschlagListe.length > 0 && (
+            <Gruppe>
+              {vorschlagListe.map(v => (
+                <PersonEintrag key={v.user_id} ton="still" name={v.name}
+                  unter={[v.rolle, v.funktion && funktionName(v.funktion) !== v.rolle ? funktionName(v.funktion) : '', v.atemschutz ? 'Atemschutz' : ''].filter(Boolean).join(' · ') || 'Ohne Funktion'}
+                  knopf={r.zugang ? <button type="button" className="eza-klein" onClick={() => oeffne('dabei', { id: einsatz.id, fuer: '1', person: v.user_id, protokoll: '1', ...(v.funktion ? { funktion: v.funktion } : {}), ...(v.atemschutz ? { as: '1' } : {}) })} aria-label={`${v.name} übernehmen`}>Übernehmen</button> : undefined} />
+              ))}
+            </Gruppe>
+          )}
+          {besatzungFehlt.length > 0 && (
+            <PlusWeg sym={<Icon n="personplus" />} text="Besatzung aus älteren Protokollen holen" disabled={laeuft} onClick={() => { void besatzungUebernehmen() }}
+              unter={`${besatzungFehlt.length === 1 ? 'Eine Person' : `${besatzungFehlt.length} Personen`} mit Konto, danach hier übernehmen`} />
+          )}
+        </section>
       )}
-      <Hinweis>„Bestätigen“ übernimmt die Angabe der Person. Zum Korrigieren oder Ablehnen den Eintrag öffnen. Die eigene Zeit darfst du bestätigen; sie wird als „selbst bestätigt“ vermerkt.{d.einstellungen.modus === 'gruppenfuehrer' ? ' Einträge „vom Gruppenführer eingetragen“ gelten sofort als bestätigt; korrigieren kannst du sie wie alle.' : ''}</Hinweis>
+      {/* Ein Satz wie im Entwurf: „selbst bestätigt“ und „vom Gruppenführer“ stehen als Marke an der Person, beim Bestätigen
+          der eigenen Zeit sagt es die Meldung */}
+      <p className="eza-fuss">Zum Korrigieren oder Ablehnen den Eintrag antippen.</p>
     </>
   )
 }
@@ -540,70 +587,57 @@ function PersonenAlt({ d, einsatz, personen, ladeDetails, besatzungFehlt, besatz
 
 // ── Fahrzeuge (Fahrten des Einsatzes) ────────────────────────────────────────
 
-function FahrzeugeTeil({ d, user, einsatz, geheZu, eintraege }: EzProps & { einsatz: Einsatz; eintraege: EdAnwesenheit[] }) {
+function FahrzeugeTeil({ d, user, einsatz, geheZu, fahrten, fahrtStand, fz, amEinsatz, bezugTag, neuFahrten }: EzProps & Gemeinsam & { einsatz: Einsatz }) {
   // Ohne gebuchtes Modul Fahrzeuge: Fahrten nur zeigen, nicht in die App Fahrzeuge springen
   const fahrzeugeFrei = appFrei(user?.organization, 'fahrzeuge')
-  const [fahrten, setFahrten] = useState<WirksameFahrt[]>([])
-  const [stand, setStand] = useState<Stand>('laedt')
-  const [nr, setNr] = useState(0)
-  useEffect(() => {
-    let aus = false
-    fahrtenZum(d.org, einsatz.id)
-      .then(l => { if (!aus) { setFahrten(l); setStand('ok') } })
-      .catch(e => { if (!aus) setStand(nichtEingerichtet(e) ? 'fehlt' : 'fehler') })
-    return () => { aus = true }
-  }, [d.org, einsatz.id, nr])
-  // Besatzung je Fahrzeug aus der Anwesenheit (ohne Abgelehnte)
-  const besatzung = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const e of eintraege) if (e.fahrzeug_id && zustand(e) !== 'abgelehnt') m.set(e.fahrzeug_id, (m.get(e.fahrzeug_id) || 0) + 1)
-    return m
-  }, [eintraege])
-  const km = (f: WirksameFahrt) => {
-    const a = Number(f.km_beginn), b = Number(f.km_ende)
-    if (!a && !b) return ''
-    return b ? `${tausender(a)} bis ${tausender(b)} km (${tausender(b - a)} km)` : `ab ${tausender(a)} km`
+  const probe = istProbe(einsatz as unknown as Record<string, unknown>)
+  const personen = new Map(fz.filter(x => x.id).map(x => [x.id, x.personen]))
+  const zurFahrt = (f: Partial<WirksameFahrt>) => () => geheZu(`/fahrzeuge?seite=fahrt&id=${encodeURIComponent(f.ur || f.id || '')}`)
+  const fahrtNeu = (fzId?: string) => () => geheZu(`/fahrzeuge?${new URLSearchParams({ seite: 'fahrt-neu', ...(fzId ? { fz: fzId } : {}), einsatz: einsatz.id })}`)
+  // Karte: zur Fahrt dieses Fahrzeugs (die wirksame, sonst der Entwurf), ohne Fahrt zum Eintragen mit dem Fahrzeug
+  const ziel = (x: FahrzeugImEinsatz): (() => void) | undefined => {
+    if (x.ausAlarm || !x.id || !fahrzeugeFrei || fahrtStand !== 'ok') return undefined
+    const f = (x.fahrten.find(y => !istEntwurf(y)) || x.fahrten[0]) as Partial<WirksameFahrt> | undefined
+    return f ? zurFahrt(f) : fahrtNeu(x.id)
   }
-  if (stand === 'laedt') return <Hinweis>Wird geladen …</Hinweis>
-  if (stand === 'fehler') return <KeineVerbindung nochmal={() => setNr(n => n + 1)} />
+  if (fahrtStand === 'laedt') return <Hinweis>Wird geladen …</Hinweis>
+  if (fahrtStand === 'fehler') return <KeineVerbindung nochmal={neuFahrten} />
   return (
     <>
-      {stand === 'fehlt' ? <NichtEingerichtet was="Das Fahrtenbuch" oben /> : (
+      {fahrtStand === 'fehlt' && <NichtEingerichtet was="Das Fahrtenbuch" oben />}
+      {fz.length ? (
+        <Reihe titel="Am Einsatz" zahl={fz.length} erst={fahrtStand !== 'fehlt'}>
+          {fz.map(x => <Karte key={x.id || `alarm:${x.name}`} k={karteFahrzeug(x, { bezugTag, probe, mitFahrtenbuch: fahrzeugeFrei, fahrtenBekannt: fahrtStand === 'ok' })} onClick={ziel(x)} />)}
+        </Reihe>
+      ) : (
+        <><AbKopf titel="Am Einsatz" erst={fahrtStand !== 'fehlt'} /><p className="eza-leer">Noch kein Fahrzeug. Fahrzeuge kommen aus FE2, mit der Anwesenheit oder einer Fahrt dazu.</p></>
+      )}
+      {amEinsatz.unbekannt.length > 0 && <p className="eza-fuss">Nicht zugeordnet: In den Fahrzeugen den Funkrufnamen so eintragen, wie FE2 ihn meldet, dann ordnet Responda beim nächsten Alarm zu.</p>}
+
+      {fahrtStand === 'ok' && (
         <>
-          <Abschnitt titel="Fahrten" erst rechts={fahrten.length || undefined} />
-          <div className="bv-flaeche">
-            {!fahrten.length && <div className="ez-leer">Noch keine Fahrt zu diesem Einsatz.</div>}
+          <AbKopf titel="Fahrten" zahl={fahrten.length || undefined} />
+          <Buendel className="umbruch">
+            {!fahrten.length && <BuendelZeile titel="Noch keine Fahrt" unter="zu diesem Einsatz im Fahrtenbuch" />}
             {fahrten.map(f => {
-              const entwurf = istEntwurf(f)
               const stamm = d.fahrzeugeAlle.find(x => x.id === f.fahrzeug_id)
-              const inhalt = (
-                <>
-                  <span className={`ez-strich ${entwurf ? 'entwurf' : f.ende ? 'bestaetigt' : 'offen'}`} aria-hidden="true" />
-                  <span className="bv-tx">
-                    <b>{stamm ? fahrzeugAnzeige(stamm) : (f.fahrzeug_name || 'Fahrzeug')}{besatzung.get(f.fahrzeug_id) ? ` · ${besatzung.get(f.fahrzeug_id)} Personen` : ''}</b>
-                    <small>{entwurf ? 'Automatisch angelegt, Kilometer fehlen' : [f.fahrer_name ? `Fahrer ${f.fahrer_name}` : '', km(f)].filter(Boolean).join(' · ')}</small>
-                    <small className="ez-zeit">{zeitraumText(f.beginn, f.ende)}</small>
-                  </span>
-                  {entwurf ? <span className="ez-marke entwurf">automatisch</span> : !f.ende && <span className="ez-marke offen">läuft</span>}
-                </>
-              )
-              return fahrzeugeFrei
-                ? <button key={f.id} type="button" className="bv-z" onClick={() => geheZu(`/fahrzeuge?seite=fahrt&id=${encodeURIComponent(f.ur || f.id)}`)}>{inhalt}<Icon n="weiter" className="bv-pfeil" /></button>
-                : <div key={f.id} className="bv-z">{inhalt}</div>
+              const z = fahrtZeile(f, { fahrzeug: stamm ? (stamm.funkrufname || stamm.name) : (f.fahrzeug_name || ''), bezugTag, personen: personen.get(f.fahrzeug_id) || 0 })
+              const marke = z.marke ? <span className={`ez-marke ${z.marke === 'automatisch' ? 'entwurf' : z.marke === 'läuft' ? 'offen' : 'bestaetigt'}`}>{z.marke}</span> : undefined
+              return <BuendelZeile key={f.id} vorn={<ZeilenIcon><Sym n="fahrzeug" /></ZeilenIcon>} titel={z.titel} unter={z.unter} marke={marke} label={z.label} onClick={fahrzeugeFrei ? zurFahrt(f) : undefined} />
             })}
-            {fahrzeugeFrei && (
-              <button type="button" className="bv-z neu" onClick={() => geheZu(`/fahrzeuge?seite=fahrt-neu&einsatz=${encodeURIComponent(einsatz.id)}`)}>
-                <Icon n="plus" /><span className="bv-tx"><b>Fahrt eintragen</b><small>Im Fahrtenbuch, mit diesem Einsatz</small></span>
-              </button>
-            )}
-          </div>
+            {fahrzeugeFrei && <BuendelZeile akzent vorn={<ZeilenIcon><Icon n="plus" /></ZeilenIcon>} titel="Fahrt eintragen" unter="Im Fahrtenbuch, mit diesem Einsatz" onClick={fahrtNeu()} />}
+          </Buendel>
         </>
       )}
-      {besatzung.size > 0 && stand === 'fehlt' && (
-        <Hinweis>Laut Anwesenheit waren {besatzung.size === 1 ? 'ein Fahrzeug' : `${besatzung.size} Fahrzeuge`} im Einsatz.</Hinweis>
+      {fz.some(x => x.personen > 0) && fahrtStand === 'fehlt' && (
+        <p className="eza-fuss">Laut Anwesenheit {fz.filter(x => x.personen > 0).length === 1 ? 'war ein Fahrzeug' : `waren ${fz.filter(x => x.personen > 0).length} Fahrzeuge`} im Einsatz.</p>
       )}
-      {stand === 'ok' && fahrten.some(f => istEntwurf(f)) && <Hinweis>Automatische Einträge legt Responda je Fahrzeug am Einsatz an. Im Fahrtenbuch die Kilometer nachtragen oder den Eintrag herausnehmen, wenn das Fahrzeug nicht gefahren ist.</Hinweis>}
-      <Hinweis>Ein Mangel am Fahrzeug sperrt nichts; er steht im Fahrtenbuch zur Anzeige.</Hinweis>
+      {/* Ein Satz: bei automatischen Einträgen, was damit zu tun ist; sonst, dass ein Mangel nichts sperrt */}
+      <p className="eza-fuss">
+        {fahrtStand === 'ok' && fahrten.some(f => istEntwurf(f))
+          ? 'Automatische Einträge im Fahrtenbuch ausfüllen oder herausnehmen, wenn das Fahrzeug nicht gefahren ist.'
+          : 'Ein Mangel am Fahrzeug sperrt nichts.'}
+      </p>
     </>
   )
 }

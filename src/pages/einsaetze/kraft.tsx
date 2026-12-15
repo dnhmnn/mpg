@@ -4,98 +4,153 @@
 // Die Führung sieht dieselbe Seite unter „Ich war dabei“ (?seite=meine) für sich selbst.
 // Owner 10.12.2026: Probealarme stehen mit Marke „Probe“ da und zählen in keiner Stunde; am Einsatz die Fahrzeuge mit
 // Funkrufnamen; im Gruppenführer-Modus „Besatzung eintragen“ für den, der ein Fahrzeug führt.
-import React, { useMemo } from 'react'
-import { funktionName, zumEintragen, zustand, selbstBestaetigt } from '../../lib/einsatzdoku/anwesenheit'
-import { eigeneEinsaetze, stundenJeJahr, dauerText, type EinsatzZeile } from '../../lib/einsatzdoku/stunden'
-import { GRENZEN, OHNE_FAHRZEUG, type EdAnwesenheit } from '../../lib/einsatzdoku/typen'
+import React, { useMemo, useState } from 'react'
+import { zumEintragen, zustand, selbstBestaetigt } from '../../lib/einsatzdoku/anwesenheit'
+import { eigeneEinsaetze, stundenJeJahr, type EinsatzZeile } from '../../lib/einsatzdoku/stunden'
+import { GRENZEN, type EdEinsatzKurz } from '../../lib/einsatzdoku/typen'
 import { berlinTeile, einsatzBeginn, TAG, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { appFrei } from '../../lib/freigabe'
-import { Abschnitt, Hinweis, Icon, Seite } from '../benutzer/bausteine'
+import { Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { STATUS_TEXT, type EinsatzStatus } from './logik'
-import { beginnAnzeige, einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, gesamtStand, istProbe, kurzAusEintrag, kurzTitel, ohneProbe, stundenKurz, zeitpunktText, zeitraumText } from './rechnung'
-import { FahrzeugeAmEinsatz, KeineVerbindung, NichtEingerichtet, ProbeBand, StandMarke, Strich, ZeilenSym, type EzProps } from './teile'
+import { einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, istProbe, kurzAusEintrag, kurzTitel, ohneProbe, stundenKurz } from './rechnung'
+import { FahrzeugeAmEinsatz, KeineVerbindung, NichtEingerichtet, ProbeBand, StandMarke, STATUS_NAME, Sym, type EzProps } from './teile'
+import { aufmacherText, beginnTeile, deineZeile, eintragenBis, karteDeine, karteEintragen, kraftReihen, kraftStart, REIHE_MAX, seitText } from './start'
+import { eigeneZeile, nachMonat, tagVon, zeitspanne } from './ansicht'
+import {
+  AbKopf, Aufmacher, AuchLaufend, Buendel, BuendelZeile, Gruppe, Karte, KopfMeta, KopfZahlen, PersonEintrag, PlusWeg, Reihe, TagFeld, ZeilenIcon, type Aktion,
+} from './tiefe'
 
 const heuteJahr = () => berlinTeile(Date.now()).jahr
 
+/**
+ * Einsätze mit eigener Zeit (Stunden, Übersicht einer Person) je Monat: Tag wie im Kalender, Zeit bestätigt und offen,
+ * Atemschutz, Uhrzeit; Stand als Marke, abgelehnte grau. probe: Kennungen der Probealarme.
+ */
 export function EinsatzZeilen({ zeilen, oeffne, probe }: { zeilen: EinsatzZeile[]; oeffne: (id: string) => void; probe?: ReadonlySet<string> }) {
   return (
-    <div className="bv-flaeche">
-      {zeilen.map(z => {
-        const g = gesamtStand(z.eintraege)
-        const dauer = [z.bestaetigtMs ? dauerText(z.bestaetigtMs) : '', z.offenMs ? `${dauerText(z.offenMs)} offen` : ''].filter(Boolean).join(', ')
-        return (
-          <button key={z.einsatz_id} type="button" className="bv-z" onClick={() => oeffne(z.einsatz_id)}>
-            <Strich status={g.status} />
-            <span className="bv-tx">
-              <b>{kurzTitel(z)}</b>
-              <small><span className="ez-zeit">{beginnAnzeige(z.beginn)}</span>{[z.nummer && z.stichwort ? `Nr. ${z.nummer}` : '', dauer, z.atemschutz ? 'Atemschutz' : ''].filter(Boolean).map(x => ` · ${x}`).join('')}</small>
-            </span>
-            <StandMarke status={g.status} selbst={g.selbst} probe={!!probe && (probe.has(z.einsatz_id) || z.eintraege.some(e => (e as { einsatz_probe?: unknown }).einsatz_probe === true))} />
-            <Icon n="weiter" className="bv-pfeil" />
-          </button>
-        )
-      })}
-    </div>
+    <>
+      {nachMonat(zeilen, z => z.beginn).map((m, i) => (
+        <section key={m.schluessel} className="eza-monat-block" aria-label={m.titel}>
+          <div className={`eza-monat${i === 0 ? ' erst' : ''}`}><span>{m.titel}</span><em>{m.eintraege.length}</em></div>
+          <Buendel className="umbruch">
+            {m.eintraege.map(z => {
+              const x = deineZeile(z)
+              const p = !!probe && (probe.has(z.einsatz_id) || z.eintraege.some(e => (e as { einsatz_probe?: unknown }).einsatz_probe === true))
+              return (
+                <BuendelZeile key={x.id} vorn={<TagFeld wochentag={x.wochentag} tag={x.tag} />} titel={x.titel} unter={x.unter} aus={x.status === 'abgelehnt'}
+                  marke={<StandMarke status={x.status} selbst={x.selbst} probe={p} />} label={x.label} onClick={() => oeffne(z.einsatz_id)} />
+              )
+            })}
+          </Buendel>
+        </section>
+      ))}
+    </>
   )
 }
 
 // ── Start ────────────────────────────────────────────────────────────────────
+// Entwurf A mit Tiefe (Owner, 11.12.2026; Vorbild ARTE Mediathek): oben groß der laufende Einsatz, in den man sich
+// noch eintragen kann (Aufmacher, darunter „Auch laufend“), dann die Reihen „Zum Eintragen“ und „Deine Einsätze“ zum
+// seitlichen Wischen, darunter „Stunden“. Was wo steht, rechnet start.ts (kraftStart, kraftReihen, Karten).
 
 export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSicht }: EzProps & { eigeneSicht?: boolean }) {
   const uid = user?.id || ''
   const jahr = heuteJahr()
+  const jetzt = Date.now()
+  const [alleDeine, setAlleDeine] = useState(false)
+  const [alleEintragen, setAlleEintragen] = useState(false)
   // Probealarme zählen in keiner Stunde und keiner Zahl
   const echte = useMemo(() => ohneProbe(d.eigene, d.probeIds), [d.eigene, d.probeIds])
   const s = useMemo(() => stundenJeJahr(echte, jahr), [echte, jahr])
   const offen = echte.filter(e => zustand(e) === 'offen').length
-  const eintragen = useMemo(() => zumEintragen(d.kurz, d.eigene, Date.now(), uid), [d.kurz, d.eigene, uid])
+  const eintragen = useMemo(() => zumEintragen(d.kurz, d.eigene, jetzt, uid), [d.kurz, d.eigene, uid]) // eslint-disable-line react-hooks/exhaustive-deps
   const zeilen = useMemo(() => [...eigeneEinsaetze(d.eigene, jahr), ...eigeneEinsaetze(d.eigene, jahr - 1)].slice(0, 30), [d.eigene, jahr])
+  const m = useMemo(() => kraftStart({ kurz: d.kurz, eigene: d.eigene, eintragen, uid, jetzt, probeIds: d.probeIds }), [d.kurz, d.eigene, eintragen, uid, d.probeIds]) // eslint-disable-line react-hooks/exhaustive-deps
   const geladen = d.anwesenheit === 'ok'
+  const einsaetzeLaden = !geladen || (!d.fuehrung && d.routeStand === 'laedt') || (d.fuehrung && d.einsaetzeLaedt)
+  const einsaetzeFehler = !d.fuehrung && d.routeStand === 'fehler'
   const z = (t: string) => (geladen ? t : '–')
-  const zahlen = (
-    <div className="ez-zahlen">
-      {/* Das Jahr unten: oben passte „Stunden 2026“ am Telefon nicht in die Kachel (Bild 390 px, 10.12.2026) */}
-      <div><small>Stunden</small><b>{z(stundenKurz(s.bestaetigtMs))}</b><span>{jahr} bestätigt</span></div>
-      <div><small>Offen</small><b>{z(String(offen))}</b><span>{offen === 1 ? 'Eintrag' : 'Einträge'}</span></div>
-      <div><small>Einsätze</small><b>{z(String(s.einsaetze))}</b><span>{s.atemschutzEinsaetze ? `${s.atemschutzEinsaetze} mit Atemschutz` : `${jahr} bestätigt`}</span></div>
-    </div>
+  const istProbeK = (k: EdEinsatzKurz) => k.probe === true || d.probeIds.has(k.id)
+  const istProbeZ = (zl: EinsatzZeile) => d.probeIds.has(zl.einsatz_id) || zl.eintraege.some(e => (e as { einsatz_probe?: unknown }).einsatz_probe === true)
+  const zumEinsatz = (id: string) => oeffne('einsatz', { id, ...(d.fuehrung ? { teil: 'anwesenheit' } : {}) })
+  const aufmacherZeigen = !einsaetzeLaden && !einsaetzeFehler && !!m.aufmacher
+  const reihen = kraftReihen({ zumEintragen: m.zumEintragen.length, deine: zeilen.length, aufmacherOffen: aufmacherZeigen && !m.eingetragen })
+
+  const kopf = (
+    <KopfZahlen zahlen={[
+      { wert: z(stundenKurz(s.bestaetigtMs)), name: 'Stunden' },
+      { wert: z(String(offen)), name: 'Offen' },
+      { wert: z(String(s.einsaetze)), name: 'Einsätze' },
+    ]} />
   )
   const routeFehlt = !d.fuehrung && d.routeStand === 'fehlt'
+
+  let aufmacher: React.ReactNode = null
+  if (aufmacherZeigen && m.aufmacher) {
+    const k = m.aufmacher
+    const t = beginnTeile(k.beginn)
+    const a = aufmacherText({ t, jetzt, stichwort: k.stichwort, nummer: k.nummer, mitTag: true, eingetragen: m.eingetragen })
+    const name = kurzTitel(k)
+    const dabei: Aktion = { text: m.eingetragen ? 'Weitere Zeit eintragen' : 'Ich war dabei', label: `${m.eingetragen ? 'Weitere Zeit eintragen' : 'Ich war dabei'}: ${name}`, onClick: () => oeffne('dabei', { id: k.id }) }
+    const ansehen: Aktion = { text: 'Ansehen', label: `${name} ansehen`, onClick: () => zumEinsatz(k.id) }
+    const auch = m.auch
+    aufmacher = (
+      <>
+        <Aufmacher kicker={a.kicker} probe={istProbeK(k)} code={a.code} rest={a.rest} zeile={a.zeile} label={`Läuft: ${name}`}
+          vor={m.eingetragen ? ansehen : dabei} leise={m.eingetragen ? dabei : ansehen} />
+        {auch && <AuchLaufend titel={kurzTitel(auch)} seit={seitText(beginnTeile(auch.beginn), jetzt)} weitere={m.weitere} onClick={() => zumEinsatz(auch.id)} />}
+      </>
+    )
+  }
+
   return (
-    <Seite titel={eigeneSicht ? 'Ich war dabei' : 'Einsätze'} unter={orgName} zurueck={eigeneSicht ? zurueck : zurHub} zurueckLabel={eigeneSicht ? 'Zurück' : 'Zurück zur Übersicht'} reiter={zahlen}>
+    <Seite titel={eigeneSicht ? 'Ich war dabei' : 'Einsätze'} unter={`${orgName} · ${jahr}`} zurueck={eigeneSicht ? zurueck : zurHub} zurueckLabel={eigeneSicht ? 'Zurück' : 'Zurück zur Übersicht'} reiter={kopf}>
       {d.anwesenheit === 'fehlt' || routeFehlt ? <NichtEingerichtet was="„Ich war dabei“" oben /> : d.anwesenheit === 'fehler' && !d.eigene.length ? <KeineVerbindung nochmal={() => { void d.laden() }} /> : (
         <>
-          <Abschnitt titel="Zum Eintragen" erst rechts={geladen && d.routeStand !== 'laedt' ? eintragen.length || undefined : undefined} />
-          {!geladen || (!d.fuehrung && d.routeStand === 'laedt') || (d.fuehrung && d.einsaetzeLaedt) ? <Hinweis>Wird geladen …</Hinweis>
-            : !d.fuehrung && d.routeStand === 'fehler' ? <Hinweis>Keine Verbindung: Die Einsätze konnten nicht geladen werden.</Hinweis>
-              : !eintragen.length ? <div className="bv-notiz"><b>Nichts offen</b><p>Für alle Einsätze der letzten {GRENZEN.NACHTRAG_TAGE} Tage hast du schon einen Eintrag, oder es gab keine.</p></div>
-                : (
-                  <div className="bv-flaeche">
-                    {eintragen.map(k => (
-                      <div key={k.id} className="bv-z ez-mit-knopf">
-                        <span className={`ez-strich ${k.status}`} aria-hidden="true" />
-                        <span className="bv-tx"><b>{kurzTitel(k)}</b><small><span className="ez-zeit">{beginnAnzeige(k.beginn)}</span>{k.nummer && k.stichwort ? ` · Nr. ${k.nummer}` : ''}</small></span>
-                        {d.probeIds.has(k.id) && <span className="ez-marke probe">Probe</span>}
-                        <button type="button" className="ez-mini voll" onClick={() => oeffne('dabei', { id: k.id })}>Ich war dabei</button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+          {aufmacher}
 
-          <Abschnitt titel="Deine Einsätze" rechts={zeilen.length || undefined} />
-          {!geladen ? <Hinweis>Wird geladen …</Hinweis> : !zeilen.length
-            ? <div className="bv-notiz"><b>Noch keine Einträge</b><p>Tipp bei einem Einsatz auf „Ich war dabei“. Wer Einsätze verwaltet, bestätigt deine Zeit.</p></div>
-            : <EinsatzZeilen zeilen={zeilen} probe={d.probeIds} oeffne={id => oeffne('einsatz', { id, ...(d.fuehrung ? { teil: 'anwesenheit' } : {}) })} />}
+          {einsaetzeLaden ? <><AbKopf titel="Zum Eintragen" /><Hinweis>Wird geladen …</Hinweis></>
+            : einsaetzeFehler ? <><AbKopf titel="Zum Eintragen" /><Hinweis>Keine Verbindung: Die Einsätze konnten nicht geladen werden.</Hinweis></>
+              : reihen.eintragen === 'reihe' ? (
+                <Reihe titel="Zum Eintragen" zahl={m.zumEintragen.length}
+                  alle={{ n: m.zumEintragen.length, an: alleEintragen, setzen: setAlleEintragen, liste: () => m.zumEintragen.map(k => {
+                    const x = karteEintragen(k, istProbeK(k))
+                    const t = beginnTeile(k.beginn)
+                    return (
+                      <BuendelZeile key={k.id} vorn={<TagFeld wochentag={t?.wochentag} tag={t?.tag || '–'} />} titel={x.titel} unter={[t?.zeit ? `${t.zeit} Uhr` : '', x.zeile].filter(Boolean).join(' · ')}
+                        marke={x.marke ? <span className={`ez-marke ${x.ton === 'probe' ? 'probe' : 'offen'}`}>{x.marke}</span> : undefined}
+                        wert={eintragenBis(t) ? `bis ${eintragenBis(t)}` : undefined} wertStill label={x.label} onClick={() => oeffne('dabei', { id: k.id })} />
+                    )
+                  }) }}>
+                  {m.zumEintragen.slice(0, REIHE_MAX).map(k => <Karte key={k.id} k={karteEintragen(k, istProbeK(k))} onClick={() => oeffne('dabei', { id: k.id })} />)}
+                </Reihe>
+              ) : reihen.eintragen === 'leer' ? (
+                <><AbKopf titel="Zum Eintragen" /><p className="eza-leer">Nichts offen. Für alle Einsätze der letzten {GRENZEN.NACHTRAG_TAGE} Tage hast du schon einen Eintrag, oder es gab keine.</p></>
+              ) : null}
 
-          <Abschnitt titel="Stunden" />
-          <div className="bv-flaeche">
-            <button type="button" className="bv-z" onClick={() => oeffne('stunden', { jahr: String(jahr) })}>
-              <ZeilenSym n="stunden" />
-              <span className="bv-tx"><b>Deine Stunden</b><small>Je Jahr: bestätigt und offen, Einsätze, Atemschutz</small></span>
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          </div>
-          <Hinweis>Selbst eintragen geht bis {GRENZEN.NACHTRAG_TAGE} Tage nach dem Einsatz. Was du einträgst, sieht nur, wer Einsätze verwaltet.</Hinweis>
+          {!geladen ? <><AbKopf titel="Deine Einsätze" /><Hinweis>Wird geladen …</Hinweis></>
+            : reihen.deine === 'leer' ? (
+              <><AbKopf titel="Deine Einsätze" /><p className="eza-leer">Noch keine Einträge. Tipp bei einem Einsatz auf „Ich war dabei“. Wer Einsätze verwaltet, bestätigt deine Zeit.</p></>
+            ) : (
+              <Reihe titel="Deine Einsätze" zahl={zeilen.length}
+                alle={{ n: zeilen.length, an: alleDeine, setzen: setAlleDeine, liste: () => zeilen.map(zl => {
+                  const x = deineZeile(zl)
+                  return (
+                    <BuendelZeile key={x.id} vorn={<TagFeld wochentag={x.wochentag} tag={x.tag} />} titel={x.titel} unter={x.unter} aus={x.status === 'abgelehnt'}
+                      marke={<StandMarke status={x.status} selbst={x.selbst} probe={istProbeZ(zl)} />} onClick={() => zumEinsatz(x.id)} />
+                  )
+                }) }}>
+                {zeilen.slice(0, REIHE_MAX).map(zl => <Karte key={zl.einsatz_id} k={karteDeine(zl, istProbeZ(zl))} onClick={() => zumEinsatz(zl.einsatz_id)} />)}
+              </Reihe>
+            )}
+
+          <AbKopf titel="Stunden" />
+          <Buendel>
+            <BuendelZeile vorn={<ZeilenIcon><Sym n="stunden" /></ZeilenIcon>} titel="Deine Stunden" unter="je Jahr, bestätigt und offen"
+              wert={geladen ? stundenKurz(s.bestaetigtMs) : undefined} label={geladen ? `Deine Stunden: ${stundenKurz(s.bestaetigtMs)} Stunden ${jahr} bestätigt` : 'Deine Stunden'}
+              onClick={() => oeffne('stunden', { jahr: String(jahr) })} />
+          </Buendel>
+          <p className="eza-fuss">Was du einträgst, sieht nur, wer Einsätze verwaltet.</p>
         </>
       )}
     </Seite>
@@ -103,12 +158,8 @@ export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSi
 }
 
 // ── Ein Einsatz (Einsatzkraft) ───────────────────────────────────────────────
-
-function eintragZeile(e: EdAnwesenheit): string {
-  const fz = e.fahrzeug_id ? (e.fahrzeug_name || 'Fahrzeug') : (OHNE_FAHRZEUG.find(o => o.id === e.ohne_fahrzeug)?.name ?? '')
-  const v = zeitMs(e.von), b = zeitMs(e.bis)
-  return [zeitraumText(e.von, e.bis), fz, v !== null && b !== null && b > v ? dauerText(b - v) : ''].filter(Boolean).join(' · ')
-}
+// Entwurf A mit Tiefe: im Kopf Stand und Zeit als Textzeile, die eigenen Einträge als flache Zeilen mit Statusstrich
+// (wie die Anwesenheit der Führung), Fahrzeuge am Einsatz und Wege als Zeilen-Bündel.
 
 export function KraftEinsatz({ d, user, orgName, oeffne, zurueck, geheZu, id }: EzProps & { id: string }) {
   const eigene = d.eigene.filter(e => e.einsatz_id === id).sort((a, b) => (zeitMs(a.von) ?? 0) - (zeitMs(b.von) ?? 0))
@@ -129,70 +180,60 @@ export function KraftEinsatz({ d, user, orgName, oeffne, zurueck, geheZu, id }: 
   // Gruppenführer-Modus: wer hier ein Fahrzeug führt, trägt dessen Besatzung ein
   const fuehrer = d.einstellungen.modus === 'gruppenfuehrer' ? fuehrerEintrag(eigene, id, user?.id || '') : null
   const fuehrerFz = fuehrer ? d.fahrzeugeAlle.find(x => x.id === fuehrer.fahrzeug_id) : null
+  const bezugTag = tagVon(b)
+  const dabei = () => oeffne('dabei', { id })
   return (
     <Seite titel={kurzTitel(k)} unter={[k.nummer && k.stichwort ? `Nr. ${k.nummer}` : '', orgName].filter(Boolean).join(' · ')} zurueck={zurueck}
-      reiter={<div className="ez-kopfzeile">
-        {k.status && <span className="ez-pille">{STATUS_TEXT[k.status as EinsatzStatus] || k.status}</span>}
-        {beginnAnzeige(k.beginn) && <span className="ez-pille">{beginnAnzeige(k.beginn)}</span>}
-        {zeitpunktText(k.ende) && <span className="ez-pille">Ende {zeitpunktText(k.ende)}</span>}
-        {probe && <span className="ez-pille probe">Probe</span>}
-      </div>}>
+      reiter={<KopfMeta marken={[STATUS_TEXT[k.status as EinsatzStatus] || '']} probe={probe} zeit={zeitspanne(beginnTeile(k.beginn), k.ende)} />}>
       {probe && <ProbeBand />}
-      <Abschnitt titel={eigene.length > 1 ? 'Deine Einträge' : 'Dein Eintrag'} erst={!probe} rechts={eigene.length || undefined} />
-      {!eigene.length ? <div className="bv-notiz"><b>Noch kein Eintrag</b><p>{nochEintragen ? 'Warst du dabei? Dann trag dich ein.' : `Selbst eintragen ging bis ${GRENZEN.NACHTRAG_TAGE} Tage nach dem Einsatz. Bitte wende dich an jemanden, der Einsätze verwaltet.`}</p></div> : (
-        <div className="bv-flaeche">
-          {eigene.map(e => (
-            <button key={e.id} type="button" className="bv-z" onClick={() => oeffne('dabei', { id, eintrag: e.id })}>
-              <Strich status={zustand(e)} />
-              <span className="bv-tx">
-                <b>{funktionName(e.funktion)}{e.atemschutz ? ', unter Atemschutz' : ''}</b>
-                <small>{eintragZeile(e)}</small>
-                {zustand(e) === 'abgelehnt' && e.pruef_grund && <small>Grund: {e.pruef_grund}</small>}
-              </span>
-              <StandMarke status={zustand(e)} selbst={selbstBestaetigt(e)} />
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          ))}
-        </div>
-      )}
-      {nochEintragen && (
-        <div className="bv-flaeche" style={{ marginTop: 12 }}>
-          <button type="button" className="bv-z neu" onClick={() => oeffne('dabei', { id })}>
-            <Icon n="plus" /><span className="bv-tx"><b>{eigene.length ? 'Weitere Zeit eintragen' : 'Ich war dabei'}</b>{eigene.length > 0 && <small>Etwa eine zweite Schicht im selben Einsatz</small>}</span>
-          </button>
-        </div>
+      <AbKopf titel={eigene.length > 1 ? 'Deine Einträge' : 'Dein Eintrag'} zahl={eigene.length > 1 ? eigene.length : undefined} erst={!probe} />
+      {!eigene.length ? (
+        <>
+          <div className="bv-notiz"><b>Noch kein Eintrag</b><p>{nochEintragen ? 'Warst du dabei? Dann trag dich ein.' : `Selbst eintragen ging bis ${GRENZEN.NACHTRAG_TAGE} Tage nach dem Einsatz. Bitte wende dich an jemanden, der Einsätze verwaltet.`}</p></div>
+          {nochEintragen && <div className="eza-tun-zeile"><button type="button" className="eza-vor" onClick={dabei}><Icon n="plus" />Ich war dabei</button></div>}
+        </>
+      ) : (
+        <>
+          <Gruppe>
+            {eigene.map(e => {
+              const z = zustand(e)
+              const x = eigeneZeile(e, bezugTag)
+              return (
+                <PersonEintrag key={e.id} ton={z === 'offen' ? 'offen' : z === 'abgelehnt' ? 'aus' : 'ok'} name={x.titel} unter={x.unter}
+                  notiz={z === 'abgelehnt' && e.pruef_grund ? `Grund: ${e.pruef_grund}` : undefined}
+                  marke={STATUS_NAME[z]} zusatz={selbstBestaetigt(e) ? 'selbst bestätigt' : undefined}
+                  label={`${x.titel}, ${x.unter}, ${STATUS_NAME[z]}. Öffnen`} onClick={() => oeffne('dabei', { id, eintrag: e.id })} />
+              )
+            })}
+          </Gruppe>
+          {nochEintragen && <PlusWeg sym={<Icon n="plus" />} text="Weitere Zeit eintragen" unter="Etwa eine zweite Schicht im selben Einsatz" onClick={dabei} />}
+        </>
       )}
       {fuehrer && (
         <>
-          <Abschnitt titel="Besatzung" />
-          <div className="bv-flaeche">
-            <button type="button" className="bv-z akzent" onClick={() => oeffne('besatzung', { id })}>
-              <ZeilenSym n="person" />
-              <span className="bv-tx"><b>Besatzung eintragen</b><small>{fuehrerFz ? fahrzeugAnzeige(fuehrerFz) : (fuehrer.fahrzeug_name || 'Dein Fahrzeug')}: wen du einträgst, gilt sofort als bestätigt</small></span>
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          </div>
+          <AbKopf titel="Besatzung" />
+          <Buendel className="umbruch">
+            <BuendelZeile akzent vorn={<ZeilenIcon><Sym n="person" /></ZeilenIcon>} titel="Besatzung eintragen" onClick={() => oeffne('besatzung', { id })}
+              unter={`${fuehrerFz ? fahrzeugAnzeige(fuehrerFz) : (fuehrer.fahrzeug_name || 'Dein Fahrzeug')}: wen du einträgst, gilt sofort als bestätigt`} />
+          </Buendel>
         </>
       )}
       {(amEinsatz.fahrzeuge.length > 0 || amEinsatz.unbekannt.length > 0) && (
         <>
-          <Abschnitt titel="Fahrzeuge am Einsatz" rechts={amEinsatz.fahrzeuge.length + amEinsatz.unbekannt.length} />
+          <AbKopf titel="Fahrzeuge am Einsatz" zahl={amEinsatz.fahrzeuge.length + amEinsatz.unbekannt.length} />
           <FahrzeugeAmEinsatz fahrzeuge={amEinsatz.fahrzeuge} unbekannt={amEinsatz.unbekannt} />
         </>
       )}
       {gefahren && mitFahrzeug && (
         <>
-          <Abschnitt titel="Fahrtenbuch" />
-          <div className="bv-flaeche">
-            <button type="button" className="bv-z" onClick={() => geheZu(`/fahrzeuge?${new URLSearchParams({ seite: 'fahrt-neu', fz: mitFahrzeug.fahrzeug_id, einsatz: id })}`)}>
-              <ZeilenSym n="fahrzeug" />
-              <span className="bv-tx"><b>Ich bin gefahren</b><small>Die Fahrt mit {mitFahrzeug.fahrzeug_name || 'dem Fahrzeug'} ins Fahrtenbuch eintragen</small></span>
-              <Icon n="weiter" className="bv-pfeil" />
-            </button>
-          </div>
+          <AbKopf titel="Fahrtenbuch" />
+          <Buendel className="umbruch">
+            <BuendelZeile vorn={<ZeilenIcon><Sym n="fahrzeug" /></ZeilenIcon>} titel="Ich bin gefahren" unter={`Die Fahrt mit ${mitFahrzeug.fahrzeug_name || 'dem Fahrzeug'} ins Fahrtenbuch eintragen`}
+              onClick={() => geheZu(`/fahrzeuge?${new URLSearchParams({ seite: 'fahrt-neu', fz: mitFahrzeug.fahrzeug_id, einsatz: id })}`)} />
+          </Buendel>
         </>
       )}
-      <Hinweis>Offene Einträge kannst du ändern oder zurückziehen. Wer Einsätze verwaltet, bestätigt, korrigiert oder lehnt ab.</Hinweis>
+      <p className="eza-fuss">Offene Einträge kannst du ändern oder zurückziehen. Wer Einsätze verwaltet, bestätigt, korrigiert oder lehnt ab.</p>
     </Seite>
   )
 }
@@ -218,11 +259,12 @@ export function Stunden({ d, orgName, oeffne, ersetze, zurueck, jahr }: EzProps 
         <b>{jahr}</b>
         <button type="button" aria-label="Jahr danach" disabled={jahr >= jahre[jahre.length - 1]} onClick={() => ersetze('stunden', { jahr: String(jahr + 1) })}><Icon n="weiter" /></button>
       </div>
-      <div className="ez-zahlen">
-        <div><small>Bestätigt</small><b>{z(stundenKurz(s.bestaetigtMs))}</b><span>Stunden</span></div>
-        <div><small>Offen</small><b>{z(stundenKurz(s.offenMs))}</b><span>Stunden</span></div>
-        <div><small>Einsätze</small><b>{z(String(s.einsaetze))}</b><span>{s.einsaetzeOffen ? `dazu ${s.einsaetzeOffen} offen` : 'bestätigt'}</span></div>
-      </div>
+      <KopfZahlen zahlen={[
+        { wert: z(stundenKurz(s.bestaetigtMs)), name: 'Stunden' },
+        { wert: z(stundenKurz(s.offenMs)), name: 'Offen' },
+        { wert: z(String(s.einsaetze)), name: 'Einsätze' },
+      ]} />
+      {geladen && s.einsaetzeOffen > 0 && <KopfMeta marken={[]} zeit={`Dazu ${s.einsaetzeOffen === 1 ? 'ein Einsatz' : `${s.einsaetzeOffen} Einsätze`} mit offener Zeit`} />}
     </>
   )
   return (
@@ -235,11 +277,11 @@ export function Stunden({ d, orgName, oeffne, ersetze, zurueck, jahr }: EzProps 
               {s.ueberschneidungen.length > 0 && <p>Einträge überschneiden sich zeitlich ({s.ueberschneidungen.length}). Die Zeit zählt nur einmal.</p>}
             </div>
           )}
-          <Abschnitt titel={`Einsätze ${jahr}`} rechts={zeilen.length || undefined} erst={!(s.atemschutzEinsaetze > 0 || s.ueberschneidungen.length > 0)} />
+          <AbKopf titel={`Einsätze ${jahr}`} zahl={zeilen.length || undefined} erst={!(s.atemschutzEinsaetze > 0 || s.ueberschneidungen.length > 0)} />
           {!geladen ? <Hinweis>Wird geladen …</Hinweis> : !zeilen.length
             ? <div className="bv-notiz"><b>Keine Einträge {jahr}</b><p>In diesem Jahr hast du keine Einsatzzeiten eingetragen.</p></div>
             : <EinsatzZeilen zeilen={zeilen} oeffne={id => oeffne('einsatz', { id, ...(d.fuehrung ? { teil: 'anwesenheit' } : {}) })} />}
-          <Hinweis>Bestätigte und korrigierte Zeiten zählen, abgelehnte nicht. Gerechnet wird nach deutscher Zeit.</Hinweis>
+          <p className="eza-fuss">Bestätigte und korrigierte Zeiten zählen, abgelehnte nicht. Gerechnet wird nach deutscher Zeit.</p>
         </>
       )}
     </Seite>

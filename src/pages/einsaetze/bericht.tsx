@@ -2,16 +2,19 @@
 // Einsätze verwaltet (Owner 05.12.2026). Die volle Adresse steht nur hier; die Karte entsteht nur aus dem Bericht
 // und nur auf Tippen (kartenSuche: Straße, Hausnummer, PLZ, Ort; sonst nichts geht an OpenStreetMap).
 // Bis zum Umzug der alten Adressen (Skript adressen-umziehen) steht das alte Feld einsaetze.adresse hier zum Lesen.
+// Entwurf A mit Tiefe (Owner, 11.12.2026): Einsatzort als Aufmacher mit „Bearbeiten“, Zeiten als Zeilen-Bündel (am Tag
+// des Alarms nur die Uhrzeit, berichtZeiten in ansicht.ts), Lage und Maßnahmen als Blätter, Karte auf Tippen.
 import React, { useEffect, useRef, useState } from 'react'
 import { newId } from '../../lib/ids'
 import { kartenSuche, ortsText, planeBericht, pruefeBericht, BERICHT_ZEITEN } from '../../lib/einsatzdoku/bericht'
 import { istFehler, LAENGEN, type EdBericht } from '../../lib/einsatzdoku/typen'
 import { eingabeAlsPb, fuerEingabe } from '../../lib/einsatzdoku/zeit'
-import { Abschnitt, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
+import { Abschnitt, Feld, Hinweis, Leiste, Seite } from '../benutzer/bausteine'
 import { berichtZum, nichtEingerichtet, type Stand } from './daten'
 import { titel, type Einsatz } from './logik'
-import { zeitpunktText } from './rechnung'
-import { KeineVerbindung, NichtEingerichtet, type EzProps } from './teile'
+import { berichtZeiten } from './ansicht'
+import { KeineVerbindung, NichtEingerichtet, Sym, type EzProps } from './teile'
+import { AbKopf, Buendel, BuendelZeile, GrossAufmacher, ZeilenIcon } from './tiefe'
 
 const ZEIT_NAME: Record<string, string> = { ausgerueckt_am: 'Ausgerückt', eingetroffen_am: 'Eingetroffen', einsatzbereit_am: 'Einsatzbereit' }
 
@@ -42,53 +45,41 @@ export function BerichtTeil({ d, einsatz, oeffne }: EzProps & { einsatz: Einsatz
   const ort = ortsText(bericht)
   const suche = kartenSuche(bericht)
   const koordinaten = bericht && Number(bericht.breite) && Number(bericht.laenge) ? { breite: Number(bericht.breite), laenge: Number(bericht.laenge) } : null
-  const zeiten = [
-    ['Alarm', zeitpunktText(einsatz.alarm_am)],
-    ...BERICHT_ZEITEN.map(f => [ZEIT_NAME[f], zeitpunktText(bericht?.[f])]),
-    ['Ende', zeitpunktText(einsatz.ende_am)],
-  ].filter(([, w]) => !!w)
+  const zeiten = berichtZeiten({ alarm: einsatz.alarm_am, ende: einsatz.ende_am, bericht })
+  const bearbeiten = stand === 'ok'
+    ? <button type="button" className="eza-klein voll" onClick={() => oeffne('bericht', { id: einsatz.id })}>{bericht ? 'Bearbeiten' : 'Bericht anlegen'}</button>
+    : undefined
 
   return (
     <div className="ez-bericht">
       {stand === 'fehlt' && <NichtEingerichtet was="Der Einsatzbericht" oben />}
-      <Abschnitt titel="Einsatzort" erst={stand !== 'fehlt'} />
-      <div className="bv-notiz ez-ort">
-        {ort.zeile ? <><b>{ort.zeile}</b>{ort.zusatz && <p>{ort.zusatz}</p>}</>
-          : alt ? <><b>{alt}</b><p>Aus dem früheren Feld „Einsatzort“. Es zieht mit dem Umzug in den Bericht.</p></>
-            : <p>Noch kein Einsatzort eingetragen.</p>}
-        {ort.zeile && alt && alt !== ort.zeile && <p>Früher eingetragen: {alt}</p>}
-      </div>
+      <GrossAufmacher kicker="Einsatzort" klein label="Einsatzort"
+        gross={ort.zeile || alt || 'Noch kein Einsatzort'}
+        unter={ort.zeile ? (ort.zusatz || undefined) : alt ? 'Aus dem früheren Feld „Einsatzort“. Es zieht mit dem Umzug in den Bericht.' : undefined}
+        folge={stand === 'ok' ? {
+          text: bericht ? (bericht.bearbeitet_von_name ? `Zuletzt bearbeitet von ${bericht.bearbeitet_von_name}` : 'Bericht angelegt') : 'Noch kein Bericht',
+          zeile: 'Einsatzort, Zeiten, Lage, Maßnahmen',
+        } : undefined}
+        knopf={bearbeiten}>
+        {ort.zeile && alt && alt !== ort.zeile && <span className="eza-unter">Früher eingetragen: {alt}</span>}
+      </GrossAufmacher>
 
       {zeiten.length > 0 && <>
-        <Abschnitt titel="Zeiten" />
-        <div className="bv-flaeche">
-          <dl className="ez-angabe">{zeiten.map(([n, w]) => <React.Fragment key={n}><dt>{n}</dt><dd>{w} Uhr</dd></React.Fragment>)}</dl>
-        </div>
+        <AbKopf titel="Zeiten" />
+        <Buendel>{zeiten.map(z => <BuendelZeile key={z.name} titel={z.name} wert={z.wert} />)}</Buendel>
       </>}
 
-      {bericht?.lage && <><Abschnitt titel="Lage" /><div className="bv-notiz"><p>{bericht.lage}</p></div></>}
-      {bericht?.massnahmen && <><Abschnitt titel="Maßnahmen" /><div className="bv-notiz"><p>{bericht.massnahmen}</p></div></>}
+      {bericht?.lage && <><AbKopf titel="Lage" /><div className="bv-notiz"><p>{bericht.lage}</p></div></>}
+      {bericht?.massnahmen && <><AbKopf titel="Maßnahmen" /><div className="bv-notiz"><p>{bericht.massnahmen}</p></div></>}
 
-      {stand === 'ok' && (
-        <div className="bv-flaeche" style={{ marginTop: 16 }}>
-          <button type="button" className="bv-z akzent" onClick={() => oeffne('bericht', { id: einsatz.id })}>
-            <span className="bv-tx"><b>{bericht ? 'Bericht bearbeiten' : 'Bericht anlegen'}</b><small>Einsatzort, Zeiten, Lage, Maßnahmen</small></span>
-            <Icon n="weiter" className="bv-pfeil" />
-          </button>
-        </div>
-      )}
-      {bericht?.bearbeitet_von_name && <Hinweis>Zuletzt bearbeitet von {bericht.bearbeitet_von_name}.</Hinweis>}
-
-      <Abschnitt titel="Karte" />
+      <AbKopf titel="Karte" />
       {karte ? <Karte suche={suche} koordinaten={koordinaten} zeichnung={einsatz.karte_geojson} /> : (
-        <div className="bv-flaeche">
-          <button type="button" className="bv-z" onClick={() => setKarte(true)}>
-            <span className="bv-tx"><b>Karte öffnen</b><small>{koordinaten ? 'Zeigt den Einsatzort aus dem Bericht' : suche ? 'Sucht Straße, Hausnummer, PLZ und Ort bei OpenStreetMap' : 'Ohne Ort im Bericht nur die Übersicht'}</small></span>
-            <Icon n="weiter" className="bv-pfeil" />
-          </button>
-        </div>
+        <Buendel className="umbruch">
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="karte" /></ZeilenIcon>} titel="Karte öffnen" onClick={() => setKarte(true)}
+            unter={koordinaten ? 'Zeigt den Einsatzort aus dem Bericht' : suche ? 'Sucht Straße, Hausnummer, PLZ und Ort bei OpenStreetMap' : 'Ohne Ort im Bericht nur die Übersicht'} />
+        </Buendel>
       )}
-      <Hinweis>Den Bericht und den Einsatzort sieht nur, wer Einsätze verwaltet.</Hinweis>
+      <p className="eza-fuss">Den Bericht und den Einsatzort sieht nur, wer Einsätze verwaltet.</p>
     </div>
   )
 }

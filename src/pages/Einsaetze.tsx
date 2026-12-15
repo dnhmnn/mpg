@@ -11,6 +11,9 @@
 // bericht&id, anwesenheit&id (Eintrag prüfen), dabei&id(&eintrag|&fuer=1&person&protokoll=1), besatzung&id, meine,
 // stunden&jahr, uebersicht&jahr(&person), einstellungen. Rechnung in src/lib/einsatzdoku/ und
 // src/pages/einsaetze/rechnung.ts, Stile EZ_CSS.
+// Entwurf A mit Tiefe (Owner, 11.12.2026: „A sehr deutlich“): Aufmacher, Reihen mit Karten, Tiefe Ton in Ton; nur unter
+// der Klasse .eza an diesem Rahmen (display: contents), Stile EZA_CSS, Bausteine einsaetze/tiefe.tsx, Rechnung einsaetze/start.ts
+// (Startseiten) und einsaetze/ansicht.ts (Einsatz mit Reitern und Unterseiten: Kopfzeile, Stärke, Fahrzeuge, Personen).
 import React, { useLayoutEffect } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -19,7 +22,7 @@ import { rechteVon } from '../lib/einsatzdoku/rechte'
 import { berlinTeile } from '../lib/einsatzdoku/zeit'
 import { Hinweis, Seite, Toast } from './benutzer/bausteine'
 import { BV_CSS } from './benutzer/stil'
-import { EZ_CSS } from './einsaetze/stil'
+import { EZ_CSS, EZA_CSS } from './einsaetze/stil'
 import { useEinsatzDaten } from './einsaetze/daten'
 import { AlarmSeite, Formular, Liste } from './einsaetze/fuehrung'
 import { Detail, TEILE, type Teil } from './einsaetze/detail'
@@ -32,7 +35,7 @@ import { EinstellungenSeite } from './einsaetze/einstellungen'
 import type { EzProps } from './einsaetze/teile'
 import Zwischenschirm from '../components/Zwischenschirm'
 
-const STIL = BV_CSS + EZ_CSS
+const STIL = BV_CSS + EZ_CSS + EZA_CSS
 const scrollOben = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0 }
 
 function jahrAus(roh: string | null): number {
@@ -70,9 +73,11 @@ export default function Einsaetze() {
   if (!r.fuehrung && !r.zugang) {
     return (
       <><style>{STIL}</style>
-        <Seite titel="Einsätze" unter={orgName} zurueck={() => navigate('/hub')} zurueckLabel="Zurück zur Übersicht">
-          <Hinweis oben>Für die Einsätze fehlt dir der Zugang. Die Leitung kann ihn in der Benutzerverwaltung geben.</Hinweis>
-        </Seite>
+        <div className="eza">
+          <Seite titel="Einsätze" unter={orgName} zurueck={() => navigate('/hub')} zurueckLabel="Zurück zur Übersicht">
+            <Hinweis oben>Für die Einsätze fehlt dir der Zugang. Die Leitung kann ihn in der Benutzerverwaltung geben.</Hinweis>
+          </Seite>
+        </div>
       </>
     )
   }
@@ -125,7 +130,7 @@ export default function Einsaetze() {
   return (
     <>
       <style>{STIL}</style>
-      {inhalt}
+      <div className="eza">{inhalt}</div>
       {d.meldung && <Toast text={d.meldung.text} fehler={d.meldung.fehler} hoch={mitLeiste} onClose={() => d.setMeldung(null)} />}
     </>
   )

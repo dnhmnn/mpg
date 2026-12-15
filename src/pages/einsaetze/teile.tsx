@@ -1,12 +1,12 @@
-// Gemeinsame Teile der App Einsätze: Eigenschaften der Seiten, Symbole, Marken und Striche für Einsatzzeiten,
-// ruhige Hinweise „noch nicht eingerichtet“, Herkunft (FE2, Probe) und Fahrzeuge am Einsatz.
+// Gemeinsame Teile der App Einsätze: Eigenschaften der Seiten, Symbole, Marken für Einsatzzeiten, ruhige Hinweise
+// „noch nicht eingerichtet“, Herkunft (FE2, Probe) und Fahrzeuge am Einsatz (als Zeilen-Bündel, tiefe.tsx).
 import React from 'react'
-import { selbstBestaetigt, zustand } from '../../lib/einsatzdoku/anwesenheit'
 import type { EdRechte } from '../../lib/einsatzdoku/rechte'
-import type { AnwesenheitStatus, EdAnwesenheit } from '../../lib/einsatzdoku/typen'
+import type { AnwesenheitStatus } from '../../lib/einsatzdoku/typen'
 import type { User } from '../../types'
 import type { EinsatzDaten } from './daten'
-import { herkunftMarke, vomGruppenfuehrer, type AmEinsatz } from './rechnung'
+import { herkunftMarke, type AmEinsatz } from './rechnung'
+import { Buendel, BuendelZeile, ZeilenIcon } from './tiefe'
 
 export interface EzProps {
   d: EinsatzDaten
@@ -25,11 +25,6 @@ export interface EzProps {
 
 export const STATUS_NAME: Record<AnwesenheitStatus, string> = { offen: 'Offen', bestaetigt: 'Bestätigt', korrigiert: 'Korrigiert', abgelehnt: 'Abgelehnt' }
 
-/** Strich links an einer Zeile nach dem Stand der Einsatzzeit */
-export function Strich({ status }: { status: AnwesenheitStatus | string }) {
-  return <span className={`ez-strich ${status}`} aria-hidden="true" />
-}
-
 /**
  * Marke rechts: Stand, dazu „selbst bestätigt“, wenn die Führungskraft ihre eigene Zeit bestätigt hat, und „vom
  * Gruppenführer eingetragen“ (Quelle am Eintrag, setzt der Server)
@@ -43,10 +38,6 @@ export function StandMarke({ status, selbst, gf, probe }: { status: AnwesenheitS
       {gf && <span className="ez-marke gf">vom Gruppenführer eingetragen</span>}
     </span>
   )
-}
-
-export function EintragMarke({ e }: { e: Partial<EdAnwesenheit> }) {
-  return <StandMarke status={zustand(e)} selbst={selbstBestaetigt(e)} gf={vomGruppenfuehrer(e)} />
 }
 
 /** Herkunft eines Einsatzes als kleine Marke: „FE2“ oder „Probe“ (sonst nichts). */
@@ -70,22 +61,16 @@ export function ProbeBand({ text }: { text?: string }) {
  * zuordenbare Namen aus dem Alarm stehen als Text darunter.
  */
 export function FahrzeugeAmEinsatz({ fahrzeuge, unbekannt, leer }: { fahrzeuge: AmEinsatz[]; unbekannt: string[]; leer?: string }) {
-  if (!fahrzeuge.length && !unbekannt.length) return leer ? <div className="bv-flaeche"><div className="ez-leer">{leer}</div></div> : null
+  if (!fahrzeuge.length && !unbekannt.length) return leer ? <p className="eza-leer">{leer}</p> : null
+  const sym = <ZeilenIcon><Sym n="fahrzeug" /></ZeilenIcon>
   return (
-    <div className="bv-flaeche">
+    <Buendel className="umbruch">
       {fahrzeuge.map(f => (
-        <div key={f.id} className="bv-z">
-          <ZeilenSym n="fahrzeug" />
-          <span className="bv-tx ez-fahrzeug-am"><b>{f.funkrufname || f.name}</b>{f.funkrufname && f.name && f.funkrufname.toLowerCase() !== f.name.toLowerCase() && <small>{f.name}</small>}</span>
-        </div>
+        <BuendelZeile key={f.id} vorn={sym} titel={f.funkrufname || f.name}
+          unter={f.funkrufname && f.name && f.funkrufname.toLowerCase() !== f.name.toLowerCase() ? f.name : undefined} />
       ))}
-      {unbekannt.map(n => (
-        <div key={`t:${n}`} className="bv-z">
-          <ZeilenSym n="fahrzeug" />
-          <span className="bv-tx ez-fahrzeug-am"><b>{n}</b><small>Aus dem Alarm, keinem Fahrzeug zugeordnet</small></span>
-        </div>
-      ))}
-    </div>
+      {unbekannt.map(n => <BuendelZeile key={`t:${n}`} vorn={sym} titel={n} unter="Aus dem Alarm, keinem Fahrzeug zugeordnet" />)}
+    </Buendel>
   )
 }
 
@@ -129,7 +114,3 @@ export function Sym({ n }: { n: SymName }) {
   return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{p[n]}</svg>
 }
 
-/** Zeilen-Symbol (Weg zu einer Unterseite) */
-export function ZeilenSym({ n }: { n: SymName }) {
-  return <span className="ez-z-icon"><Sym n={n} /></span>
-}
