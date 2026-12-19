@@ -25,7 +25,10 @@
 //      (Routen aus einsatzdoku.pb.js geladen, samt einsatzdoku-server.js und einsatzdoku-regeln.js),
 //   8. GET /api/responda/einsatzdoku/einstellungen ohne Anmeldung liefert 401 MIT grund "nicht_angemeldet", und der
 //      FE2-Eingang GET /api/responda/alarm/<unbekannter Schlüssel> liefert 403 { ok: false, grund: "schluessel" }
-//      (Paket 2 der Einsatzdokumentation: Einstellungen, Alarm-Eingang).
+//      (Paket 2 der Einsatzdokumentation: Einstellungen, Alarm-Eingang),
+//   9. GET /api/collections/organizations/records?filter=patients_via_organization_id.id != "" ohne Anmeldung liefert
+//      400 MIT grund "patientenpfad" (Filter über Verweise auf Patientendaten, pb_hooks/patientenzugang.pb.js, Punkt 2;
+//      der Hook lehnt vor der Abfrage ab, auch ohne die Sammlungen).
 // Nie gegen den echten Server: das Verzeichnis ist neu und wird danach gelöscht.
 
 import { spawn, execFileSync } from 'node:child_process'
@@ -126,7 +129,12 @@ else {
               const alb = await al.json().catch(() => null)
               if (es.status !== 401 || !esb || esb.grund !== 'nicht_angemeldet') ende(1, `GET /api/responda/einsatzdoku/einstellungen: ${es.status} ${JSON.stringify(esb)} (Paket 2 nicht geladen?)`)
               else if (al.status !== 403 || !alb || alb.ok !== false || alb.grund !== 'schluessel') ende(1, `GET /api/responda/alarm/<Schlüssel>: ${al.status} ${JSON.stringify(alb)} (FE2-Eingang nicht geladen?)`)
-              else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt, Einsatzdokumentation und FE2-Eingang sind geladen.`)
+              else {
+                const vf = await fetch(`${B}/api/collections/organizations/records?filter=${encodeURIComponent('patients_via_organization_id.id != ""')}`)
+                const vfb = await vf.json().catch(() => null)
+                if (vf.status !== 400 || !vfb || vfb.grund !== 'patientenpfad') ende(1, `Verweis-Filter auf Patientendaten: ${vf.status} ${JSON.stringify(vfb)} (patientenzugang.pb.js ohne Punkt 2?)`)
+                else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt, Einsatzdokumentation, FE2-Eingang und die Sperre für Verweis-Filter auf Patientendaten sind geladen.`)
+              }
             }
           }
         }
