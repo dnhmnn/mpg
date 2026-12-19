@@ -1,0 +1,224 @@
+# Sanitätsdienst: Plan (wiederhergestellt am 19.12.2026)
+
+Die Fassung 2 vom 14./15.12.2026 ging bei einem Rechnerwechsel verloren. Diese Fassung ist aus dem Gespräch
+mit dem Owner wiederhergestellt: Entscheidungen, Kurzfassung, Zugang, Ersteinschätzung, Regulatorik, Pakete und
+Fragen stehen wörtlich oder sinngemäß wie dort. Was hier fehlt, wird beim Bauen aus dem Code und diesen Grundsätzen
+abgeleitet, nicht erfunden; Lücken als Frage an den Owner.
+
+## Vorhaben (Owner, 14.12.2026)
+
+„Für die Sanitätsdienste so ein System, wo man wie z. B. auch in der Notaufnahme die Patientenverwaltung vornehmen
+kann, mit Triage-Management, Dokumentation wie in der Patientendoku mit dem gleichen Formular und ein
+Übersichtsdashboard, wo man freie/belegte Betten sowie die wichtigsten Infos vom Patienten sieht.“
+
+## Entscheidungen des Owners (fest)
+
+14.12.2026:
+- 5 Stufen wie in der Notaufnahme: Rot SOFORT, Orange SEHR DRINGEND, Gelb DRINGEND, Grün NORMAL, Blau NICHT
+  DRINGEND. Je Stufe eine Ziel-Wartezeit, die die Organisation einstellt, dazu Erinnerung an die Nachsichtung. Die
+  Stufe setzt **immer der Mensch**; Responda schlägt keine vor, rechnet keine aus, nutzt keine KI. Kein Nachbau
+  geschützter Systeme, kein Name eines lizenzierten Systems.
+- Plätze (Liegen, Stühle, Beobachtung) aus einer Vorlage je Standort (Sanitätswache, UHS), beim Dienst übernehmen und
+  anpassen.
+- Tafel: Initialen, Alter, Stufe (immer auch als Wort), kurze Beschwerde, Zeit seit Aufnahme, Platz, Stand. Der volle
+  Name erst beim Antippen.
+- Zugriff: wer beim Dienst eingetragen ist (präzisiert am 15.12.: Dienstliste, siehe F1).
+
+15.12.2026:
+- F1 eigene **Dienstliste**, bestätigt von Führung, Leitung oder Leitung der Stelle. „Ich war dabei“
+  (`einsatz_anwesenheit`) und `einsatz_personen` geben nie Zugang (dort trägt sich jeder selbst ein bzw. jedes
+  Protokoll mit der Nummer trägt jemanden ein).
+- Entwürfe (Tafel, Bildschirm der Stelle, Aufnahme, Patient, Einrichten, Stelle eröffnen) so bauen.
+- Alle übrigen Empfehlungen F2–F10, F12–F14 übernommen; Wortlaut der neuen Verbleib-Werte stimmt der Owner später mit
+  der ärztlichen Leitung ab.
+
+17.12.2026 (ersetzt F11 „Ampel überall abbauen“):
+- „Die Ampel ist schon sinnvoll, vielleicht wäre es gut, wenn man das mit dem Alter verknüpft, also dass das dann von
+  Rot bis Grün anzeigt.“ Auf Nachfrage: **Responda bringt Werte mit** (Vorgabewerte je Altersgruppe aus
+  veröffentlichten Quellen; die ärztliche Leitung kann sie später anpassen, in „Ziele und Takte“, P6).
+- Zugesagt: ohne bekanntes Alter keine Farbe (nur Eingabeprüfung „ungewöhnlich, bitte prüfen“ bei unmöglichen Werten
+  oder Zahlendrehern); Farbe immer mit Wort, nie allein; im Sanitätsdienst kein Einfluss auf Stufe oder Reihenfolge der
+  Tafel. MDR-Einordnung vor dem ersten echten Dienst fachkundig klären.
+
+19.12.2026: Reihenfolge P1 → P3 → P2; Zwischenstände auf dem Arbeitszweig `claude/sanitaetsdienst` sichern (Netlify
+veröffentlicht nur `main`; auf `main` nur nach „Pushen“).
+
+## Kurzfassung
+
+- Neue App **„Sanitätsdienst“** (Modul `sanitaetsdienst`, Pfad `/sanitaetsdienst`). Je Einsatz eine oder mehrere
+  **Behandlungsstellen** (z. B. UHS Marktplatz, Sanitätswache). Ihre Plätze kommen aus einer **Standort-Vorlage**.
+  Aufnehmen geht mit einem Tipp (nur die Fallnummer ist Pflicht, Nummer und Zeit setzt der Server), der Rest später.
+- Während des Dienstes liegen Patientendaten nur in gesperrten Sammlungen `sanitaet_*`, erreichbar nur über Routen.
+  Das Protokoll in `patients` entsteht beim **Abschluss**; spätestens 24 h nach dem Ende des Zugangs legt es der Server
+  selbst an („nicht abgeschlossen“). `patients` bekommt kein neues Feld und keinen neuen Status, nur einen
+  Server-Schlüssel `sanitaetsdienst` im payload (Verlauf mit Notizen und wer geschrieben hat).
+- **Voraussetzung:** Punkt 2 geschlossen (P1).
+- Dokumentiert wird mit **demselben Formular** (`src/pages/public/doku/Doku.tsx`) im neuen Modus „Fall“. Listen
+  (Maßnahmen, Verlauf) werden Eintrag für Eintrag zusammengeführt, abgeleitete Felder danach neu gerechnet. Vorher
+  bekommen die Listen des Formulars zufällige Kennungen (P3).
+- Der große Bildschirm ist ein **gekoppeltes Gerät der Stelle** (Code der Stellenleitung), keine persönliche
+  Anmeldung. Er sieht nur die Tafel dieser Stelle und auf Antippen den Namen (ohne Geburtsdatum, schließt nach 30 s,
+  protokolliert; PIN davor wählbar je Organisation).
+- Erinnerungen in **jedem** Stand (wartet, Behandlung, Beobachtung, Transport), ruhig, ohne Ton und ohne Push.
+
+## 1. Ablauf
+
+- **Einrichten:** Standort-Vorlagen (Bereiche und Plätze). Die ärztliche Leitung trägt Ziel-Wartezeiten, Takte und die
+  MANV-Schwelle ein und bestätigt sie (`bestaetigt_von`). Responda gibt keine Zahlen vor; ohne Bestätigung lässt sich
+  keine Stelle eröffnen.
+- **Dienst:** Der Dienst ist ein Einsatz. Darin wird eine Behandlungsstelle eröffnet: Vorlage kopieren und anpassen,
+  Ende ist Pflicht. Kein Probealarm (an Proben gibt es keine Stellen).
+- **Dienstliste:** Zugang nur nach Bestätigung, auch vorab planbar. Die Leitung der Stelle ernennen nur Führung oder
+  Leitung.
+- **Aufnehmen:** Pflicht ist nur der Tipp. Wahlweise: Kennzeichen, Name, Initialen oder „unbekannt“; Alter in Jahren
+  oder Monaten, auch „geschätzt“; Kurzbeschwerde (Freitext, kein Katalog), Stufe, Platz; „Angekommen um …“ (höchstens
+  3 h zurück); ein leiser Hinweis auf ähnliche Fälle (nur Initialen, Alter, Zeit; nie Zustand).
+- **Einschätzen und Nachsehen:** nur am Fall auf dem persönlichen Gerät („Nachgesehen, unverändert“ mit „Rückgängig“;
+  „Neu einschätzen“ ohne Vorwahl).
+- **Weiter am Fall:** Platz (Verlegen), Stand, Zuständigkeit und Übergabe im Team, Protokoll im selben Formular,
+  Übergabe an den Rettungsdienst, Verbleib (mit neuen Werten wie „verstorben“, „an Sorgeberechtigte“, „an die
+  Polizei“, unter 18 „an wen?“; „Behandlung/Transport abgelehnt“).
+- **Abschluss:** Das Protokoll entsteht in `patients` (genau eins). Unterschrift nur mit dem Abschluss. Nach 24 h ohne
+  Abschluss legt der Server es an („nicht abgeschlossen“).
+- **Storno:** nur bei leerer Doku (mit Doku: Leitung oder ärztliche Leitung).
+- **Viele zugleich:** ab der MANV-Schwelle ein ruhiges Band; Aufnahme dann standardmäßig nur mit Kennzeichen und Platz.
+- **Kleine Hilfeleistung** (F10): Bagatellen mit kleiner Pflichtkarte im selben Formular, nur ohne Messwert und ohne
+  erweiterte Maßnahme; „nicht erhoben“ als ausdrückliche Angabe.
+
+## 2. Datenmodell (Überblick)
+
+Gesperrte Sammlungen (alle API-Regeln null), nur über Routen unter `/api/responda/sanitaet/`:
+`sanitaet_standorte`, `sanitaet_einstellungen`, `sanitaet_stellen`, `sanitaet_dienstliste`, `sanitaet_faelle`,
+`sanitaet_dokus`, `sanitaet_verlauf` (unveränderlich), `sanitaet_zugriffe` (unveränderlich), `sanitaet_bildschirme`.
+Verweise als Text-Kennung mit Kopie des Namens (wie in der Einsatzdoku). Einsatznummer im Fall gesperrt. Ein Einsatz
+mit offenen Stellen lässt sich nicht löschen, abschließen oder umnummerieren.
+
+## 3. Zugriff
+
+### 3.2 Wann jemand Zugang hat (alle Bedingungen)
+1. Konto aktiv, nicht abgelaufen, keine Teilnehmenden, eigene Organisation, Modul frei.
+2. Ein Eintrag mit Status `aktiv` in der Dienstliste dieses Einsatzes, `wirksam_ab` erreicht. Bestätigt hat ihn die
+   Führung (`einsaetze`), die Leitung (`admin`) oder eine Person, die **beim Bestätigen** selbst als `leitung` aktiv in
+   der Liste stand (`bestaetigt_als`, festgeschrieben). Wird diese Leitung später ausgetragen, bleiben ihre
+   Bestätigungen gültig. Die Rolle `leitung` vergeben nur Führung oder Leitung.
+3. Der Einsatz ist „aktiv“ und keine Probe.
+4. Eine Stelle des Einsatzes ist `offen`, und es gilt eins von beiden: jetzt höchstens 60 min nach ihrem `bis`, oder an
+   der Stelle ist ein Fall anwesend (Stand nicht `beendet`/`storniert`) und jetzt höchstens 12 h nach `bis`. Die Tafel
+   zeigt ab `bis` „Dienst überzogen: 3 Patienten anwesend. Verlängern oder Verbleib eintragen“.
+
+### 3.3 Wer was darf
+| Wer | Tafel | Name, Verlauf, Doku | Aufnehmen, einschätzen, dokumentieren | Stelle und Dienstliste |
+|---|---|---|---|---|
+| Aktiv in der Dienstliste (Helfer) | ja | ja | ja | eigene Anfrage, eigene Fälle übergeben |
+| Aktiv mit Rolle `leitung` | ja | ja | ja | Plätze, Ende (begrenzt), Helfer eintragen und bestätigen, Storno bei leerer Doku, Bildschirm koppeln, Stelle beenden |
+| Führung (`einsaetze`), nicht in der Liste | ja (alle laufenden Dienste) | nein; trägt sich bei Bedarf selbst ein, protokolliert | nein | ja, alles, auch Leitung der Stelle ernennen |
+| Ärztliche Leitung (`patienten`), Leitung (`admin`) | ja | ja, auch nach dem Dienst | nur mit Eintrag in der Liste | Leitung ja; beide: Storno mit Doku, offene Fälle übernehmen |
+| Zuständig ohne Abschluss (Nachlauf) | nein | nur diese Fälle, 24 h nach Ende des eigenen Zugangs | nur diese Fälle abschließen | nein |
+| Gekoppelter Bildschirm | nur Tafel dieser Stelle | nur Name auf Antippen (30 s) | nein | nein |
+| Supervisor | nur in der eigenen Organisation wie Leitung; nie Absender, kann nie abschließen | | | |
+
+Ziele und Takte stellen Leitung und `patienten` ein, Standorte Leitung und Führung. Kein neues Recht nötig.
+
+### 3.4 Ende, Verlängern, Austragen
+- Austragen `normal`: Zugang endet sofort; Nachlauf für eigene zugeordnete Fälle bleibt. Austragen `entzogen`
+  (Führung, Leitung): endet auch den Nachlauf. Vorher Übergabe der eigenen Fälle. Die letzte Leitung der offenen Stelle
+  lässt sich nur mit Nachfolge austragen.
+- Verlängern: Leitung der Stelle je Schritt höchstens 4 h und höchstens bis `von` + 24 h; darüber nur Führung oder
+  Leitung (höchstens 7 Tage ab `von`). Jedes Verlängern in den Verlauf. Ab 30 min vor `bis` Hinweis auf der Tafel.
+- Nachlauf: nur ausdrücklich zugeordnete Fälle (zuständig oder „ich schließe ab“), höchstens 10 je Person, 24 h nach
+  Ende des eigenen Zugangs. Danach Überführung durch den Takt.
+
+### 3.5 Zugriffsprotokoll
+Ohne Flut: höchstens ein Eintrag je Person und Fall in 10 min; das Aufdecken eines Namens immer. Nie Inhalte im Log.
+
+## 4. Ersteinschätzung
+
+| Kennung | Wort (vorn) | Farbe | Ziel-Wartezeit | Nachsichtung, solange wartend oder Transport |
+|---|---|---|---|---|
+| `rot` | SOFORT | rot | Organisation | Organisation |
+| `orange` | SEHR DRINGEND | orange | Organisation | Organisation |
+| `gelb` | DRINGEND | gelb | Organisation | Organisation |
+| `gruen` | NORMAL | grün | Organisation | Organisation |
+| `blau` | NICHT DRINGEND | blau | Organisation | Organisation |
+| leer | NOCH NICHT EINGESCHÄTZT | grau (gestrichelt) | Ersteinschätzung binnen (Organisation) | |
+
+Dazu je Organisation: Takt „in Behandlung, zuletzt gesehen“ und Takt „Beobachtung“.
+- Wort vor Farbe überall. Die Stufen werden nie auf MANV-Sichtungskategorien abgebildet.
+- **Keine vorbelegten Zahlen** (F13): Felder „von der ärztlichen Leitung festzulegen“. Technische Grenzen: Ziel
+  0–480 min, Nachsichtung, Behandlung und Beobachtung 5–240 min, Ersteinschätzung 1–60 min.
+- Rechnung (rein, Zwilling mit Prüffällen): Ankunft = `ankunft_angegeben`, sonst `erfasst_am`. Wartezeit von der
+  Ankunft bis `behandlung_ab`, sonst bis jetzt. Ziel überschritten: Wartezeit größer als das Ziel der aktuellen Stufe.
+  Erinnerung je Stand (Bezug `letzte_sichtung_am`): `wartet` Takt der Stufe (ohne Stufe: Ersteinschätzung binnen Frist
+  ab Ankunft), `behandlung` Takt „zuletzt gesehen“, `beobachtung` Takt „Beobachtung“, `transport` Takt der Stufe,
+  `beendet`/`storniert` keine. Prüffall über alle Stände × alle Stufen (auch leer). Wartebereich sortiert nach der vom
+  Menschen gesetzten Stufe und der Wartezeit; Messwerte spielen nie eine Rolle.
+- Anzeige ohne Alarm: „Jetzt fällig“ als Text („Ziel 60 min, wartet 64 min“); Dauern immer mit Einheit („42 min“,
+  „1 h 12 min“); kein Blinken, kein Ton, kein Push. Responda alarmiert nie.
+- Keine Vorschläge: keine Vorbelegung einer Stufe, keine Rechnung aus Beschwerde, Alter oder Vitalwerten, kein Katalog
+  von Leitsymptomen, keine Diskriminatoren, keine Flussdiagramme, kein lizenziertes System, keine KI.
+- MANV-Schwelle (F12): Zahl und Text je Organisation; ruhiges Band; Responda übernimmt keine Sichtung.
+
+## 5. Regulatorik und Datenschutz
+
+- Reine Verwaltung und Dokumentation ist kein Medizinprodukt (MDCG 2019-11); Software, die Daten zum Nutzen einzelner
+  Patienten auswertet, schon (MDR Regel 11, mindestens IIa). Die **Vitalwert-Ampel nach Alter** (Entscheidung
+  17.12.2026) ist eine solche Auswertung: vor dem ersten echten Dienst fachkundig klären, ob CE-Kennzeichnung nötig ist.
+  Die Ersteinschätzung bleibt Verwaltung (Mensch setzt, Responda speichert, Zeiten gegen Ziele der Organisation).
+- Nie: Stufe berechnen oder vorschlagen; nach Messwerten sortieren oder Transporte priorisieren; Scores automatisch
+  rechnen; Verschlechterung erkennen; KI; Werbung als „Triage-System“ oder Entscheidungshilfe.
+- Zweckbestimmung: „Verwaltet und dokumentiert Patienten im Sanitätsdienst; trifft und unterstützt keine Entscheidung
+  über die Ersteinschätzung. Das Verfahren legt die Organisation fest und schult es.“
+- Datenschutz: Art. 9 DSGVO; Zweckbindung (keine Auswertung je Helfer); Tafel mit Initialen; Name nur auf Antippen,
+  protokolliert; Push, Log und KI bekommen nichts. Löschen (F4): Protokoll wie heute; Arbeitsdaten je Fall 30 Tage
+  nach Überführung oder Storno; Zugriffe, Dienstliste, Bildschirme 1 Jahr; Statistik nur anonym je Stelle.
+- Gerät: Entwurf und Tafel-Stand verschlüsselt, an Person gebunden (24 h bzw. 6 h); Warteschlange an Person und Einsatz
+  gebunden, höchstens 24 h.
+
+## 6. Oberfläche (nach den Entwürfen vom 15.12.2026)
+
+Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätze: `tiefe.tsx`, `EZA_CSS`).
+- **Tafel** (Telefon eine Spalte: Jetzt fällig, Wartebereich, Plätze als Kacheln je Bereich, Protokoll offen; ab 900 px
+  zwei Spalten, rechts die Plätze). Zahlen im Kopf: anwesend, wartet, Plätze frei; „Dienst bis 22:00“.
+- **Bildschirm der Stelle** (quer, eine Spalte je Bereich und eine für den Wartebereich, große Uhr; Name auf Antippen).
+- **Aufnehmen** (oben „Nur Nummer“, dann freiwillige Felder, Stufe untereinander, nur freie Plätze).
+- **Patient** (Nachsichtung, Neu einschätzen ohne Vorwahl, Name zeigen, Platz und Stand, Verlauf, Beenden als Blatt).
+- **Einrichten:** Standort-Vorlage; Ziele und Takte (leer, bis die ärztliche Leitung einträgt); Stelle eröffnen.
+- Stufenfarben (Funktionsfarben, immer mit Wort vorn; linke Kante einer Zeile trägt nur die Stufe):
+  Sofort Rot `#c4161c` (Schrift weiß), Sehr dringend Orange `#ef7d1a` (dunkel), Dringend Gelb `#f5c518` (dunkel),
+  Normal Grün `#1a7a3a` (weiß), Nicht dringend Blau `#1c5fb8` (weiß), noch nicht eingeschätzt gestrichelt ohne Farbe.
+  Getrennt von den Statusfarben der App.
+
+## 7. Pakete
+
+| Paket | Inhalt |
+|---|---|
+| P1 Punkt 2 | Regeln `patients`/`access_logs` härten (Skript mit Sicherung), Filter über Verweise sperren, PatientView ohne eigenes `access_logs`, Einsätze-Detail nur mit `fields` |
+| P2 Rechenkern | `src/lib/sanitaet/` (stufen, einstellungen, fristen, plaetze, zugang, fall, anzeige, aehnlich, vorbelegung, aufbewahrung, manv) + Zwilling `pb_hooks/sanitaet-regeln.js`, Prüffälle mit Gleichlauf |
+| P3 Formular-Vorarbeit | Vitalwert-Ampel nach Alter (eine Rechnung für alle Stellen), Kennungen in Listen, Zusammenführen |
+| P4 Server | `sanitaet.pb.js`, Routen, Takt, Bildschirm-Kopplung, Einrichtungsskript, Doku |
+| P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte |
+| P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte (auch Anpassen der Ampelwerte), Stelle eröffnen, Dienstliste |
+| P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band |
+| P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen |
+| P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
+
+Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
+
+## 8. Fragen und Antworten
+
+F1 Dienstliste (entschieden). F2 Führung sieht die Tafel, Name und Doku nur mit eigenem Eintrag; Supervisor nie
+Absender. F3 Ende wie 3.4. F4 Aufbewahrung wie 5. F5 neue Verbleib-Werte (Wortlaut mit der ärztlichen Leitung).
+F6 keine Push zur Nachsichtung; Protokoll-Push je Stelle und Stunde bündeln. F7 ohne Netz wie P8. F8 Bildschirm wie
+Kurzfassung. F9 Punkt 2 vor P4. F10 Kleine Hilfeleistung ja. F11 ersetzt (Ampel nach Alter). F12 MANV-Schwelle ja.
+F13 keine vorbelegten Zielzeiten (vorbelegte 0/10/30/90/120 entsprächen einem lizenzierten System). F14 Modul nur bei
+ausdrücklicher Buchung, setzt Einsätze und Patienten voraus.
+
+Offen (aus P1, 19.12.2026): Jedes aktive Mitglied liest heute alle Protokolle der eigenen Organisation mit vollem
+payload (Unitas lädt alle). Empfehlung vor P4: Lesen nur Leitung, Recht `patienten` (auch befristet), Supervisor;
+andere nur, wo der Server sie eingetragen hat. Entscheidung des Owners steht aus.
+
+## 9. Verworfen
+
+„Zugang endet nie, solange ein Fall anwesend ist“ (stattdessen höchstens 12 h nach `bis`); Häkchen „Patient gesehen“
+zusätzlich zu „unverändert“; PIN vor jedem Aufdecken als Vorgabe (bleibt Wahl der Organisation); Einheit „Monate“ im
+Formular (Monate bleiben am Fall); vorbelegte Zielzeiten als „Beispiel“; Einzelfelder mit stillem Gewinner.
