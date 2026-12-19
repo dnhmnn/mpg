@@ -158,6 +158,35 @@ export function darfPatientennamen(user: User | null): boolean {
   return !!user && (user.supervisor === true || user.role === 'admin' || hatRecht(user, 'patienten'))
 }
 
+/**
+ * Felder der Protokolle in der Einsatz-Ansicht (Punkt 2, 19.12.2026): nur, was Zuordnung über die Einsatznummer
+ * (einsatz_nr, alte Protokolle unit), Besatzung und Zeile brauchen, nie den vollen payload. Vor- und Nachname nur mit
+ * namen (darfPatientennamen); sonst stehen Datum und Besatzung da.
+ */
+export const PROTOKOLL_FELDER = [
+  'id', 'status', 'created', 'payload.einsatz_nr', 'payload.unit', 'payload.mannschaft',
+  'payload.mannschaft_tf', 'payload.mannschaft_1', 'payload.mannschaft_2', 'payload.mannschaft_3',
+] as const
+const PROTOKOLL_NAMEN = ['payload.vorname', 'payload.name'] as const
+
+/** fields für pb.collection('patients') in der Einsatz-Ansicht */
+export function protokollFelder(namen: boolean): string {
+  return [...PROTOKOLL_FELDER, ...(namen ? PROTOKOLL_NAMEN : [])].join(',')
+}
+
+/**
+ * Protokoll auf die Felder von protokollFelder kürzen. Ein payload, der als Text gespeichert ist (doppelt kodiert),
+ * kommt trotz fields ganz an (PocketBase wählt nur in Objekten aus; Zahl in scripts/patienten-pruefen.py): dann
+ * hier lesen und kürzen, damit nichts davon im Zustand der Seite bleibt.
+ */
+export function protokollKuerzen<T extends { payload?: unknown }>(dok: T, namen: boolean): T {
+  const p = payloadVon(dok.payload)
+  const schluessel = [...PROTOKOLL_FELDER, ...(namen ? PROTOKOLL_NAMEN : [])].filter((f) => f.startsWith('payload.')).map((f) => f.slice(8))
+  const aus: Record<string, unknown> = {}
+  for (const k of schluessel) if (p[k] !== undefined) aus[k] = p[k]
+  return { ...dok, payload: aus }
+}
+
 /** Einsätze verwalten und löschen: Leitung, Recht Einsätze (auch befristet), Supervisor. */
 export function darfVerwalten(user: User | null): boolean {
   return !!user && (user.supervisor === true || user.role === 'admin' || hatRecht(user, 'einsaetze'))

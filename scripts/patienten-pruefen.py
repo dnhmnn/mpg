@@ -18,7 +18,8 @@
 # 3. den Aufbau: Typ von organization_id in patients, patient_docs_nacherfassung, access_logs, audit_logs, Relationen
 #    von und zu ihnen und Sichten (view), deren Abfrage sie nennt, samt deren Regeln,
 # 4. Zahlen: Protokolle gesamt, mit Zugangscode, ohne Organisation; Zugangsprotokoll gesamt und alte Einträge mit
-#    Namen (patient_name, alter Weg der Seite /p/:code); Nacherfassungen und Audit-Einträge — nie Namen oder Inhalte.
+#    Namen (patient_name, alter Weg der Seite /p/:code); Protokolle, deren payload als Text gespeichert ist (kommen
+#    trotz fields ganz an); Nacherfassungen und Audit-Einträge — nie Namen oder Inhalte.
 # Gesperrt heißt null (Schloss), nie "".
 import getpass, importlib.util, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 
@@ -212,6 +213,18 @@ def zahl(name, filt):
     return d.get("totalItems") if s == 200 else None
 
 
+def payload_als_text():
+    """Zahl der Protokolle, deren payload als Text gespeichert ist (doppelt kodiert). Die kommen trotz fields ganz an
+    (PocketBase wählt payload.einsatz_nr nur in Objekten aus). Liest nur payload.einsatz_nr, zeigt nichts davon."""
+    n, seite = 0, 1
+    while True:
+        s, d = anfrage("GET", f"/api/collections/patients/records?perPage=200&page={seite}&skipTotal=0&fields=id,payload.einsatz_nr")
+        if s != 200: return None
+        n += sum(1 for r in d.get("items", []) if isinstance(r.get("payload"), str))
+        if seite >= (d.get("totalPages") or 1): return n
+        seite += 1
+
+
 def alle_sammlungen():
     s, d = anfrage("GET", "/api/collections?perPage=500")
     if s != 200: return []
@@ -340,6 +353,10 @@ def main():
     m = zahl("patients", 'payload ~ \'"access_code":"\'')
     o = zahlen.get("patients_ohne_org", zahl("patients", 'organization_id = ""'))
     info(f"Protokolle: {n}, davon mit Zugangscode: {m}, ohne Organisation: {o}")
+    t = payload_als_text()
+    if t: warn(f"{t} Protokolle mit payload als Text (doppelt kodiert): Die Einsatz-Ansicht bekommt sie trotz fields ganz "
+               "(die App kürzt sie, übertragen sind sie). Reparieren: payload als Objekt speichern (Owner).")
+    elif t == 0: ok("kein Protokoll mit payload als Text")
     a = zahl("access_logs", 'id != ""')
     an = zahl("access_logs", 'patient_name != ""')
     info(f"Einträge im Zugangsprotokoll: {a}, davon alte mit Namen (patient_name): {an}")

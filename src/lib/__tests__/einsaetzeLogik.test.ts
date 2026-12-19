@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   darfCirs, darfPatientennamen, darfVerwalten, datumText, gruppieren, loesen, neueNummer, nummerVergeben, organisationDazu, organisationVorschlaege,
-  organisationWeg, organisationenLesen, passt, titel, verknuepfen, verknuepfungenLesen, zugeordnet, type Einsatz,
+  organisationWeg, organisationenLesen, passt, protokollFelder, protokollKuerzen, titel, verknuepfen, verknuepfungenLesen, zugeordnet, type Einsatz,
 } from '../../pages/einsaetze/logik'
 import type { User } from '../../types'
 
@@ -125,5 +125,25 @@ describe('Durchsicht 22.11.2026', () => {
     let i = 0
     const folge = [0, 0, 0.5]
     expect(neueNummer(new Date('2026-11-22T10:00:00Z'), () => folge[i++] ?? 0.9, alle)).toBe('E-2026-55000')
+  })
+})
+
+describe('Protokolle in der Einsatz-Ansicht (Punkt 2)', () => {
+  it('lädt nur die Felder für Zuordnung, Besatzung und Zeile, nie den vollen payload; Namen nur mit Recht', () => {
+    const ohne = protokollFelder(false).split(',')
+    expect(ohne).toEqual(['id', 'status', 'created', 'payload.einsatz_nr', 'payload.unit', 'payload.mannschaft',
+      'payload.mannschaft_tf', 'payload.mannschaft_1', 'payload.mannschaft_2', 'payload.mannschaft_3'])
+    expect(ohne).not.toContain('payload')
+    expect(ohne.some((f) => /vorname|\.name$|gebdatum|access_code/.test(f))).toBe(false)
+    expect(protokollFelder(true).split(',')).toEqual([...ohne, 'payload.vorname', 'payload.name'])
+  })
+  it('kürzt einen als Text gespeicherten payload (kommt trotz fields ganz an)', () => {
+    const voll = { vorname: 'Erika', name: 'Probe', gebdatum: '1980-02-01', einsatz_nr: 'E-1', mannschaft_tf: 'Anna Wache', anamnese: 'x' }
+    const doppelt = { id: ID(1), status: 'offen', created: '2026-12-19 10:00:00.000Z', payload: JSON.stringify(JSON.stringify(voll)) }
+    expect(protokollKuerzen(doppelt, false).payload).toEqual({ einsatz_nr: 'E-1', mannschaft_tf: 'Anna Wache' })
+    expect(protokollKuerzen(doppelt, true).payload).toEqual({ einsatz_nr: 'E-1', mannschaft_tf: 'Anna Wache', vorname: 'Erika', name: 'Probe' })
+    expect(protokollKuerzen({ id: ID(2), payload: { einsatz_nr: 'E-2' } }, false)).toEqual({ id: ID(2), payload: { einsatz_nr: 'E-2' } })
+    // die Zuordnung über die Nummer bleibt
+    expect(zugeordnet(ez({ unit: 'E-1', datum: '2026-12-19 09:00:00.000Z' }), 'protokoll', [protokollKuerzen(doppelt, false)]).map((x) => x.dok.id)).toEqual([ID(1)])
   })
 })

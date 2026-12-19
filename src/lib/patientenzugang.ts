@@ -1,6 +1,6 @@
 // Patientenzugang /p/:code über den Server (pb_hooks/patientenzugang.pb.js, Owner 29.11.2026): Code,
 // Geburtsdatum, Fehlversuche und Ablauf prüft der Server; das Protokoll kommt erst danach. Kennt der
-// Server die Route noch nicht (404 ohne „grund“), liest die Seite wie bisher selbst (alter_server).
+// Server die Route nicht (404 ohne „grund“: alter_server), zeigt die Seite seit Punkt 2 „Keine Verbindung“.
 
 import { pb } from './pocketbase'
 

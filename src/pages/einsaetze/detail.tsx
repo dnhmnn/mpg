@@ -22,7 +22,7 @@ import { Abschnitt, Auswahl, Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { besatzungLesen, POSTEN } from '../public/doku/besatzung'
 import type { Werte } from '../public/doku/DokuFeld'
 import {
-  ROLLEN_IM_EINSATZ, darfCirs, darfPatientennamen, loesen, organisationDazu, organisationVorschlaege, organisationWeg,
+  ROLLEN_IM_EINSATZ, darfCirs, darfPatientennamen, loesen, organisationDazu, organisationVorschlaege, organisationWeg, protokollFelder, protokollKuerzen,
   organisationenLesen, titel, verknuepfen, verknuepfungenLesen, zugeordnet, type Einsatz, type EinsatzStatus, type VerknuepfungArt,
 } from './logik'
 import { eintraegeDesEinsatzes, fahrtenZum, nichtEingerichtet, type Mitglied, type Stand } from './daten'
@@ -67,6 +67,7 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
   const { d, user, orgName, einsatz, teil, zurueck, oeffne, ersetze } = p
   const org = user?.organization_id || ''
   const cirsSicht = darfCirs(user)
+  const namen = darfPatientennamen(user)
 
   // Daten des Einsatzes (für Überblick und Anwesenheit)
   const [personen, setPersonen] = useState<EinsatzPerson[]>([])
@@ -80,18 +81,19 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
   const ladeDetails = useCallback(async () => {
     const r = await Promise.allSettled([
       pb.collection('einsatz_personen').getFullList<EinsatzPerson>({ filter: pb.filter('einsatz_id = {:id}', { id: einsatz.id }), expand: 'user_id', fields: 'id,einsatz_id,user_id,rolle,expand.user_id.id,expand.user_id.name', requestKey: null }),
-      pb.collection('patients').getFullList<Dok>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', requestKey: null }),
+      // Nur die Felder für Zuordnung, Besatzung und Zeile, nie der volle payload; Namen nur mit darfPatientennamen (Punkt 2)
+      pb.collection('patients').getFullList<Dok>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', fields: protokollFelder(namen), requestKey: null }),
       pb.collection('product_outputs').getFullList<Dok>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', requestKey: null }),
       cirsSicht ? pb.collection('cirs_reports').getFullList<Cirs>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', fields: 'id,title,status,created,einsatz_id', requestKey: null }) : Promise.resolve([] as Cirs[]),
     ])
     if (r[0].status === 'fulfilled') setPersonen(r[0].value)
-    if (r[1].status === 'fulfilled') setProtokolle(r[1].value)
+    if (r[1].status === 'fulfilled') setProtokolle(r[1].value.map((x) => protokollKuerzen(x, namen)))
     if (r[2].status === 'fulfilled') setAusgaben(r[2].value)
     if (r[3].status === 'fulfilled') {
       setCirs(r[3].value.filter((c) => c.einsatz_id === einsatz.id))
       setCirsFrei(r[3].value.filter((c) => !c.einsatz_id).slice(0, 30))
     }
-  }, [einsatz.id, org, cirsSicht])
+  }, [einsatz.id, org, cirsSicht, namen])
   useEffect(() => { void ladeDetails() }, [ladeDetails])
 
   const ladeEintraege = useCallback(async () => {

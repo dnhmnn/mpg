@@ -91,6 +91,8 @@ function AbsenderZeile({ absender }: { absender: AbsenderEintrag | null }) {
 
 export default function Patienten() {
   const { user, loading, logout } = useAuth()
+  /** Löschen nur der Supervisor (Regel von patients seit Punkt 2) */
+  const darfLoeschen = user?.supervisor === true
   // Dunkelrot-Design wie Benutzer, Vorgänge und Lager: roter Kopf mit Reitern, darunter das Blatt
   useStatusleiste('--lbf-kopf', { kopf: '.bv-kopf' })
   const navigate = useNavigate()
@@ -454,19 +456,26 @@ export default function Patienten() {
     auditLog('eingesehen', id, type, title)
   }
 
+  /*
+   * Löschen darf nur der Supervisor (Regel von patients seit Punkt 2: aktiv, eigene Organisation, Supervisor).
+   * Ins Zugriffsprotokoll kommt „gelöscht“ erst, wenn der Server wirklich gelöscht hat.
+   */
   async function deleteRecord(id: string, type: 'patient' | 'nach', title: string) {
+    if (!darfLoeschen) return
     if (!confirm(`"${title}" unwiderruflich löschen?\n\nDieser Vorgang kann nicht rückgängig gemacht werden.`)) return
     try {
-      await auditLog('gelöscht', id, type, title)
       await pb.collection(type === 'patient' ? 'patients' : 'patient_docs_nacherfassung').delete(id)
-      flash('Datensatz gelöscht', 'success')
-      await loadData()
     } catch (e: any) {
-      flash('Fehler: ' + e.message, 'error')
+      flash(e?.status === 404 || e?.status === 403 ? 'Nicht gelöscht: Löschen darf nur der Supervisor.' : 'Nicht gelöscht: ' + (e?.message || 'Fehler'), 'error')
+      return
     }
+    await auditLog('gelöscht', id, type, title)
+    flash('Datensatz gelöscht', 'success')
+    await loadData()
   }
 
   async function deleteOldRecords() {
+    if (!darfLoeschen) return
     if (!confirm(`${oldCount} Datensätze älter als 10 Jahre unwiderruflich löschen?`)) return
     const cutoff = Date.now() - TEN_YEARS_MS
     const items = [
@@ -478,11 +487,20 @@ export default function Patienten() {
         id: n.id, type: 'nach' as const, title: n.stichwort || n.id,
       })),
     ]
+    let geloescht = 0
+    let fehler = 0
     for (const r of items) {
+      try {
+        await pb.collection(r.type === 'patient' ? 'patients' : 'patient_docs_nacherfassung').delete(r.id)
+      } catch {
+        fehler++
+        continue
+      }
+      geloescht++
       await auditLog('gelöscht (Aufbewahrungsfrist)', r.id, r.type, r.title)
-      await pb.collection(r.type === 'patient' ? 'patients' : 'patient_docs_nacherfassung').delete(r.id).catch(() => {})
     }
-    flash(`${items.length} Datensätze gelöscht`, 'success')
+    if (fehler) flash(`${geloescht} von ${items.length} Datensätzen gelöscht, ${fehler} nicht (Recht oder Verbindung fehlt)`, 'error')
+    else flash(`${geloescht} Datensätze gelöscht`, 'success')
     await loadData()
   }
 
@@ -1002,7 +1020,9 @@ export default function Patienten() {
                   <div className="pat-warn-title">{oldCount} Datensätze älter als 10 Jahre</div>
                   <div className="pat-warn-sub">DSGVO-Aufbewahrungsfrist überschritten – zur Löschung empfohlen.</div>
                 </div>
-                <button className="pat-btn danger" onClick={deleteOldRecords}>Jetzt löschen</button>
+                {darfLoeschen
+                  ? <button className="pat-btn danger" onClick={deleteOldRecords}>Jetzt löschen</button>
+                  : <div className="pat-warn-sub">Löschen kann nur der Supervisor.</div>}
               </div>
             )}
 
@@ -1059,7 +1079,7 @@ export default function Patienten() {
                                 </button>
                               )}
                               <button className="pat-btn" onClick={() => openDetails(item.id, item.type)}>Ansehen</button>
-                              <button className="pat-btn danger" onClick={() => deleteRecord(item.id, item.type, item.title)}>Löschen</button>
+                              {darfLoeschen && <button className="pat-btn danger" onClick={() => deleteRecord(item.id, item.type, item.title)}>Löschen</button>}
                             </div>
                           </div>
                         )
