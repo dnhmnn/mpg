@@ -23,8 +23,8 @@ sind weder nachgebaut noch als Grundlage benutzt.
   und nur verwendet, weil zwei unabhängige Quellen übereinstimmen: 2 Zahlen (Blutdruck 140/90 bei Kindern ab
   1 Jahr).
 - Ohne Farbe bleiben unter anderem: Blutdruck unter 1 Monat; Grün beim Blutdruck aller Kinder; diastolischer
-  Blutdruck nach unten; SpO₂ am Tag der Geburt; etCO₂ bei Kindern; Temperatur nach oben ab 6 Monaten; BZ unter
-  1 Monat; GCS unter 2 Jahren (Abschnitt 4.10).
+  Blutdruck nach unten; SpO₂ am Tag der Geburt; etCO₂ bei Kindern; Temperatur nach oben ab 6 Monaten und Grün bei
+  der Temperatur ab 1 Monat; BZ unter 1 Monat; GCS unter 2 Jahren (Abschnitt 4.10).
 - Wichtigste offene Punkte für die ärztliche Leitung: Anteil Gelb bei gesunden Kindern (18 %), Sprung an der
   Grenze 18 Jahre, Temperatur nach oben, rote Stufe nach unten bei Erwachsenen (HF, AF), SpO₂-Rot bei Erwachsenen
   (unter 85 statt heute unter 90), GCS bei Kleinkindern (Abschnitt 7).
@@ -66,7 +66,12 @@ sind weder nachgebaut noch als Grundlage benutzt.
   jede Zahl mit dem ERC-Text übereinstimmt, ist **nicht** geprüft (Abschnitt 7).
 - **AAP 2017 im Original** (publications.aap.org): Bot-Schutz. Nur über A1 und A2 verwendet.
 - **ESH 2016** (Kinder-Blutdruck, Europa), **ACC/AHA/HRS 2018** (Bradykardie unter 50/min), **AAP 2021**
-  (Fieber ≥ 38,0 °C bei Säuglingen): im erlaubten Netz nicht am Original abrufbar; nicht verwendet.
+  (Fieber ≥ 38,0 °C bei Säuglingen): im erlaubten Netz nicht am Original abrufbar; nicht verwendet. Für
+  ACC/AHA/HRS 2018 fand sich nur eine Wiedergabe (C1, „häufig verwendete einfache Schwelle unter 50/min" für eine
+  Sinusknotenerkrankung) – eine zweite unabhängige Quelle fehlt, daher keine Grenze.
+- **Normale Körpertemperatur Erwachsener nach Messort** (G1, systematische Übersicht 2019): über ein Abrufwerkzeug am
+  PMC-Volltext gelesen (Zahlen wörtlich zitiert), nur als Option in 7.1 Nr. 7, nicht verwendet (gilt nur für
+  Erwachsene und verlangt den Messort).
 - **Fleming, Zeile „Birth"** (HF: 90/107/148/164): in F1 vorhanden und geprüft, aber nicht verwendet; „Birth" ist
   laut F1 die unmittelbare Neugeborenenzeit, kein abgegrenztes Altersintervall (Begründung in 7.3).
 - **Normalbereiche HF/AF der ERC/RCUK-Tabelle 1 für Kinder** (z. B. HF 110–180 mit 1 Monat): nicht verwendet; für
@@ -115,7 +120,8 @@ Korrekturen:
   verglichen; je Messgröße mehr als drei Zellen einzeln nachgelesen (HF 0–3 Mo 107/123/164/181, HF 3–4 J P90 123,
   HF 12–15 J P25 69, AF 4–6 J 17/20/27/29, AF 15–18 J 11/13/19/22). Das Vorwissen aus dem verlorenen Lauf
   (HF 0–3 Mo 107/123/133/143/154/164/181) ist bestätigt; alle Tabellen dieses Entwurfs sind aus dem Original-Text
-  erzeugt, nicht aus dem Gedächtnis. W1 bestätigt 20 Zahlen unabhängig.
+  erzeugt, nicht aus dem Gedächtnis. W1 bestätigt 20 Zahlen unabhängig. Ein Prüfskript hat alle 32 Tabellenzeilen
+  in 4.1/4.2 und alle 26 Prüffallzeilen in 6.2/6.3 gegen die aus dem PDF gelesenen Werte verglichen: 0 Abweichungen.
 - **Blutdruck (R1):** Tab. 1 in HTML und PDF gelesen, gleich (P5: 50/70/73/75/80/90; P10: 55/75/77/80/85/105).
   Zellen 1 Monat, 10 Jahre, 18 Jahre einzeln nachgelesen. Einheit mmHg; Perzentil für die 50. Größenperzentile.
 - **SpO₂ (R1, N2, B1):** 90–93 %/unter 90 % (R1 Tab. 2, „unter Raumluft"), 94–98 % (R1 Text), unter 90 % (N2 Tab. 1
@@ -208,8 +214,10 @@ Leitung kennen muss: Bei gesunden, ruhigen Kindern sind rechnerisch 80 % grün, 
 
 - Intervalle sind so geschrieben, wie sie gemeint sind: „unter X" heißt < X, „ab X" heißt ≥ X, „X–Y" heißt X ≤ Wert ≤ Y.
 - HF, Puls, AF, Blutdruck, SpO₂, etCO₂, BZ, GCS sind ganze Zahlen; Temperatur hat eine Nachkommastelle. Eine
-  Eingabe mit Komma wird wie heute in `bewerten()` gelesen (`,` → `.`). Bei Temperatur gilt der Wert mit einer
-  Nachkommastelle; Zwischenwerte (z. B. 37,55) fallen nach der Grenzlogik (< bzw. ≥), nicht nach Rundung.
+  Eingabe mit Komma wird wie heute in `bewerten()` gelesen (`,` → `.`). Bei der Temperatur sind die Bereiche mit
+  einer Nachkommastelle geschrieben, gemeint sind lückenlose Grenzen: Grün 36,5–37,5 heißt 36,5 ≤ T ≤ 37,5, Gelb
+  37,6–37,9 heißt 37,5 < T < 38,0, Rot „ab 38,0" heißt T ≥ 38,0; ebenso unten (Gelb 36,0–36,4 heißt 36,0 ≤ T < 36,5).
+  Ein Wert wie 37,55 fällt so eindeutig in Gelb, ohne Rundung.
 - Blutdruck-Perzentilen werden linear im Alter (in Jahren, Tage/365,25) zwischen den Stützstellen 1 Monat (1/12),
   1, 2, 5, 10 und 18 Jahre interpoliert (R1: „Zwischenwerte verwenden") und auf ganze mmHg gerundet (ab ,5 auf).
 - Ein Wert außerhalb der heutigen Eingabeprüfung (`min`/`max`) bekommt keine Farbe, nur den Prüfhinweis.
@@ -225,7 +233,7 @@ dem Geburtsdatum (vollendete Monate/Jahre).
 
 | ID | Gruppe | von (inkl.) | bis unter | Fleming-Zeile (HF/AF) | Besonderheit |
 |---|---|---|---|---|---|
-| N0 | Tag der Geburt | 0 Tage | 1 Tag | 0–3 Mo | SpO₂ ohne Farbe |
+| N0 | Tag der Geburt | 0 Tage | 1 Tag | 0–3 Mo | SpO₂ ohne Farbe; sonst wie N1 |
 | N1 | Neugeborene | 1 Tag | 1 Monat | 0–3 Mo | Temperatur nach Neugeborenen-Bereich; BZ ohne Farbe; Blutdruck ohne Farbe |
 | S1 | Säuglinge | 1 Monat | 3 Monate | 0–3 Mo | Temperatur ≥ 38 °C rot |
 | S2 | Säuglinge | 3 Monate | 6 Monate | 3–6 Mo | Temperatur ≥ 39 °C gelb |
@@ -667,8 +675,9 @@ Gruppenwechsel: 2 Monate 29 Tage → S1, 3 Monate 0 Tage → S2 (HF 105: S1 rot,
 2. **Fleming-Bänder sind Mittelwerte über das Band** (F2, Methode). An Bandgrenzen springen die Grenzen (z. B. HF P1
    107 → 104 bei 3 Monaten). Keine Glättung, um nichts zu erfinden.
 3. **Erwachsene HF/AF ohne rote Stufe nach unten.** Für Bradykardie (heute unter 50 rot) und Bradypnoe (heute unter
-   10 rot) wurde keine am Original prüfbare Grenze gefunden; Werte darunter bleiben Gelb „niedrig". Option: ACC/AHA/HRS
-   2018 (Sinusbradykardie unter 50/min) – im erlaubten Netz nicht am Original prüfbar.
+   10 rot) wurde keine am Original prüfbare Grenze gefunden; Werte darunter bleiben Gelb „niedrig". Option: unter
+   50/min als „deutlich niedrig" (ACC/AHA/HRS 2018 nach C1; nicht am Original geprüft, nur eine Wiedergabe). Dagegen
+   spricht: C1 gibt zugleich wieder, dass bei Sportlern eine Ruhe-HF bis 30/min normal sein kann (EHRA 2019).
 4. **Erwachsene HF 91–100.** R1 (18 Jahre) nennt 60–100 normal, N3 nennt 91–130 mittleres Risiko bei Sepsisverdacht.
    Vorschlag: 91–100 grün (Normalbereich), Entscheidung.
 5. **SpO₂ Erwachsene rot unter 85 statt unter 90.** B1 ist die einzige am Original geprüfte Quelle für Erwachsene
@@ -680,8 +689,12 @@ Gruppenwechsel: 2 Monate 29 Tage → S1, 3 Monate 0 Tage → S2 (HF 105: S1 rot,
 7. **Temperatur nach oben.** Am Original gefunden: Neugeborene über 37,5 °C, unter 3 Monaten ab 38 °C, 3–6 Monate
    ab 39 °C. NICE rät ab 6 Monaten ausdrücklich davon ab, die Höhe allein zu werten, und definiert Fieber ohne Zahl.
    Folge: ab 6 Monaten keine Farbe nach oben und kein Grün. Optionen: (a) ab 38,0 °C Gelb „hoch" als verbreitete
-   Fieberdefinition (Quelle mit Zahl noch zu benennen); (b) über 40 °C Rot „deutlich hoch" nach R1 (Hitzschlag:
-   Kerntemperatur über 40 °C, ausdrücklich nicht durch Fieber) – passt nur bei Hitzeerkrankung.
+   Fieberdefinition (Quelle mit Zahl noch zu benennen; G1 nennt 38,0 °C nur als historische Obergrenze nach
+   Wunderlich 1868); (b) über 40 °C Rot „deutlich hoch" nach R1 (Hitzschlag: Kerntemperatur über 40 °C, ausdrücklich
+   nicht durch Fieber) – passt nur bei Hitzeerkrankung; (c) für Erwachsene Normalbereiche nach Messort aus G1
+   (Mittelwert ± 2 SD: rektal 36,32–37,76, tympanal 35,76–37,52, oral 35,73–37,41, axillär 35,01–36,93 °C; ab 60
+   Jahren im Mittel 0,23 °C niedriger) – verlangt den Messort (`temp_ort`) und widerspricht unten teilweise N3
+   (unter 36 °C tympanal mittleres Risiko).
 8. **Temperatur-Messort.** Die Schwellen stammen aus axillären/tympanalen (NICE) bzw. Kerntemperatur-Messungen (R1,
    R5). Axilläre Werte liegen niedriger. Option: Messort anzeigen, Stirn-Messung ohne Farbe (N1 1.1.5: Stirn-Streifen
    unzuverlässig).
@@ -834,3 +847,10 @@ Alle Abrufe am 19.12.2026.
   Tab. 1 und Text (AAP 2017). https://pmc.ncbi.nlm.nih.gov/articles/PMC8031116/.
 - Nicht am Original geprüft (nur über A1/A2): Flynn JT et al. Clinical Practice Guideline for Screening and
   Management of High Blood Pressure in Children and Adolescents. Pediatrics 2017;140(3):e20171904.
+- Nur für Optionen in Abschnitt 7, nicht als Grenze verwendet:
+  - **C1** Evaluation and Management of Asymptomatic Bradyarrhythmias. Curr Cardiol Rev 2021;17(1):60–67. DOI
+    10.2174/1573403X16666200721154143. https://pmc.ncbi.nlm.nih.gov/articles/PMC8142361/ (gibt ACC/AHA/HRS 2018 und
+    EHRA 2019 wieder; über ein Abrufwerkzeug gelesen).
+  - **G1** Geneva II, Cuzzo B, Fazili T, Javaid W. Normal Body Temperature: A Systematic Review. Open Forum Infect Dis
+    2019;6(4):ofz032. DOI 10.1093/ofid/ofz032. https://pmc.ncbi.nlm.nih.gov/articles/PMC6456186/, Zusammenfassung und
+    Tab. 3 (über ein Abrufwerkzeug gelesen, Bereiche wörtlich zitiert).
