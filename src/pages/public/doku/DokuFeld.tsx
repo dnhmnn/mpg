@@ -5,7 +5,8 @@
 // ZAHLEN STEHEN IM RASTER. Eine Herzfrequenz ist drei Zeichen breit. Sie
 // bekam bisher eine ganze Bildschirmzeile mit Überschrift darüber — neun
 // Vitalwerte wurden so zu drei Bildschirmhöhen. Hier stehen sie zu dritt
-// nebeneinander, mit Zifferntastatur und farbiger Grenze.
+// nebeneinander, mit Zifferntastatur; Farbe und Wort nach dem Alter kommen aus
+// src/lib/vitalAmpel.ts (Owner, 17.12.2026).
 //
 // FREITEXT WIRD ZUM KNOPF, wo die Norm eine Auswahl kennt. "Bewusstsein" ist
 // auf dem Papier eine Linie; getippt wird darauf im Fahrzeug niemand etwas.
@@ -17,6 +18,8 @@ import type { AelrdFeld } from '../../../katalog/aelrd'
 import type { Stand } from '../../../katalog/pflicht'
 import { normOptionen } from '../../../katalog/aelrdOptionen'
 import { istSpiegelOption } from '../../../katalog/aelrdSpiegel'
+import { alterAusWerten, heuteBerlin, partnerFeld } from '../../../lib/vitalAmpel'
+import { VitalWort, feldFarbe } from './VitalHinweis'
 
 export type Werte = Record<string, unknown>
 
@@ -26,44 +29,6 @@ const ROT_GRUND = 'var(--lbf-akzent-grund)'
 const TEXT = 'var(--lbf-text)'
 const GRAU = 'var(--warm-gray)'
 const LINIE = 'rgba(var(--lbf-rot-rgb),0.14)'
-
-/**
- * Grenzwerte für die farbige Rückmeldung. Sie ersetzen keine Beurteilung —
- * sie zeigen nur, dass ein Wert außerhalb des Üblichen liegt, damit ein
- * Zahlendreher auffällt, bevor er im Protokoll steht.
- */
-const GRENZEN: Record<string, { gut: [number, number]; warn: [number, number] }> = {
-  nibp_sys: { gut: [90, 140], warn: [70, 180] },
-  nibp_dia: { gut: [60, 90], warn: [50, 110] },
-  hf: { gut: [60, 100], warn: [50, 120] },
-  puls: { gut: [60, 100], warn: [50, 120] },
-  af: { gut: [12, 20], warn: [10, 29] },
-  spo2: { gut: [95, 100], warn: [90, 100] },
-  etco2: { gut: [35, 45], warn: [30, 55] },
-  temp: { gut: [36, 37.5], warn: [35, 38.5] },
-  bz: { gut: [70, 140], warn: [50, 199] },
-  gcs_summe: { gut: [15, 15], warn: [9, 15] },
-}
-// Die Übergabewerte teilen die Grenzen ihrer Erstbefund-Entsprechung.
-for (const [id, g] of Object.entries(GRENZEN)) GRENZEN[`ub_${id}`] = g
-
-const AMPEL = {
-  gut: { rand: '#86efac', grund: 'var(--lbf-ok-grund)' },
-  warn: { rand: '#fde047', grund: 'var(--lbf-warn-grund)' },
-  kritisch: { rand: '#fca5a5', grund: 'var(--lbf-fehler-grund)' },
-}
-
-export function bewerten(id: string, roh: unknown): 'gut' | 'warn' | 'kritisch' | null {
-  const g = GRENZEN[id]
-  if (!g) return null
-  const t = String(roh ?? '').replace(',', '.')
-  if (t === '') return null
-  const v = Number(t)
-  if (!Number.isFinite(v)) return null
-  if (v >= g.gut[0] && v <= g.gut[1]) return 'gut'
-  if (v >= g.warn[0] && v <= g.warn[1]) return 'warn'
-  return 'kritisch'
-}
 
 /** Felder, die im Zahlenraster stehen statt in einer eigenen Zeile. */
 /** Ob in einem Feld etwas steht — dieselbe Regel wie im Fortschritt der Seite. */
@@ -171,8 +136,10 @@ export function Rasterzelle({ feld, werte, setzen, stand }: {
   feld: AelrdFeld; werte: Werte; setzen: (id: string, w: unknown) => void; stand?: Stand
 }) {
   const wert = werte[feld.id]
-  const bewertung = bewerten(feld.id, wert)
-  const ampel = bewertung ? AMPEL[bewertung] : null
+  const alter = alterAusWerten(werte, heuteBerlin())
+  const partner = partnerFeld(feld.id)
+  const partnerWert = partner ? werte[partner] : undefined
+  const ampel = feldFarbe(feld.id, wert, alter, partnerWert)
   const farbe = standFarbe(stand)
   return (
     <label style={{ display: 'block' }}>
@@ -199,6 +166,10 @@ export function Rasterzelle({ feld, werte, setzen, stand }: {
           </span>
         ) : null}
       </span>
+      <VitalWort
+        feldId={feld.id} wert={wert} alter={alter} partner={partnerWert}
+        unterO2={feld.id.endsWith('spo2') && werte[`${feld.id}_mit_o2`] === 'o2_gabe'}
+      />
     </label>
   )
 }

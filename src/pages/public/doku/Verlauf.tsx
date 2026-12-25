@@ -9,7 +9,9 @@
 
 import { useState } from 'react'
 import { VERLAUFSWERTE } from '../../../katalog/verlaufswerte'
-import { bewerten, type Werte } from './DokuFeld'
+import { alterAusWerten, heuteBerlin, partnerFeld } from '../../../lib/vitalAmpel'
+import type { Werte } from './DokuFeld'
+import { VitalKopf, VitalWort, feldFarbe } from './VitalHinweis'
 import {
   jetztZeit,
 } from './massnahmen'
@@ -24,12 +26,6 @@ const TEXT = 'var(--lbf-text)'
 const GRAU = 'var(--warm-gray)'
 const LINIE = 'rgba(var(--lbf-rot-rgb),0.14)'
 
-const AMPEL: Record<string, { rand: string; grund: string }> = {
-  gut: { rand: '#86efac', grund: 'var(--lbf-ok-grund)' },
-  warn: { rand: '#fde047', grund: 'var(--lbf-warn-grund)' },
-  kritisch: { rand: '#fca5a5', grund: 'var(--lbf-fehler-grund)' },
-}
-
 export default function Verlauf({ werte, setWerte }: {
   werte: Werte
   setWerte: (f: (v: Werte) => Werte) => void
@@ -39,6 +35,7 @@ export default function Verlauf({ werte, setWerte }: {
   const gezeigteZeit = zeit || jetztZeit()
   const spalten = verlaufSortiert(werte)
   const ohneZeit = fehlendeZeitpunkte(werte)
+  const alter = alterAusWerten(werte, heuteBerlin())
   const etwasDa = VERLAUFSWERTE.some((v) => String(eingabe[v.id] ?? '').trim() !== '')
 
   function eintragen() {
@@ -83,11 +80,13 @@ export default function Verlauf({ werte, setWerte }: {
           nur was gemessen wurde
         </span>
       </div>
+      <VitalKopf alter={alter} blutdruck={[eingabe.rr_sys]} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(90px,1fr))', gap: 8, marginBottom: 10 }}>
         {VERLAUFSWERTE.map((v) => {
           const wert = eingabe[v.id] ?? ''
-          const stand = bewerten(v.id === 'rr_sys' ? 'nibp_sys' : v.id === 'rr_dia' ? 'nibp_dia' : v.id, wert)
-          const farbe = stand ? AMPEL[stand] : null
+          const partner = partnerFeld(v.id)
+          const partnerWert = partner ? eingabe[partner] : undefined
+          const farbe = feldFarbe(v.id, wert, alter, partnerWert)
           return (
             <label key={v.id} style={{ display: 'block' }}>
               <span style={{ display: 'block', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: GRAU, marginBottom: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -109,6 +108,7 @@ export default function Verlauf({ werte, setWerte }: {
                   </span>
                 ) : null}
               </span>
+              <VitalWort feldId={v.id} wert={wert} alter={alter} partner={partnerWert} />
             </label>
           )
         })}

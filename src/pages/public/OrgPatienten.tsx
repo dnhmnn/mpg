@@ -32,39 +32,13 @@ import OrgPatientenMannschaft from './OrgPatientenMannschaft'
 import EinsatzTimeline from './EinsatzTimeline'
 import AnamneseAssistent from './AnamneseAssistent'
 import DauermedikationPicker, { type DauerMed } from './DauermedikationPicker'
+import { alterAusWerten, heuteBerlin, partnerFeld } from '../../lib/vitalAmpel'
+import { VitalKopf, VitalWort, feldFarbe } from './doku/VitalHinweis'
 
 type Med = { name: string; dose: string; unit: string; route: string; time: string; note: string }
 type VRow = { zeit: string; rr_sys: string; rr_dia: string; hf: string; o2: string; spo2: string; etco2: string; schmerz: string }
 const emptyV = (): VRow => ({ zeit: '', rr_sys: '', rr_dia: '', hf: '', o2: '', spo2: '', etco2: '', schmerz: '' })
 
-const VITAL_RANGES: Record<string, { ok: [number,number]; warn: [number,number] }> = {
-  rr_sys:  { ok: [90,140],    warn: [70,180]   },
-  rr_dia:  { ok: [60,90],     warn: [50,110]   },
-  hf:      { ok: [60,100],    warn: [50,120]   },
-  af:      { ok: [12,20],     warn: [10,29]    },
-  spo2:    { ok: [95,Infinity],warn: [90,Infinity] },
-  etco2:   { ok: [35,45],     warn: [30,55]    },
-  temp:    { ok: [36.0,37.5], warn: [35.0,38.5]},
-  bz_mg:   { ok: [70,140],    warn: [50,199]   },
-  schmerz: { ok: [0,3],       warn: [0,6]      },
-}
-function vitalStatus(key: string, raw: string): 'ok' | 'warn' | 'critical' | null {
-  if (raw === '' || raw === undefined) return null
-  const v = parseFloat(raw)
-  if (isNaN(v)) return null
-  const r = VITAL_RANGES[key]
-  if (!r) return null
-  if (v >= r.ok[0] && v <= r.ok[1]) return 'ok'
-  if (v >= r.warn[0] && v <= r.warn[1]) return 'warn'
-  return 'critical'
-}
-const statusColor = { ok: '#16a34a', warn: '#d97706', critical: '#dc2626' }
-const statusBg    = { ok: 'var(--lbf-ok-grund)', warn: 'var(--lbf-warn-grund)', critical: 'var(--lbf-fehler-grund)' }
-const statusBorder = { ok: '#86efac', warn: '#fde047', critical: '#fca5a5' }
-const VITAL_LABEL: Record<string, string> = {
-  rr_sys:'RR syst.', rr_dia:'RR diast.', hf:'HF', af:'AF',
-  spo2:'SpO₂', etco2:'etCO₂', temp:'Temp', bz_mg:'BZ', schmerz:'Schmerz',
-}
 
 const pill: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: '.35rem', border: '1px solid rgba(var(--lbf-rot-rgb),0.15)', borderRadius: 999, padding: '.2rem .6rem', background: 'var(--lbf-card)', fontSize: '.85rem', cursor: 'pointer', margin: '2px', color: 'var(--lbf-text)', fontFamily: 'inherit' }
 const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: '.75rem' }
@@ -251,6 +225,9 @@ export default function OrgPatienten() {
     setAnamneseModus('klick')
   }
   const gcsSum = gcs.e + gcs.v + gcs.m
+  // Geburtsdatum und Alter führt nur das Formular selbst; beim Wechsel zu den Messwerten wird neu gezeichnet
+  const imFormular = (name: string) => formRef.current?.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value ?? ''
+  const alter = alterAusWerten({ gebdatum: imFormular('gebdatum'), alter: imFormular('alter') }, heuteBerlin())
 
   // Canvas signature
   useEffect(() => {
@@ -879,46 +856,28 @@ export default function OrgPatienten() {
         {/* Step 7: Messwerte / Atmung */}
         <div style={{ display: currentOrigStep === 8 ? undefined : 'none' }}>
           <PubSection title="Messwerte / Atmung" open icon={pik(<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>)}>
+            <VitalKopf alter={alter} blutdruck={[messwerte.rr_sys]} />
             <div style={grid}>
               {([['rr_sys','RR syst. (mmHg)'],['rr_dia','RR diast. (mmHg)'],['hf','HF (/min)'],['af','AF (/min)'],['spo2','SpO₂ (%)'],['etco2','etCO₂ (mmHg)'],['temp','Temp (°C)'],['bz_mg','BZ (mg/dl)'],['schmerz','Schmerz (0–10)']] as [string,string][]).map(([n,l]) => {
-                const st = vitalStatus(n, messwerte[n] ?? '')
+                const partner = partnerFeld(n)
+                const partnerWert = partner ? messwerte[partner] : undefined
+                const farbe = feldFarbe(n, messwerte[n], alter, partnerWert)
                 return (
                   <div key={n} style={{ position: 'relative' }}>
                     <label style={lbl}>
                       {l}
                       <input
-                        style={inp} name={n} type="number"
+                        style={farbe ? { ...inp, background: farbe.grund, border: `1px solid ${farbe.rand}` } : inp} name={n} type="number"
                         step={n === 'temp' ? '0.1' : '1'}
                         value={messwerte[n] ?? ''}
                         onChange={e => setMesswerte(prev => ({ ...prev, [n]: e.target.value }))}
                       />
+                      <VitalWort feldId={n} wert={messwerte[n]} alter={alter} partner={partnerWert} />
                     </label>
-                    {st && <span style={{ position: 'absolute', top: 4, right: 6, width: 10, height: 10, borderRadius: '50%', background: statusColor[st], pointerEvents: 'none' }} />}
                   </div>
                 )
               })}
             </div>
-
-            {/* Status banner */}
-            {(() => {
-              const filled = MESS_FIELDS.map(k => ({ k, st: vitalStatus(k, messwerte[k] ?? '') })).filter(x => x.st !== null)
-              if (!filled.length) return null
-              const crits = filled.filter(x => x.st === 'critical')
-              const warns = filled.filter(x => x.st === 'warn')
-              const allOk = !crits.length && !warns.length
-              const col  = crits.length ? 'critical' : warns.length ? 'warn' : 'ok'
-              const msg  = allOk
-                ? 'Alle Werte im Normbereich'
-                : crits.length
-                  ? `${crits.length} kritischer Wert${crits.length > 1 ? 'e' : ''}: ${crits.map(x => VITAL_LABEL[x.k]).join(', ')}`
-                  : `${warns.length} auffälliger Wert${warns.length > 1 ? 'e' : ''}: ${warns.map(x => VITAL_LABEL[x.k]).join(', ')}`
-              return (
-                <div style={{ marginTop: '.6rem', padding: '.5rem .85rem', borderRadius: 10, background: statusBg[col], border: `0.5px solid ${statusBorder[col]}`, color: statusColor[col], fontSize: '.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ width: 9, height: 9, borderRadius: '50%', background: statusColor[col], flexShrink: 0 }} />
-                  {msg}
-                </div>
-              )
-            })()}
 
             {/* Snap to Verlauf */}
             {MESS_FIELDS.some(k => messwerte[k]) && (
@@ -1080,10 +1039,11 @@ export default function OrgPatienten() {
                   {verlauf.map((r, i) => (
                     <tr key={i}>
                       {(['zeit','rr_sys','rr_dia','hf','o2','spo2','etco2'] as (keyof VRow)[]).map(k => {
-                        const st = k !== 'zeit' && k !== 'o2' ? vitalStatus(k, r[k]) : null
+                        const partner = k === 'rr_sys' ? r.rr_dia : k === 'rr_dia' ? r.rr_sys : undefined
                         return (
-                          <td key={k} style={{ border: '0.5px solid var(--lbf-border)', padding: 4, background: st === 'critical' ? 'var(--lbf-fehler-grund)' : st === 'warn' ? 'var(--lbf-warn-grund)' : undefined }}>
+                          <td key={k} style={{ border: '0.5px solid var(--lbf-border)', padding: 4, verticalAlign: 'top', background: feldFarbe(k, r[k], alter, partner)?.grund }}>
                             <input style={{ ...inp, marginTop: 0, minWidth: 60, background: 'transparent' }} type={k === 'zeit' ? 'time' : 'number'} value={r[k]} onChange={e => setVerlauf(vv => vv.map((row, j) => j === i ? { ...row, [k]: e.target.value } : row))} />
+                            <VitalWort feldId={k} wert={r[k]} alter={alter} partner={partner} />
                           </td>
                         )
                       })}

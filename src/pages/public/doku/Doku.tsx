@@ -59,6 +59,8 @@ import { gcsFelder, gcsSkalen } from '../../../katalog/gcs'
 import { pupillenFelder } from '../../../katalog/pupillen'
 import { besatzungSetzen, type Besetzung, type Posten } from './besatzung'
 import { Feldrahmen } from './Markierung'
+import { alterAusWerten, heuteBerlin, messwertVon } from '../../../lib/vitalAmpel'
+import { VitalKopf } from './VitalHinweis'
 
 // Kamera und Texterkennung werden erst geladen, wenn jemand die Karte
 // fotografieren will — sie gehören nicht in den Weg der übrigen Erfassung.
@@ -219,6 +221,13 @@ function Block({ id, titel, teile, zeigeSchritt, felder, werte, setzen, aktion, 
                 </div>
               ) : null}
               {vorweg?.[teil.id] ?? null}
+              {!ersatz?.[teil.id] && teil.felder.some((f) => istRasterfeld(f) && messwertVon(f.id) && !ersatzFeld?.[f.id] && !uebernommen?.has(f.id)) ? (
+                // Für welches Alter die Farben der Messwerte gelten, oder warum es keine gibt
+                <VitalKopf
+                  alter={alterAusWerten(werte, heuteBerlin())}
+                  blutdruck={teil.felder.filter((f) => messwertVon(f.id) === 'rr_sys').map((f) => werte[f.id])}
+                />
+              ) : null}
               {ersatz?.[teil.id] ?? inBloecke(
                 teil.felder.filter((f) => !uebernommen?.has(f.id)),
                 (f) => istRasterfeld(f) && !ersatzFeld?.[f.id],
