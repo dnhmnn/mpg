@@ -114,9 +114,8 @@ export function Sym({ n }: { n: SymName }) {
 export const SD_CSS = `
 .sd-veraltet{ margin: 0 2px 14px; padding: 10px 14px; border-radius: 12px; font-size: 13px; font-style: italic; color: var(--lbf-akzent); background: var(--eza-papier); }
 /* Zwei Felder nebeneinander, am schmalen Telefon untereinander */
-.sd-zwei{ display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 12px; }
-.sd-zwei > .bv-feld{ min-width: 0; }
-.sd-zwei > .bv-feld:first-child{ margin-top: 0; }
+.sd-zwei{ display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 12px; align-items: start; }
+.eza .bv .sd-zwei > .bv-feld{ min-width: 0; margin-top: 0; }
 .sd-zwei > .bv-feld .bv-eingabe{ width: 100%; min-width: 0; }
 .sd-knoepfe{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .eza .bv .sd-verweis{ font: inherit; font-weight: 700; color: var(--lbf-akzent); text-decoration: underline; text-underline-offset: 2px; }
@@ -137,7 +136,7 @@ export const SD_CSS = `
 .sd-bereich b{ font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
 .sd-bereich em{ font-size: 12px; color: var(--eza-text-2); }
 .sd-plaetze{ display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
-.eza .bv .sd-platz{ min-height: 54px; padding: 8px 10px; border-radius: 12px; text-align: left; border: 1px solid rgba(var(--lbf-rot-rgb), 0.16); color: var(--lbf-text); min-width: 0;
+.eza .bv .sd-platz{ display: flex; flex-direction: column; justify-content: center; align-items: stretch; min-height: 54px; padding: 8px 10px; border-radius: 12px; text-align: left; border: 1px solid rgba(var(--lbf-rot-rgb), 0.16); color: var(--lbf-text); min-width: 0;
   background: linear-gradient(180deg, var(--eza-karte-oben) 0%, var(--eza-klein-unten) 100%); background-color: var(--lbf-card); box-shadow: var(--eza-licht), 0 1px 2px rgba(var(--eza-sf), 0.08); }
 .sd-platz b{ display: block; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-platz small{ display: block; margin-top: 1px; font-size: 11px; font-style: italic; color: var(--eza-text-2); }
@@ -147,7 +146,7 @@ export const SD_CSS = `
 .sd-platz-auf{ grid-column: 1 / -1; padding: 14px; border-radius: 14px; background: var(--eza-papier); box-shadow: inset 0 1px 3px rgba(var(--eza-sf), 0.10); }
 .sd-platz-auf .bv-feld:first-child{ margin-top: 0; }
 .sd-dazu{ margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--eza-papier); box-shadow: inset 0 1px 3px rgba(var(--eza-sf), 0.10); }
-.sd-dazu > .bv-feld:first-child, .sd-dazu > .sd-zwei:first-child > .bv-feld{ margin-top: 0; }
+.sd-dazu > .bv-feld:first-child{ margin-top: 0; }
 .sd-anzahl{ display: flex; align-items: center; gap: 10px; }
 .sd-anzahl output{ min-width: 34px; text-align: center; font-size: 22px; font-weight: 800; color: var(--lbf-akzent); }
 .eza .bv .sd-anzahl button{ width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--lbf-akzent); border: 1px solid rgba(var(--lbf-rot-rgb), 0.16); background: var(--lbf-card); font-size: 22px; font-weight: 700; line-height: 1; }
@@ -161,10 +160,16 @@ export const SD_CSS = `
 .sd-stufe > b{ display: flex; align-items: center; gap: 10px; font-size: 15px; min-width: 0; line-height: 1.2; }
 .sd-farbe{ width: 6px; align-self: stretch; min-height: 34px; border-radius: 3px; flex-shrink: 0; }
 .sd-stufe .bv-eingabe{ width: 100%; min-width: 0; text-align: center; padding-left: 4px; padding-right: 4px; font-weight: 700; }
+.sd-stufe .bv-eingabe::placeholder{ font-weight: 400; font-size: 13px; }
+@media (max-width: 359px){ .sd-ziele-kopf, .sd-stufe{ grid-template-columns: minmax(0, 1fr) 66px 66px; gap: 8px; } .sd-stufe > b{ gap: 7px; } }
+.sd-stufe.lang{ grid-template-columns: minmax(0, 1fr) 84px; }
+.sd-stufe:first-child{ border-top: 0; }
+.sd-lang b{ display: block; font-size: 15px; line-height: 1.25; }
+.sd-lang small{ display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.35; font-style: italic; color: var(--eza-text-2); }
 .sd-stufe .bv-eingabe:disabled, .sd-feste .bv-eingabe:disabled{ opacity: 1; color: var(--lbf-text); -webkit-text-fill-color: var(--lbf-text); box-shadow: none; background: transparent; border-color: transparent; }
 .sd-anders{ grid-column: 1 / -1; font-size: 12px; font-style: italic; color: var(--lbf-akzent); }
 .sd-kurz .bv-eingabe{ max-width: 130px; }
-.sd-verlauf{ list-style: none; margin: 0; padding: 4px 0; }
+.sd-verlauf.sd-verlauf{ list-style: none; margin: 0; padding: 4px 14px; }
 .sd-verlauf li{ padding: 10px 0; border-bottom: 0.5px solid var(--eza-linie); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 .sd-verlauf li:last-child{ border-bottom: 0; }
 .sd-verlauf small{ display: block; margin-top: 2px; font-size: 12px; font-style: italic; color: var(--eza-text-2); }

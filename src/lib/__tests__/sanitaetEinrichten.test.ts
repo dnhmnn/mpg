@@ -110,6 +110,7 @@ describe('Plätze', () => {
   })
   it('leer, Einzahl, Grenze, Vorschlag', () => {
     expect(plaetzeText([])).toBe('ohne Plätze')
+    expect(plaetzeText(plaetzeDazu([], { bereich: 'x', art: 'liege', anzahl: 3 }).map((p, i) => ({ ...p, gesperrt: !i })))).toBe('3 Liegen, davon 1 gesperrt')
     expect(plaetzeText(plaetzeDazu([], { bereich: 'x', art: 'sonstiges', anzahl: 1 }))).toBe('1 sonstiger Platz')
     expect(bereichVorschlag([])).toBe('Bereich 1')
     expect(bereichVorschlag(vier)).toBe('Zelt 1')

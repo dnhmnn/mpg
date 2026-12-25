@@ -475,7 +475,7 @@ var teil = (w, k) => objekt(w[k]) || {};
 var FELDER = [
   ...STUFEN.map((s) => ({
     pfad: "ziel." + s.id,
-    name: "Ziel-Wartezeit " + s.wort,
+    name: "Wartezeit " + s.wort,
     min: GRENZEN.ZIEL_MIN,
     max: GRENZEN.ZIEL_MAX,
     lesen: (w) => teil(w, "ziel")[s.id],
@@ -485,7 +485,7 @@ var FELDER = [
   })),
   ...STUFEN.map((s) => ({
     pfad: "takt." + s.id,
-    name: "Nachsichtung " + s.wort,
+    name: "Nachsehen " + s.wort,
     min: GRENZEN.TAKT_MIN,
     max: GRENZEN.TAKT_MAX,
     lesen: (w) => teil(w, "takt")[s.id],
@@ -496,10 +496,10 @@ var FELDER = [
   { pfad: "erst", name: "Ersteinschätzung binnen", min: GRENZEN.ERST_MIN, max: GRENZEN.ERST_MAX, lesen: (w) => w.erst, setzen: (w, n) => {
     w.erst = n;
   } },
-  { pfad: "behandlung", name: "In Behandlung, zuletzt gesehen", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.behandlung, setzen: (w, n) => {
+  { pfad: "behandlung", name: "In Behandlung, nachsehen", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.behandlung, setzen: (w, n) => {
     w.behandlung = n;
   } },
-  { pfad: "beobachtung", name: "Beobachtung", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.beobachtung, setzen: (w, n) => {
+  { pfad: "beobachtung", name: "Beobachtung, nachsehen", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.beobachtung, setzen: (w, n) => {
     w.beobachtung = n;
   } },
   { pfad: "manv", name: "Viele zugleich ab", min: GRENZEN.MANV_MIN, max: GRENZEN.MANV_MAX, lesen: (w) => w.manv, setzen: (w, n) => {
@@ -533,7 +533,7 @@ function fehlend(w) {
 function auffaellig(w) {
   const aus = [];
   if (!w) return aus;
-  const reihen = [["Ziel-Wartezeit", w.ziel], ["Nachsichtung", w.takt]];
+  const reihen = [["Wartezeit", w.ziel], ["Nachsehen", w.takt]];
   for (const [name, z] of reihen) {
     let vorher = -1;
     for (let i = 0; i < STUFEN_IDS.length; i++) {

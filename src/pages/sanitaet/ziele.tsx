@@ -2,7 +2,7 @@
 // ärztliche Leitung es einträgt. Ein Entwurf ändert nichts; erst „Bestätigen“ macht die Zahlen gültig, mit Name und
 // Zeit. Führung sieht die Zahlen nur an.
 import { useState } from 'react'
-import { FELDER, wertePruefen, fehlend, auffaellig } from '../../lib/sanitaet/einstellungen'
+import { wertePruefen, fehlend, auffaellig } from '../../lib/sanitaet/einstellungen'
 import { STUFEN } from '../../lib/sanitaet/stufen'
 import { LAENGEN, type SanWerte } from '../../lib/sanitaet/typen'
 import { Abschnitt, Feld, Hinweis, Leiste, Seite } from '../benutzer/bausteine'
@@ -49,7 +49,7 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
     setLaeuft(bestaetigen ? 'gueltig' : 'entwurf')
     const r = await san<EinstellungenAntwort>('POST', 'einstellungen', { werte: zieleFuerServer(f), bestaetigen, version: stand.version })
     setLaeuft('')
-    if (r.ok === true) { setStand(r.d); setAnders({}); melden(bestaetigen ? 'Bestätigt. Die Zahlen gelten ab jetzt.' : 'Als Entwurf gespeichert.'); return }
+    if (r.ok === true) { setStand(r.d); setAnders({}); setFehler(null); melden(bestaetigen ? 'Bestätigt. Die Zahlen gelten ab jetzt.' : 'Als Entwurf gespeichert.'); return }
     if (r.grund === 'version') {
       // Die eigenen Eingaben bleiben stehen; daneben steht, was inzwischen gespeichert ist
       const neu = r.d as unknown as EinstellungenAntwort
@@ -60,8 +60,7 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
     melden(r.text, true)
   }
   const feld = (pfad: string, label: string) => {
-    const x = FELDER.find(y => y.pfad === pfad)!
-    return <input className={`bv-eingabe${fehler?.feld === pfad ? ' fehler' : ''}`} inputMode="numeric" autoComplete="off" maxLength={4} aria-label={label} aria-invalid={fehler?.feld === pfad} disabled={!darf} value={f[pfad]} placeholder={darf ? `${x.min}–${x.max}` : '–'} onChange={setze(pfad)} />
+    return <input className={`bv-eingabe${fehler?.feld === pfad ? ' fehler' : ''}`} inputMode="numeric" autoComplete="off" maxLength={4} aria-label={label} aria-invalid={fehler?.feld === pfad} disabled={!darf} value={f[pfad]} placeholder={!darf ? '–' : pfad === 'manv' ? 'Anzahl' : 'Min.'} onChange={setze(pfad)} />
   }
   const andersText = (...pfade: string[]) => {
     const t = pfade.filter(x => anders[x]).map(x => `${pfade.length > 1 ? (x.startsWith('ziel') ? 'Ziel ' : 'Takt ') : ''}${anders[x]}`)
@@ -85,14 +84,14 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
           </div>
         ))}
       </div>
-      {hinweise.length > 0 && <div className="bv-notiz" style={{ marginTop: 12 }}><b>Bitte noch einmal ansehen</b>{hinweise.map(h => <p key={h}>{h}</p>)}</div>}
+      {hinweise.length > 0 && <div className="bv-notiz" style={{ marginTop: 12, marginBottom: 12 }}><b>Bitte noch einmal ansehen</b>{hinweise.map(h => <p key={h}>{h}</p>)}</div>}
       <Hinweis>Ist eine Zeit abgelaufen, steht das an der Tafel. Es gibt keinen Alarm und keine Nachricht.</Hinweis>
 
       <Abschnitt titel="Weitere Zeiten" />
       <div className="bv-flaeche sd-ziele">
-        {WEITERE.map((w, i) => (
-          <div key={w.pfad} className="sd-stufe" style={{ gridTemplateColumns: 'minmax(0, 1fr) 84px', ...(i ? {} : { borderTop: 0 }) }}>
-            <span className="bv-tx"><b style={{ fontSize: 15 }}>{w.name}</b><small style={{ whiteSpace: 'normal' }}>{w.text}</small></span>
+        {WEITERE.map(w => (
+          <div key={w.pfad} className="sd-stufe lang">
+            <span className="sd-lang"><b>{w.name}</b><small>{w.text}</small></span>
             {feld(w.pfad, `${w.name}, Minuten`)}
             {andersText(w.pfad)}
           </div>
@@ -101,8 +100,8 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
 
       <Abschnitt titel="Viele zugleich" />
       <div className="bv-flaeche sd-ziele">
-        <div className="sd-stufe" style={{ gridTemplateColumns: 'minmax(0, 1fr) 84px', borderTop: 0 }}>
-          <span className="bv-tx"><b style={{ fontSize: 15 }}>Hinweis ab so vielen Patienten</b><small style={{ whiteSpace: 'normal' }}>Gleichzeitig an einer Behandlungsstelle</small></span>
+        <div className="sd-stufe lang">
+          <span className="sd-lang"><b>Hinweis ab so vielen Patienten</b><small>Gleichzeitig an einer Behandlungsstelle</small></span>
           {feld('manv', 'Hinweis ab so vielen Patienten')}
           {andersText('manv')}
         </div>

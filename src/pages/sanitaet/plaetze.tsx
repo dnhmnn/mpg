@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { PLATZ_ARTEN, LAENGEN, type Platz, type PlatzArt } from '../../lib/sanitaet/typen'
 import { platzArtName } from '../../lib/sanitaet/plaetze'
-import { Feld } from '../benutzer/bausteine'
+import { Feld, Icon } from '../benutzer/bausteine'
+import { PlusWeg } from '../einsaetze/tiefe'
 import { bereicheVon, bereichVorschlag, nochPlaetze, plaetzeDazu } from './einrichten'
 
 const AUF_EINMAL = 20
@@ -13,6 +14,8 @@ export function PlaetzeFeld({ plaetze, onChange, nurLesen }: { plaetze: Platz[];
   const [bereich, setBereich] = useState<string | null>(null)
   const [art, setArt] = useState<PlatzArt>('liege')
   const [anzahl, setAnzahl] = useState(1)
+  // Gibt es schon Plätze (Vorlage, laufende Stelle), steht das Anlegen erst nach einem Tipp da
+  const [dazu, setDazu] = useState(false)
   const noch = Math.min(AUF_EINMAL, nochPlaetze(plaetze))
   const n = Math.min(anzahl, Math.max(1, noch))
   const b = bereich ?? bereichVorschlag(plaetze)
@@ -25,7 +28,8 @@ export function PlaetzeFeld({ plaetze, onChange, nurLesen }: { plaetze: Platz[];
           <div className="sd-bereich"><b>{g.bereich}</b><em>{g.plaetze.length} {g.plaetze.length === 1 ? 'Platz' : 'Plätze'}</em></div>
           <div className="sd-plaetze">
             {g.plaetze.map(p => {
-              const text = <><b>{p.name || 'Ohne Namen'}</b><small>{p.gesperrt ? 'gesperrt' : platzArtName(p.art)}</small></>
+              const artName = platzArtName(p.art)
+              const text = <><b>{p.name || 'Ohne Namen'}</b>{(p.gesperrt || !p.name.startsWith(artName)) && <small>{p.gesperrt ? 'gesperrt' : artName}</small>}</>
               return nurLesen
                 ? <div key={p.id} className={`sd-platz${p.gesperrt ? ' zu' : ''}`}>{text}</div>
                 : <button key={p.id} type="button" className={`sd-platz${p.gesperrt ? ' zu' : ''}`} aria-expanded={offen === p.id} onClick={() => setOffen(offen === p.id ? '' : p.id)}>{text}</button>
@@ -47,7 +51,8 @@ export function PlaetzeFeld({ plaetze, onChange, nurLesen }: { plaetze: Platz[];
           </div>
         </section>
       ))}
-      {!nurLesen && (noch > 0 ? (
+      {!nurLesen && plaetze.length > 0 && !dazu && noch > 0 && <PlusWeg sym={<Icon n="plus" />} text="Weitere Plätze" onClick={() => setDazu(true)} />}
+      {!nurLesen && (dazu || !plaetze.length || noch <= 0) && (noch > 0 ? (
         <div className="sd-dazu" role="group" aria-label="Plätze anlegen">
           <div className="sd-zwei">
             <Feld label="Bereich" hinweis="Etwa ein Zelt oder ein Raum">
@@ -63,7 +68,7 @@ export function PlaetzeFeld({ plaetze, onChange, nurLesen }: { plaetze: Platz[];
             </Feld>
           </div>
           <Feld label="Art" gruppe><ArtWahl wert={art} onChange={setArt} /></Feld>
-          <div className="sd-knoepfe"><button type="button" className="eza-klein voll" disabled={!b.trim()} onClick={() => { onChange?.(plaetzeDazu(plaetze, { bereich: b, art, anzahl: n })); setOffen(''); setBereich(b) }}>{n === 1 ? 'Platz anlegen' : `${n} Plätze anlegen`}</button></div>
+          <div className="sd-knoepfe"><button type="button" className="eza-klein voll" disabled={!b.trim()} onClick={() => { onChange?.(plaetzeDazu(plaetze, { bereich: b, art, anzahl: n })); setOffen(''); setBereich(b); setDazu(true) }}>{n === 1 ? 'Platz anlegen' : `${n} Plätze anlegen`}</button></div>
         </div>
       ) : <p className="bv-hinweis">Mehr Plätze gehen nicht.</p>)}
     </>

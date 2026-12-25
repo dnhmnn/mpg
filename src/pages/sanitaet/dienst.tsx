@@ -40,7 +40,7 @@ export function DienstSeite(p: SdProps & { id: string }) {
       reiter={<KopfMeta marken={[laeuftNoch ? 'Läuft' : 'Abgeschlossen', einsatz.nummer]} zeit={einsatz.beginn ? `Beginn ${zeitText(einsatz.beginn, jetzt)}` : undefined} />}>
       <Veraltet f={fehler} />
       {laeuftNoch && (
-        <Aufmacher kicker="Dein Zugang" zusatz={eigen && st.art === 'dienst' ? undefined : st.marke} code="" label="Dein Zugang"
+        <Aufmacher kicker="Dein Zugang" zusatz={st.art === 'abgelehnt' || st.art === 'ausgetragen' || st.art === 'entzogen' ? st.marke : undefined} code="" label="Dein Zugang"
           rest={st.art === 'dienst' ? 'Im Dienst' : st.art === 'spaeter' ? 'Eingeplant' : st.art === 'angefragt' ? 'Anfrage wartet' : 'Nicht im Dienst'}
           zeile={!eigen && d.zugang.verwalten ? 'Du verwaltest den Dienst. Wer am Patienten arbeitet, braucht trotzdem einen Eintrag in der Dienstliste.' : st.art === 'dienst' && !zugang.arbeiten && zugang.text ? zugang.text : st.text}
           vor={st.anfragen

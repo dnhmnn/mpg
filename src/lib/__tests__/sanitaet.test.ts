@@ -101,8 +101,8 @@ describe('Ziele und Takte', () => {
   })
   it('vertauschte Zahlen fallen auf, werden aber nicht verboten', () => {
     expect(S.auffaellig(W)).toEqual([])
-    expect(S.auffaellig({ ...W, ziel: { ...W.ziel, orange: 170 } })).toEqual(['Ziel-Wartezeit: Sehr dringend ist länger als Dringend.'])
-    expect(S.auffaellig({ ...W, ziel: { ...W.ziel, orange: null, gelb: 2 } })).toEqual(['Ziel-Wartezeit: Sofort ist länger als Dringend.'])
+    expect(S.auffaellig({ ...W, ziel: { ...W.ziel, orange: 170 } })).toEqual(['Wartezeit: Sehr dringend ist länger als Dringend.'])
+    expect(S.auffaellig({ ...W, ziel: { ...W.ziel, orange: null, gelb: 2 } })).toEqual(['Wartezeit: Sofort ist länger als Dringend.'])
   })
 })
 

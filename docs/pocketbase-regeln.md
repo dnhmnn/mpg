@@ -3620,8 +3620,8 @@ Das Protokoll entsteht beim Abschluss in `patients`, spätestens 24 h nach dem E
 2. `python3 scripts/sanitaet-einrichten.py` zeigt, was fehlt; `… anwenden` legt die Sammlungen an. Ohne den Hook und ohne
    den Schutz vor Suchfiltern (`patientenzugang.pb.js`) legt es nichts an.
 3. Das Modul je Organisation buchen: `organizations.freigeschaltet` enthält `sanitaetsdienst`, `einsaetze` und
-   `patienten`. „Nichts eingetragen“ heißt hier, anders als bei den übrigen Modulen, **nicht** frei. Die Buchung in der
-   App kommt mit P6.
+   `patienten`. „Nichts eingetragen“ heißt hier, anders als bei den übrigen Modulen, **nicht** frei. Gebucht wird
+   in der App unter Supervisor bei der Organisation (`src/lib/freigabe.ts`); alle drei Module müssen angehakt sein.
 
 Rücknahme: das Modul bei den Organisationen herausnehmen; dann sieht niemand mehr etwas, der Takt schließt offene
 Protokolle weiter ab. Den Hook erst entfernen, wenn kein Dienst mehr läuft und keine Protokolle offen sind

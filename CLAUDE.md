@@ -443,7 +443,11 @@ npm run test:watch # beim Entwickeln
   Regeln, nur über `/api/responda/sanitaet/*`; einrichten mit `scripts/sanitaet-einrichten.py`; nach jeder Änderung daran
   `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` (echtes PocketBase, erfundene Daten). Formular am Fall
   (P5): `src/pages/sanitaet/` (`schreiber.ts` speichert, führt zusammen, hält Konflikte), Maske `Doku.tsx` mit `fall`;
-  Pflicht im Dienst und „Kleine Hilfeleistung“ (Entwurf bis zur ärztlichen Leitung) in `src/katalog/dienst.ts`. Arbeitsdaten
+  Pflicht im Dienst und „Kleine Hilfeleistung“ (Entwurf bis zur ärztlichen Leitung) in `src/katalog/dienst.ts`. App (P6):
+  `/sanitaetsdienst` (`src/pages/Sanitaetsdienst.tsx`, `src/pages/sanitaet/`), Seiten über `?seite=`: Dienst mit
+  Dienstliste, Behandlungsstelle, Standorte, Ziele und Takte; Modul nur ausdrücklich buchbar und nur mit Einsätze und
+  Patienten (`nurAusdruecklich`, `braucht` in `src/lib/freigabe.ts`, gleich in `formular-regeln.js` und `push-regeln.js`).
+  Daten nur über `san()` (`api.ts`), was jemand darf, sagt der Server. Arbeitsdaten
   gehen 30 Tage nach dem Protokoll, Nachweise nach einem Jahr (`docs/pocketbase-regeln.md`, „Sanitätsdienst“). Die Stufe setzt immer ein Mensch: nichts schlägt sie vor, belegt sie vor oder sortiert nach Messwerten;
   Zielzeiten und Takte gibt Responda nicht vor; auf der Tafel steht nie ein Name.
 - **Neue Rechenlogik bekommt Prüffälle** — besonders alles, woran im Einsatz eine

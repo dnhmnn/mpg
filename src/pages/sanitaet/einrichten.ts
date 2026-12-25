@@ -163,7 +163,8 @@ export function plaetzeText(plaetze: Platz[]): string {
     const n = plaetze.filter(p => p.art === a.id).length
     return n ? `${n} ${MEHRZAHL[a.id][n === 1 ? 0 : 1]}` : ''
   }).filter(Boolean)
-  return teile.join(', ') || 'ohne Plätze'
+  const zu = plaetze.filter(p => p.gesperrt).length
+  return teile.join(', ') + (teile.length && zu ? `, davon ${zu} gesperrt` : '') || 'ohne Plätze'
 }
 
 /** Name, unter dem neue Plätze einer Art durchgezählt werden */

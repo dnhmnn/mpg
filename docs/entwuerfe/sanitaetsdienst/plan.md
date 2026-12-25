@@ -197,7 +197,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P3 Formular-Vorarbeit | Vitalwert-Ampel nach Alter (eine Rechnung für alle Stellen), Kennungen in Listen, Zusammenführen. Gebaut am 25.12.2026: `src/lib/vitalAmpel.ts`, `src/pages/public/doku/zusammenfuehren.ts` (Konflikte zeigt P5) |
 | P4 Server | `sanitaet.pb.js`, Routen, Takt, Bildschirm-Kopplung, Einrichtungsskript, Doku |
 | P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte, Kleine Hilfeleistung. Gebaut am 25.12.2026, siehe 7.3 |
-| P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte (auch Anpassen der Ampelwerte), Stelle eröffnen, Dienstliste |
+| P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte, Stelle eröffnen, Dienstliste. Gebaut am 25.12.2026, siehe 7.4. Offen: Ampelwerte je Organisation anpassen |
 | P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band |
 | P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen |
 | P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
@@ -245,13 +245,13 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
   - Übernimmt der Server ein Protokoll, steht es bei den übrigen offenen zum Gegenzeichnen, ohne Unterschrift.
 - Für P9: Die Statistik braucht Zeiten und Stufen, bevor die Arbeitsdaten nach 30 Tagen gehen. Entweder vorher
   Zahlen ohne Personenbezug speichern oder aus `payload.sanitaetsdienst` der Protokolle rechnen.
-- Für P6: Eintrag des Moduls in `src/lib/freigabe.ts`, Buchung in der App. Das Zugriffsprotokoll eines Falls lässt sich in der
+- Das Zugriffsprotokoll eines Falls lässt sich in der
   App nur ansehen, solange es den Fall gibt (30 Tage); danach nur noch für den Superuser.
 
 ### 7.3 Formular am Fall (P5), gebaut am 25.12.2026
 
-- Seite `/sanitaetsdienst/protokoll/:fallId` (`src/pages/sanitaet/FallProtokoll.tsx`), noch nirgends verlinkt; der Weg
-  dorthin kommt mit P6 und P7. Die Maske ist dieselbe (`Doku.tsx`, Prop `fall`), ohne Entwurf und Absenden des normalen
+- Seite `/sanitaetsdienst/protokoll/:fallId` (`src/pages/sanitaet/FallProtokoll.tsx`); verlinkt sind bisher nur offene
+  Protokolle auf der Startseite (P6), der Weg vom Patienten aus kommt mit P7. Die Maske ist dieselbe (`Doku.tsx`, Prop `fall`), ohne Entwurf und Absenden des normalen
   Protokolls.
 - `schreiber.ts` (ohne React, mit Prüffällen) speichert von selbst, führt zusammen, was andere zugleich schreiben, und
   hält auf dem Gerät nur, was der Server noch nicht hat: verschlüsselt, höchstens 24 h, weg beim Abmelden. Ging eine
@@ -271,7 +271,31 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
 - **Nachtragen nach dem Abschluss** (Owner, 25.12.2026): Mitschreibende finden das Protokoll in Unitas mit „Bearbeiten“, ohne
   „Freigeben“. Speichern zwei gleichzeitig, führt die Maske zusammen (`src/pages/public/doku/nachtrag.ts`) und fragt nur, wo
   dieselbe Angabe verschieden ist. Mit zwei Telefonen geprüft, auch Freigabe, während jemand noch schreibt.
-- Für P6/P7: Ziel von „Zurück“ (jetzt die vorige Seite oder der Hub).
+- „Zurück“ führt zur vorigen Seite, sonst zur Startseite des Sanitätsdienstes.
+
+### 7.4 App-Rahmen und Einrichten (P6), gebaut am 25.12.2026
+
+- Modul `sanitaetsdienst` in `src/lib/freigabe.ts`: nur ausdrücklich zu buchen (`nurAusdruecklich`), nur zusammen mit
+  Einsätze und Patienten (`braucht`). „Nichts eingetragen“ heißt hier nicht frei. App, Supervisor-Seite, Formular- und
+  Push-Hook rechnen gleich, ein Prüffall vergleicht alle Kombinationen. Kachel im Hub mit eigenem Symbol.
+- `/sanitaetsdienst` (`src/pages/Sanitaetsdienst.tsx`, Seiten in `src/pages/sanitaet/`, Rechnung mit Prüffällen in
+  `einrichten.ts`), Seiten über `?seite=`: Start, `dienst`, `eintragen`, `eintrag`, `eroeffnen`, `stelle`, `standorte`,
+  `standort`, `standort-neu`, `ziele`. Dunkelrot-Design mit den Bausteinen von Design A.
+- Ein Dienst ist ein Einsatz mit mindestens einer Behandlungsstelle. Angelegt wird er unter Einsätze; die Startseite zeigt
+  laufende Einsätze ohne Behandlungsstelle zum Auswählen.
+- **Ziele und Takte:** alles leer, Responda schlägt nichts vor. Ein Entwurf ändert nichts, erst „Bestätigen“ (Leitung oder
+  ärztliche Leitung, mit Name und Zeit) macht die Zahlen gültig; vorher lässt sich keine Behandlungsstelle eröffnen.
+  Speichert jemand dazwischen, bleiben die eigenen Eingaben stehen und der andere Wert steht daneben.
+- **Behandlungsstelle:** Standort als Vorlage (Kopie) oder frei; das Ende ist Pflicht und nie vorbelegt. Geht die Antwort
+  beim Eröffnen verloren, entsteht beim zweiten Versuch keine zweite Stelle.
+- **Dienstliste:** Zugang anfragen, bestätigen, eintragen (mehrere, auch mit späterem Beginn), Aufgabe ändern, austragen,
+  Zugang entziehen. Beim Entziehen steht da, welche Fallnummern jetzt niemanden haben. Ernennen und entziehen nur Führung
+  und Leitung. Auf keiner dieser Seiten steht etwas über Patienten.
+- Geprüft im Browser gegen PocketBase 0.23.4 mit Leitung, Führung, ärztlicher Leitung, Leitung der Stelle, Helfern,
+  Teilnehmenden und Organisationen ohne das Modul; gleichzeitiges Ändern, verlorene Antwort, ohne Netz; Telefon (auch 320 px),
+  Computer, dunkel.
+- Offen: **Ampelwerte je Organisation anpassen** (Entscheidung oben). Das ändert die Anzeige in allen Patientenformularen,
+  auch im öffentlichen, und wird deshalb ein eigener Schritt. PIN und Kopplung des Bildschirms kommen mit P7.
 
 ## 8. Fragen und Antworten
 
