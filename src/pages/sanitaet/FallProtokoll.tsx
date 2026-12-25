@@ -76,7 +76,7 @@ export default function FallProtokoll() {
     sanitaetsdienst: { verbleib_id: z.kopf?.verbleib ?? '' },
   } : {}), [z, name])
   const setWerte = useCallback((fn: (alt: Werte) => Werte) => schreiber?.aendern(fn), [schreiber])
-  const zurueck = () => { if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1); else navigate('/hub') }
+  const zurueck = () => { if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1); else navigate('/sanitaetsdienst') }
 
   const knopfZurueck = <button type="button" onClick={zurueck} style={KNOPF_LEISE}>Zurück</button>
   if (fehler) return <Nachricht titel="Das ging nicht" knoepfe={knopfZurueck}><p style={ABSATZ}>{fehler}</p></Nachricht>
