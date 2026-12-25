@@ -102,7 +102,7 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
       <Abschnitt titel="Viele zugleich" />
       <div className="bv-flaeche sd-ziele">
         <div className="sd-stufe lang">
-          <span className="sd-lang"><b>Hinweis ab so vielen Patienten</b><small>Gleichzeitig an einer Behandlungsstelle</small></span>
+          <span className="sd-lang"><b>Hinweis ab so vielen Patienten</b><small>Die warten oder noch nicht eingeschätzt sind, je Behandlungsstelle</small></span>
           {feld('manv', 'Hinweis ab so vielen Patienten')}
           {andersText('manv')}
         </div>

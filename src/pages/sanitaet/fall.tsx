@@ -13,7 +13,7 @@ import {
   angabenAus, angabenBody, angabenZusammen, fallTitel, fallVerlaufText, feldZuGrund, serverZeit, sichtung, STAND_WAHL, stufeGesetzt, uebergabeListe, unveraendert, verbleibFelder,
   verbleibText, type Angaben, type FallAntwort, type FallVoll,
 } from './patient'
-import { Marke, NameZeile, StufenWahl, useName } from './patientTeile'
+import { Marke, nb, NameZeile, StufenWahl, useName } from './patientTeile'
 import { useTafel } from './tafel'
 import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useSchritt, Veraltet, type SdProps } from './teile'
 
@@ -52,11 +52,11 @@ export function FallSeite(p: SdProps & { fallId: string }) {
       {arbeiten && (
         <section className="eza-auf" aria-label="Nachsichtung">
           <div className="eza-kicker">{s.kicker}</div>
-          <h2 className="eza-auf-titel klein">{s.titel}</h2>
-          {s.zeile && <p className="eza-auf-zeile">{s.zeile}.</p>}
+          <h2 className="eza-auf-titel klein">{nb(s.titel)}</h2>
+          {s.zeile && <p className="eza-auf-zeile">{nb(s.zeile)}.</p>}
           {auf !== 'stufe' ? (
             <div className="sd-tun">
-              {s.nachgesehen && <button type="button" className="eza-vor" disabled={!!laeuft} onClick={() => { void tu('nachgesehen', {}, 'Nachgesehen, unverändert.') }}><Icon n="haken" />Nachgesehen, unverändert</button>}
+              {s.nachgesehen && <button type="button" className={s.faellig ? 'eza-vor' : 'eza-klein'} disabled={!!laeuft} onClick={() => { void tu('nachgesehen', {}, 'Nachgesehen, unverändert.') }}><Icon n="haken" />Nachgesehen, unverändert</button>}
               <button type="button" className={s.nachgesehen ? 'eza-klein' : 'eza-vor'} disabled={!!laeuft} onClick={() => klappe('stufe')}>{f.stufe ? 'Neu einschätzen' : 'Einschätzen'}</button>
               {s.zurueck && <button type="button" className="sd-verweis" style={{ minHeight: 40 }} disabled={!!laeuft} onClick={() => { void tu('nachgesehen-zurueck', {}, 'Zurückgenommen.') }}>Nachgesehen zurücknehmen</button>}
             </div>
@@ -259,7 +259,7 @@ function AngabenForm({ zurueck, melden, d }: SdProps & { d: FallAntwort }) {
   const setze = (x: Partial<Angaben>) => { setA(v => ({ ...v, ...x })); setFehler(null) }
   const erfasst = zeitMs(f.erfasst_am)
   async function speichern() {
-    const b = angabenBody(a, jetzt, unveraendert(a, basis, nameOffen))
+    const b = angabenBody(a, erfasst ?? jetzt, unveraendert(a, basis, nameOffen))
     if (b.ok === false) { setFehler(b); melden(b.text, true); return }
     const r = await schritt<{ fall: FallVoll }>(f.id, 'angaben', { ...b.body, version }, 'Angaben gespeichert.')
     if (!r) return

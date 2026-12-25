@@ -54,6 +54,7 @@ const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + `
 .sdb .sd-ka .be{ font-size: 15px; }
 .sdb .sd-ka .fa, .sdb .sd-ka .fu{ font-size: 14px; }
 .sdb .sd-marke{ font-size: 12px; }
+.sdb .gross .sdb-flaeche{ zoom: 1.28; }
 .sdb .dicht .sd-ka{ gap: 3px; padding-top: 7px; padding-bottom: 7px; }
 .sdb .dicht .sd-ka .wer{ font-size: 17px; }
 .sdb .dicht .sd-ka .be{ font-size: 13.5px; }
@@ -198,7 +199,8 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
   }, [offen])
   useEffect(() => { if (!meldung) return; const u = setTimeout(() => setMeldung(''), 5000); return () => clearTimeout(u) }, [meldung])
 
-  // Passt nicht alles, zuerst enger; reicht das nicht, sagt eine Zeile, wie viele Patienten weiter unten stehen
+  // Am Fernseher größer, wenn alles passt; passt es nicht, enger; reicht auch das nicht, sagt eine Zeile, wie viele
+  // Patienten weiter unten stehen
   const zaehlen = useCallback(() => {
     const r = rolle.current
     if (!r) return
@@ -208,7 +210,13 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
   useLayoutEffect(() => {
     const r = rolle.current
     if (!r) return
-    const messen = () => { r.classList.remove('dicht'); if (r.scrollHeight > r.clientHeight + 1) r.classList.add('dicht'); zaehlen() }
+    const passt = () => r.scrollHeight <= r.clientHeight + 1
+    const messen = () => {
+      r.classList.remove('dicht', 'gross')
+      if (r.clientWidth >= 1500) r.classList.add('gross')
+      if (!passt()) { r.classList.remove('gross'); if (!passt()) r.classList.add('dicht') }
+      zaehlen()
+    }
     messen()
     window.addEventListener('resize', messen)
     return () => window.removeEventListener('resize', messen)
@@ -235,7 +243,7 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
   return (
     <Seite titel={t.stelle.name} unter={d.name === 'Bildschirm' ? 'Bildschirm der Stelle' : d.name} statisch
       rechts={<Uhr versatz={versatz} unten={`Stand ${seit}, Dienst bis ${t.stelle.bis}`} />}
-      reiter={<KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }, { wert: String(t.jetztFaellig.length), name: 'Jetzt fällig' }]} />}>
+      reiter={<KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }, { wert: String(t.jetztFaellig.length), name: 'Fällig' }]} />}>
       {alt && <p className="sd-band" role="alert" style={{ flex: 'none' }}><b>Keine Verbindung seit {seit}.</b> Das ist ein alter Stand. Bitte am Patienten nachsehen.</p>}
       {t.hinweis && <p className="sd-band" style={{ flex: 'none' }}>{t.hinweis}</p>}
       {t.viele.ueber && <p className="sd-band" style={{ flex: 'none' }}><b>Viele zugleich.</b> {t.viele.text}</p>}

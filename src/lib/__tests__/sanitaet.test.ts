@@ -625,7 +625,7 @@ describe('Anzeige', () => {
   it('„Jetzt fällig“ als Text', () => {
     const f = (min: number, x: Partial<SanFall>) => S.faelligTexte(fall({ erfasst_am: pb(JETZT - min * MINUTE), ...x }), W, JETZT)
     expect(f(45, { stufe: 'gelb', letzte_sichtung_am: pb(JETZT) })).toEqual(['Ziel 41 min, wartet 45 min'])
-    expect(f(12, {})).toEqual(['Noch nicht eingeschätzt, da seit 12 min'])
+    expect(f(12, {})).toEqual(['Einschätzung fällig, da seit 12 min'])
     expect(f(90, { stand: 'behandlung', behandlung_ab: pb(JETZT - STUNDE), stufe: 'rot', letzte_sichtung_am: pb(JETZT - 64 * MINUTE) })).toEqual(['Zuletzt gesehen vor 1 h 4 min, Takt 23 min'])
     expect(f(5, { stufe: 'gelb' })).toEqual([])
     expect(f(500, { stand: 'beendet' })).toEqual([])

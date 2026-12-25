@@ -31,7 +31,7 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
   const s = { s: stelleId }
   const aufnehmen = zugang.arbeiten && stelle.offen
   const oeffnen = (z: TafelZeile) => (zugang.namen ? () => oeffne('fall', { f: z.id }) : undefined)
-  const zeilen = (l: TafelZeile[], faellig = false, rechts?: string) => <div className="sd-reihe">{l.map(z => <FallZeile key={z.id} z={z} faellig={faellig} rechts={rechts} onClick={oeffnen(z)} />)}</div>
+  const zeilen = (l: TafelZeile[], faellig = false, rechts?: (z: TafelZeile) => string) => <div className="sd-reihe">{l.map(z => <FallZeile key={z.id} z={z} faellig={faellig} rechts={rechts?.(z)} onClick={oeffnen(z)} />)}</div>
   const warten = wartende(t)
   return (
     <Seite titel={stelle.name} unter={`${dienstTitel(einsatz)}${einsatz.nummer ? ` · Nr. ${einsatz.nummer}` : ''}`} zurueck={zurueck}
@@ -49,7 +49,7 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
           {aufnehmen && <button type="button" className="eza-vor sd-auf-knopf" onClick={() => oeffne('aufnahme', s)}><Icon n="personplus" />Patient aufnehmen</button>}
           {t.jetztFaellig.length > 0 && <><AbKopf titel="Jetzt fällig" zahl={t.jetztFaellig.length} />{zeilen(t.jetztFaellig, true)}</>}
           <AbKopf titel="Wartebereich" zahl={warten.length ? `${warten.length}, nach Stufe und Wartezeit` : undefined} />
-          {warten.length ? zeilen(warten) : <div className="bv-notiz"><p>Niemand wartet.</p></div>}
+          {warten.length ? zeilen(warten, false, z => z.platz) : <div className="bv-notiz"><p>Niemand wartet.</p></div>}
         </section>
         <section className="pl" aria-label="Plätze">
           {t.bereiche.map(b => (
@@ -63,12 +63,12 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
             </div>
           ))}
           {!t.bereiche.length && <><AbKopf titel="Plätze" /><div className="bv-notiz"><p>Hier sind keine Plätze eingerichtet.</p></div></>}
-          {t.ohnePlatz.length > 0 && <><AbKopf titel="Ohne Platz" zahl={t.ohnePlatz.length} />{zeilen(t.ohnePlatz)}</>}
+          {t.ohnePlatz.length > 0 && <><AbKopf titel="Ohne Platz" zahl={t.ohnePlatz.length} />{zeilen(t.ohnePlatz, false, () => '')}</>}
         </section>
         <section className="li" aria-label="Weiteres">
           {t.protokollOffen.length > 0 && <>
             <AbKopf titel="Protokoll offen" zahl={t.protokollOffen.length} />
-            {zeilen(t.protokollOffen, false, 'Beendet')}
+            {zeilen(t.protokollOffen, false, () => '')}
           </>}
           <Werkzeuge>
             <Werkzeug sym={<Sym n="liste" />} text="Dienstliste" onClick={() => oeffne('dienst', { id: einsatz.id })} />

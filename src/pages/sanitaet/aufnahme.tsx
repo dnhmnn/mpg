@@ -32,8 +32,8 @@ export function PlatzWahl({ t, wert, onChange, ohne }: { t: Tafel; wert: string 
 }
 
 /** Name, Alter, Beschwerde, Ankunft; gemeinsam für die Aufnahme und „Angaben ändern“. ohneName: noch nicht angesehen */
-export function AngabenFelder({ a, setze, fehler, anders = {}, ohneName }: {
-  a: Angaben; setze: (x: Partial<Angaben>) => void; fehler: { feld: string; text: string } | null; anders?: Partial<Record<keyof Angaben, string>>; ohneName?: React.ReactNode
+export function AngabenFelder({ a, setze, fehler, anders = {}, ohneName, nachAlter }: {
+  a: Angaben; setze: (x: Partial<Angaben>) => void; fehler: { feld: string; text: string } | null; anders?: Partial<Record<keyof Angaben, string>>; ohneName?: React.ReactNode; nachAlter?: React.ReactNode
 }) {
   const fe = (feld: string) => (fehler?.feld === feld ? fehler.text : undefined)
   const neu = (...k: (keyof Angaben)[]) => { const t = k.map(x => anders[x]).filter(Boolean); return t.length ? <span className="sd-anders">Inzwischen gespeichert: {t.join(', ')}</span> : null }
@@ -41,7 +41,7 @@ export function AngabenFelder({ a, setze, fehler, anders = {}, ohneName }: {
   return (
     <>
       {ohneName ?? <>
-        <div className="sd-zwei">
+        <div className="sd-zwei" style={{ marginTop: 16 }}>
           <Feld label="Vorname" fehler={fe('vorname')}><input className="bv-eingabe" value={a.vorname} maxLength={LAENGEN.NAME} autoComplete="off" autoCapitalize="words" onChange={e => setze({ vorname: e.target.value, unbekannt: false })} /></Feld>
           <Feld label="Nachname" fehler={fe('name')}><input className="bv-eingabe" value={a.name} maxLength={LAENGEN.NAME} autoComplete="off" autoCapitalize="words" onChange={e => setze({ name: e.target.value, unbekannt: false })} /></Feld>
         </div>
@@ -60,6 +60,7 @@ export function AngabenFelder({ a, setze, fehler, anders = {}, ohneName }: {
       </Feld>
       {a.alter_wert !== '' && <div className="bv-flaeche" style={{ marginTop: 10 }}><SchalterZeile titel="Alter geschätzt" an={a.alter_geschaetzt} onChange={an => setze({ alter_geschaetzt: an })} /></div>}
       {neu('alter_wert', 'alter_einheit')}
+      {nachAlter}
       <Feld label="Kurze Beschwerde" zusatz={`${a.beschwerde.length} / ${LAENGEN.BESCHWERDE}`} hinweis="Steht auf der Tafel. Bitte keine Namen." fehler={fe('beschwerde')}>
         <input className="bv-eingabe" value={a.beschwerde} maxLength={LAENGEN.BESCHWERDE} autoComplete="off" placeholder="z. B. Schnittwunde Hand" onChange={e => setze({ beschwerde: e.target.value })} />
       </Feld>
@@ -112,6 +113,7 @@ function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, d, alt,
     if (r.ok === true) {
       const anders = r.d.bereits && gesendet.current !== '' && gesendet.current !== jetzt
       setFertig(r.d.fall)
+      melden(`Aufgenommen: Nr. ${r.d.fall.nummer}.`)
       window.scrollTo(0, 0)
       if (anders) melden('Der erste Versuch war schon angekommen. Bitte die Angaben am Patienten ansehen.', true)
       void laden()
@@ -139,6 +141,12 @@ function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, d, alt,
       </Seite>
     )
   }
+  const hinweis = aehnlich.length > 0 && (
+    <div className="sd-aehnlich" role="status">
+      Schon da? Bitte vergleichen:
+      <ul>{aehnlich.map(x => <li key={x.id}><button type="button" className="sd-verweis" onClick={() => oeffne('fall', { f: x.id })}>{aehnlichText(x)}</button></li>)}</ul>
+    </div>
+  )
   return (
     <Seite titel="Patient aufnehmen" unter={d.stelle.name} zurueck={zurueck}
       leiste={<Leiste titel={tafelInitialen(a) || a.kennzeichen.trim() || 'Neuer Patient'} unter={platz ? undefined : 'Wartebereich'} knopf="Aufnehmen" onClick={() => { void anlegen(false) }} laeuft={laeuft === 'alles'} laeuftText="Nimmt auf…" disabled={!!laeuft} />}>
@@ -154,14 +162,8 @@ function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, d, alt,
       <Feld label="Kennzeichen" zusatz="Bändchen, Anhänger" erst fehler={fehler?.feld === 'kennzeichen' ? fehler.text : undefined}>
         <input className="bv-eingabe" value={a.kennzeichen} maxLength={LAENGEN.KENNZEICHEN} autoComplete="off" autoCapitalize="characters" onChange={e => setze({ kennzeichen: e.target.value })} />
       </Feld>
-      {!kurz && <AngabenFelder a={a} setze={setze} fehler={fehler} />}
+      {kurz ? hinweis : <AngabenFelder a={a} setze={setze} fehler={fehler} nachAlter={hinweis} />}
       {!kurz && <Feld label="Angekommen um" zusatz="leer: jetzt" fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
-      {aehnlich.length > 0 && (
-        <div className="sd-aehnlich" role="status">
-          Schon da? Bitte vergleichen:
-          <ul>{aehnlich.map(x => <li key={x.id}><button type="button" className="sd-verweis" onClick={() => oeffne('fall', { f: x.id })}>{aehnlichText(x)}</button></li>)}</ul>
-        </div>
-      )}
 
       {!kurz && <>
         <Abschnitt titel="Stufe" rechts={stufe ? undefined : 'noch nicht gewählt'} />

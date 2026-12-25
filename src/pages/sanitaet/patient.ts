@@ -124,10 +124,14 @@ export function ankunftPb(uhrzeit: string, jetzt: number): string | null {
   return pbZeit(an(jetzt - (berlinTeile(jetzt).stunde + 12) * STUNDE))
 }
 
-/** Body für Aufnehmen und Ändern. ohne: Felder, die nicht mitgehen (Name nicht angesehen: er bleibt, wie er ist). */
-export function angabenBody(a: Angaben, jetzt: number, ohne: (keyof Angaben)[] = []): { ok: true; body: Record<string, unknown> } | { ok: false; feld: string; text: string } {
-  const ankunft = ohne.includes('ankunft') ? '' : ankunftPb(a.ankunft, jetzt)
+/**
+ * Body für Aufnehmen und Ändern. bezug: Aufnahme jetzt, beim Ändern der Zeitpunkt der Aufnahme. ohne: Felder, die nicht
+ * mitgehen (Name nicht angesehen: er bleibt, wie er ist).
+ */
+export function angabenBody(a: Angaben, bezug: number, ohne: (keyof Angaben)[] = []): { ok: true; body: Record<string, unknown> } | { ok: false; feld: string; text: string } {
+  const ankunft = ohne.includes('ankunft') ? '' : ankunftPb(a.ankunft, bezug)
   if (ankunft === null) return { ok: false, feld: 'ankunft', text: 'Die Ankunft ist nicht lesbar.' }
+  if (ankunft && (zeitMs(ankunft) ?? bezug) < bezug - GRENZEN.ANKUNFT_RUECK_H * STUNDE) return { ok: false, feld: 'ankunft', text: `Die Ankunft muss in den ${GRENZEN.ANKUNFT_RUECK_H} Stunden vor der Aufnahme liegen.` }
   const body: Record<string, unknown> = {
     kennzeichen: a.kennzeichen, vorname: a.vorname, name: a.name, initialen: a.initialen, unbekannt: a.unbekannt, beschwerde: a.beschwerde,
     alter_wert: a.alter_wert, alter_einheit: a.alter_einheit, alter_geschaetzt: a.alter_geschaetzt, ankunft_angegeben: ankunft,
@@ -173,11 +177,13 @@ export function sichtung(f: FallVoll, verlauf: FallVerlaufZeile[], ich: string, 
   const letzte = am === null ? undefined : [...verlauf].reverse().find(v => GESEHEN.includes(v.art) && zeitMs(v.am) === am)
   const ohne = !f.stufe && (f.stand === 'wartet' || f.stand === 'transport')
   const gesehen = am === null ? '' : `Zuletzt gesehen ${zeitText(f.letzte_sichtung_am, jetzt)}${letzte?.wer ? ` von ${letzte.wer}` : ''}`
-  const faellig = f.faellig.length > 0
+  const faellig = f.faellig.length > 0, titel = faellig ? f.faellig[f.faellig.length - 1] : gesehen || 'Noch nicht nachgesehen'
+  // „Zuletzt gesehen vor 25 min“ steht schon da: Die Uhrzeit nur dazu, wenn auch die Person bekannt ist
+  const dazu = ohne || (faellig && (!!letzte?.wer || !titel.startsWith('Zuletzt gesehen')))
   return {
     kicker: faellig ? 'Jetzt fällig' : 'Nachsichtung',
-    titel: ohne ? 'Noch nicht eingeschätzt' : faellig ? f.faellig[f.faellig.length - 1] : gesehen || 'Noch nicht nachgesehen',
-    zeile: [...(faellig ? (ohne ? f.faellig : f.faellig.slice(0, -1)) : []), ...(ohne || faellig ? [gesehen] : [])].filter(Boolean).join('. '),
+    titel: ohne ? 'Noch nicht eingeschätzt' : titel,
+    zeile: [...(faellig ? (ohne ? f.faellig : f.faellig.slice(0, -1)) : []), ...(dazu ? [gesehen] : [])].filter(Boolean).join('. '),
     faellig, nachgesehen: !ohne,
     zurueck: f.letzte_sichtung_von === ich && ich !== '' && am !== null && jetzt - am <= GRENZEN.RUECKGAENGIG_MIN * MINUTE,
   }

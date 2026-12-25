@@ -87,7 +87,7 @@ export function faelligTexte(f: Partial<SanFall>, w: SanWerte, jetzt: number): s
   if (!e || !e.istFaellig) return aus
   if (e.bezug === null) return [...aus, 'Zeit nicht lesbar, bitte nachsehen']
   const her = dauerText((jetzt - e.bezug) / MINUTE)
-  if (e.art === 'ersteinschaetzung') aus.push(`Noch nicht eingeschätzt, da seit ${her}`)
+  if (e.art === 'ersteinschaetzung') aus.push(`Einschätzung fällig, da seit ${her}`)
   else if (e.takt === null) aus.push(`Zuletzt gesehen vor ${her}, kein Takt hinterlegt`)
   else aus.push(`Zuletzt gesehen vor ${her}, Takt ${dauerText(e.takt)}`)
   return aus

@@ -14,24 +14,28 @@ export function Marke({ stufe, gross }: { stufe: StufeId | ''; gross?: boolean }
   const s = stufeMarke(stufe)
   const klasse = `sd-marke${gross ? ' gross' : ''}`
   if (!s) return <span className={`${klasse} ohne`}>{OHNE_STUFE}</span>
-  return <span className={klasse} style={{ background: s.farbe, color: s.schrift }}>{s.wort} <i>· {s.farbname}</i></span>
+  return <span className={klasse} style={{ background: s.farbe, color: s.schrift }}>{s.wort} <i>{s.farbname}</i></span>
 }
+
+/** Zahl und Einheit bleiben in einer Zeile („25 min“, „30 J.“) */
+export const nb = (t: string) => t.replace(/(\d) (?=(min|h|J\.|Mon\.)( |,|$))/g, '$1\u00a0')
 
 const kante = (stufe: StufeId | '') => ({ ['--kante' as string]: stufeMarke(stufe)?.farbe ?? 'transparent' }) as React.CSSProperties
 const kantenKlasse = (z: { stufe: StufeId | '' }) => (z.stufe ? '' : ' ohne')
 
 /** Zeile in „Jetzt fällig“, Wartebereich, „Ohne Platz“ und „Protokoll offen“ */
 export function FallZeile({ z, onClick, faellig, rechts, disabled }: { z: TafelZeile; onClick?: () => void; faellig?: boolean; rechts?: string; disabled?: boolean }) {
+  const ort = rechts ?? (z.platz || (z.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz'))
   const inhalt = (
     <>
       <span className="nr"><small>Nr.</small><b>{z.nummer}</b></span>
       <span className="tx">
-        <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}{z.alter}</> : <i>ohne Angaben</i>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
+        <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}{nb(z.alter)}</> : <i>ohne Angaben</i>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
         {z.beschwerde && <span className="be">{z.beschwerde}</span>}
-        <span className="un"><Marke stufe={z.stufe} />{!faellig && <span>{standZeile(z)}</span>}</span>
-        {faellig && z.faellig.map(t => <span key={t} className="fa">{t}</span>)}
+        <span className="un"><Marke stufe={z.stufe} />{!faellig && <span>{nb(standZeile(z))}</span>}</span>
+        {faellig && z.faellig.map(t => <span key={t} className="fa">{nb(t)}</span>)}
       </span>
-      <span className="re">{rechts ?? (z.platz || (z.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz'))}{z.kennzeichen && <small>{z.kennzeichen}</small>}{z.zustaendig && <small>{helferKurz(z.zustaendig)}</small>}</span>
+      {(ort || z.kennzeichen || z.zustaendig) && <span className="re">{ort}{z.kennzeichen && <small>{z.kennzeichen}</small>}{z.zustaendig && <small>{helferKurz(z.zustaendig)}</small>}</span>}
       {onClick && <Icon n="weiter" className="bv-pfeil" />}
     </>
   )
@@ -46,11 +50,11 @@ export function KachelInhalt({ z, oben, rechts }: { z: TafelZeile; oben: string;
   return (
     <>
       <span className="ob"><span>{oben}</span><b>{rechts ?? `Nr. ${z.nummer}`}</b></span>
-      <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}<span>{z.alter}</span></> : <b>Nr. {z.nummer}</b>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
+      <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}<span>{nb(z.alter)}</span></> : <b>Nr. {z.nummer}</b>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
       <Marke stufe={z.stufe} />
       {z.beschwerde && <span className="be">{z.beschwerde}</span>}
-      {z.faellig.length ? z.faellig.map(t => <span key={t} className="fa">{t}</span>) : null}
-      <span className="fu"><span>{standZeile(z)}</span>{z.zustaendig && <small>{helferKurz(z.zustaendig)}</small>}</span>
+      {z.faellig.length ? z.faellig.map(t => <span key={t} className="fa">{nb(t)}</span>) : null}
+      <span className="fu"><span>{nb(standZeile(z))}</span>{z.zustaendig && <small>{helferKurz(z.zustaendig)}</small>}</span>
     </>
   )
 }
@@ -137,7 +141,7 @@ export function useName(fallId: string, melden: SdProps['melden']) {
 export const PT_CSS = `
 /* Marke der Stufe: Wort zuerst, Farbname dahinter */
 .sd-marke{ display: inline-block; max-width: 100%; padding: 3px 9px; border-radius: 7px; font-size: 11px; font-weight: 700; line-height: 1.35; letter-spacing: 0.05em; text-transform: uppercase; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18); }
-.sd-marke i{ font-weight: 400; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.sd-marke i{ margin-left: 3px; font-weight: 400; text-transform: none; letter-spacing: 0; white-space: nowrap; }
 .sd-marke.ohne{ background: transparent; color: var(--eza-text-2); border: 1px dashed currentColor; box-shadow: none; padding: 2px 8px; }
 .bv-kopf .sd-marke.ohne{ color: var(--lbf-kopf-text); }
 .sd-marke.gross{ font-size: 13px; padding: 5px 11px; border-radius: 9px; }
@@ -230,8 +234,7 @@ export const PT_CSS = `
 .sd-wahl{ padding: 4px 0 14px; }
 .eza .bv .sd-wahl .bv-seg{ white-space: normal; line-height: 1.2; padding: 8px 6px; min-height: 48px; }
 .sd-wahl .bv-segmente{ grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
-.sd-wahl > p{ margin: 12px 0 6px; font-size: 12px; font-style: italic; color: var(--eza-text-2); }
-.sd-wahl > p:first-child{ margin-top: 0; }
+.sd-wahl p{ margin: 14px 2px 6px; font-size: 12px; font-style: italic; color: var(--eza-text-2); }
 .sd-paar{ display: flex; gap: 8px; align-items: stretch; }
 .sd-paar > .bv-eingabe{ flex: 1; min-width: 0; }
 .sd-paar > .bv-segmente{ flex: 1.6; grid-template-columns: 1fr 1fr; }
