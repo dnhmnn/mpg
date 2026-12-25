@@ -38,7 +38,7 @@ export function VitalWort({ feldId, wert, alter, partner, unterO2 }: {
     unterO2 && stufe ? 'unter O₂' : null,
   ].filter(Boolean)
   return (
-    <span style={{ display: 'block', minHeight: 15, marginTop: 2, fontSize: 11, lineHeight: '15px', fontStyle: 'italic', color: 'var(--warm-gray)' }}>
+    <span style={{ display: 'block', minHeight: 15, marginTop: 2, fontSize: 11, lineHeight: '15px', fontStyle: 'italic', fontWeight: 400, textTransform: 'none', letterSpacing: 0, color: 'var(--warm-gray)' }}>
       {wort && stufe ? <b style={{ fontWeight: 700, color: AMPEL_FARBE[stufe].schrift }}>{wort}</b> : null}
       {wort && hinweise.length > 0 ? ', ' : null}
       {hinweise.join(', ')}
