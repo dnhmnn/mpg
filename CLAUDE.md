@@ -437,6 +437,10 @@ npm run test:watch # beim Entwickeln
   Quellen in `docs/entwuerfe/sanitaetsdienst/ampel-werte.md` (der Test hält beide gleich). Ohne Alter keine Farbe, Gelb
   und Rot immer mit Wort, nichts sortiert oder stuft nach ihr. Medikation nur über `src/lib/medikation.ts` lesen (Text
   oder Liste).
+- Sanitätsdienst (im Bau, Arbeitszweig `claude/sanitaetsdienst`, Plan `docs/entwuerfe/sanitaetsdienst/plan.md`):
+  Rechenkern in `src/lib/sanitaet/`. `pb_hooks/sanitaet-regeln.js` entsteht daraus mit `npm run sanitaet-regeln`, nie von
+  Hand ändern. Die Stufe setzt immer ein Mensch: nichts schlägt sie vor, belegt sie vor oder sortiert nach Messwerten;
+  Zielzeiten und Takte gibt Responda nicht vor; auf der Tafel steht nie ein Name.
 - **Neue Rechenlogik bekommt Prüffälle** — besonders alles, woran im Einsatz eine
   Entscheidung hängt.
 - `.github/workflows/pruefung.yml` prüft jeden Pull Request und jeden Push auf

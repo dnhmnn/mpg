@@ -193,7 +193,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | Paket | Inhalt |
 |---|---|
 | P1 Punkt 2 | Regeln `patients`/`access_logs` härten (Skript mit Sicherung), Filter über Verweise sperren, PatientView ohne eigenes `access_logs`, Einsätze-Detail nur mit `fields` |
-| P2 Rechenkern | `src/lib/sanitaet/` (stufen, einstellungen, fristen, plaetze, zugang, fall, anzeige, aehnlich, vorbelegung, aufbewahrung, manv) + Zwilling `pb_hooks/sanitaet-regeln.js`, Prüffälle mit Gleichlauf |
+| P2 Rechenkern | `src/lib/sanitaet/` (stufen, einstellungen, fristen, plaetze, zugang, fall, anzeige, aehnlich, vorbelegung, aufbewahrung, manv) + Zwilling `pb_hooks/sanitaet-regeln.js`, Prüffälle mit Gleichlauf. Gebaut am 25.12.2026, siehe 7.1 |
 | P3 Formular-Vorarbeit | Vitalwert-Ampel nach Alter (eine Rechnung für alle Stellen), Kennungen in Listen, Zusammenführen. Gebaut am 25.12.2026: `src/lib/vitalAmpel.ts`, `src/pages/public/doku/zusammenfuehren.ts` (Konflikte zeigt P5) |
 | P4 Server | `sanitaet.pb.js`, Routen, Takt, Bildschirm-Kopplung, Einrichtungsskript, Doku |
 | P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte |
@@ -203,6 +203,31 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
 
 Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
+
+### 7.1 Rechenkern (P2), gebaut am 25.12.2026
+
+- `src/lib/sanitaet/`, dazu `personen` (Konto, Modul), `stelle`, `dienstliste`, `verbleib`. Reine Rechnung: „jetzt“ und
+  neue Kennungen kommen immer von außen.
+- `pb_hooks/sanitaet-regeln.js` wird **erzeugt** (`npm run sanitaet-regeln`), nie von Hand geändert;
+  `sanitaetGleichlauf.test.ts` schlägt an, wenn sie veraltet ist. 7.266 zufällige Fälle liefen in PocketBase 0.23.4 und
+  0.40.5 gleich wie in der App.
+- Beim Bauen festgelegt, weil der Plan es offen ließ (Owner kann es ändern):
+  - Noch nicht Eingeschätzte stehen in einer eigenen Gruppe, nicht zwischen den Stufen; unter „Jetzt fällig“ zuerst.
+  - Zurück auf „Wartet“: Die Wartezeit läuft wieder ab der Ankunft. „Beobachtung“ beendet sie wie „In Behandlung“,
+    „Wartet auf Transport“ nicht.
+  - „Beenden“ lässt sich zurücknehmen, solange das Protokoll offen ist; „Nachgesehen“ 10 min lang von derselben Person.
+  - Ziele und Takte haben einen gültigen Stand und einen Entwurf: Wer im Dienst etwas ändert, ändert nichts an den
+    laufenden Erinnerungen, bis die neuen Zahlen bestätigt sind. Bestätigen dürfen Leitung und Recht `patienten`.
+  - Vor dem Austragen müssen nur anwesende Fälle übergeben sein; offene Protokolle bleiben im Nachlauf.
+  - Im Zweifel fällig: Ist eine Zeit unlesbar oder fehlt ein Takt, steht der Fall unter „Jetzt fällig“.
+  - Die Kurzbeschwerde füllt nicht das Pflichtfeld „Notfallgeschehen“.
+- Offen: „Kleine Hilfeleistung“ (F10) kommt mit P5, weil die Liste der erweiterten Maßnahmen von der ärztlichen Leitung
+  kommen muss. Wortlaut der Verbleib-Werte (F5) in `verbleib.ts` ist ein Entwurf.
+- Aus dem Plan vom 14.12.2026 wiedergefunden, für P4 und P7: Führung sieht nie Namen ohne eigenen Eintrag; die
+  Fallnummer wird auch nach einem Storno nicht neu vergeben; das Ereignis `manv` kommt in den Verlauf; Prüffälle für den
+  Server (ohne Zugang, abgelehnt, ausgetragen normal und entzogen, Überziehen, Probe, fremde Organisation, Modul aus,
+  409 bei Fall, Platz und Doku, genau ein Protokoll, Bildschirm nur Tafel, kein Name im Log); Probelauf mit 30
+  erfundenen Fällen, 3 Geräten und 1 Bildschirm.
 
 ## 8. Fragen und Antworten
 
