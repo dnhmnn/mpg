@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Antwort, Fehler } from '../../pages/sanitaet/api'
 import {
-  FallSchreiber, ZEITEN, basisMitEigenem, jeEinmal, konflikteVereinen, type Ablage, type DokuStand, type FallEntwurf, type Kopf, type Netz,
+  FallSchreiber, ZEITEN, basisMitEigenem, konflikteVereinen, type Ablage, type DokuStand, type FallEntwurf, type Kopf, type Netz,
 } from '../../pages/sanitaet/schreiber'
 import { gleich, type Konflikt } from '../../pages/public/doku/zusammenfuehren'
 import { massnahmeEintragen, massnahmenLesen } from '../../pages/public/doku/massnahmen'
@@ -365,8 +365,7 @@ describe('Kleine Hilfeleistung unter mehreren', () => {
   })
 })
 
-it('zusammengehörige Felder einmal nennen', () => {
-  expect(jeEinmal(['nibp_sys', 'nibp_dia', 'hf'])).toEqual(['nibp_sys', 'hf'])
+it('zum selben Feld gibt es höchstens einen Konflikt, mit dem jüngsten eigenen Wert', () => {
   const k: Konflikt = { art: 'felder', felder: ['hf'], basis: {}, meins: { hf: '1' }, anderes: { hf: '2' } }
   expect(konflikteVereinen([k], [{ ...k, meins: { hf: '3' } }], { hf: '2' })).toEqual([{ ...k, meins: { hf: '3' } }])
 })

@@ -18,6 +18,9 @@
 // (src/pages/public/absender/Warteschlange.tsx), nie diese Maske mit einem
 // fremden Token. In der App (`imApp`, Unitas „Neues Protokoll“) liegt der
 // Entwurf je Person, nicht je Gerät.
+//
+// Im Sanitätsdienst (`fall`, src/pages/sanitaet/FallProtokoll.tsx) schreiben mehrere am selben Protokoll. Dieselbe
+// Maske, nur dass die Werte von außen kommen: Speichern, Entwurf, Konflikte und Abschluss führt der Aufrufer.
 
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -287,10 +290,40 @@ function Block({ id, titel, teile, zeigeSchritt, felder, werte, setzen, aktion, 
   )
 }
 
+/** Ein Fall aus dem Sanitätsdienst: Werte und alles rund ums Speichern liegen beim Aufrufer. */
+export type FallAnsicht = {
+  werte: Werte
+  setWerte: (fn: (alt: Werte) => Werte) => void
+  titel: string
+  /** Zweite Zeile im Kopf: Stelle und Stand des Speicherns */
+  zeile: string
+  /** Die Zeile ist eine Warnung (ohne Netz, abgelehnt) */
+  warnt: boolean
+  /** Das Gerät behält keinen Entwurf */
+  sichertNicht: boolean
+  /** Wird gerade abgeschlossen: nichts mehr ändern */
+  gesperrt: boolean
+  onZurueck: () => void
+  /** Über dem Zettel, zum Beispiel offene Konflikte */
+  oben: (zettelId: string, springen: (zettelId: string) => void) => React.ReactNode
+  /** Statt „Absenden“ am Ende des letzten Zettels */
+  abschluss: (springen: (zettelId: string) => void) => React.ReactNode
+}
+
+/** Eine Angabe, die feststeht: Einsatznummer und Name kommen im Sanitätsdienst vom Server. */
+function FesteAngabe({ label, wert }: { label: string; wert: string }) {
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: GRAU, marginBottom: 4 }}>{label}</div>
+      <div style={{ fontSize: 16, color: TEXT, overflowWrap: 'anywhere' }}>{wert}</div>
+    </div>
+  )
+}
+
 export default function Doku({
   protokollId: ausProps, datensatz: vorgeladen, nurLesen: nichtSchreiben = false,
   markieren = false, markiert = [], onMarkieren, hervorgehoben = [], pdfZuerst = false, hinweis = '',
-  imApp = false,
+  imApp = false, fall,
 }: {
   /** Ein bestehendes Protokoll — sonst steht die Kennung in ?id=. */
   protokollId?: string
@@ -339,18 +372,20 @@ export default function Doku({
    * Unitas.
    */
   imApp?: boolean
+  fall?: FallAnsicht
 } = {}) {
   /* Wer markiert, liest: ein Protokoll wird durch eine Rückfrage nicht
      geändert. */
   const nurLesen = nichtSchreiben || markieren
   const { org, orgCode } = useOrg()
   const navigate = useNavigate()
+  const imFall = Boolean(fall)
   /** In der angemeldeten App (neu aus Unitas oder ein Protokoll über „Bearbeiten“). */
   const inApp = imApp || Boolean(ausProps)
   /** Unter diesem Namen liegt der Entwurf: je Organisation, in der App je Person. */
   const [entwurfOrt] = useState(() => (imApp ? `${orgCode}_u_${aktuelleTokenId()}` : orgCode))
   /** Eine Kennung in Props oder ?id=: dann wird geändert, nicht neu abgesendet. */
-  const [idVorab] = useState(() => ausProps || (new URLSearchParams(window.location.search).get('id') ?? ''))
+  const [idVorab] = useState(() => (fall ? '' : ausProps || (new URLSearchParams(window.location.search).get('id') ?? '')))
   /**
    * Ohne Anmeldung eines Mitglieds dieser Organisation (öffentliche Seite, geteiltes Tablet)
    * wird ein Entwurf nicht von selbst eingesetzt: erst eine Frage ohne Patientendaten
@@ -367,15 +402,18 @@ export default function Doku({
   const [start] = useState(() => {
     const leer: { werte: Werte; stand: string; angebot: Entwurf | null; warten: boolean } = { werte: {}, stand: '', angebot: null, warten: false }
     // Mit ?id= gilt der Entwurf des Geräts nicht (er gehört zum zuletzt Angefangenen)
-    if (nurLesen || idVorab) return leer
+    if (nurLesen || idVorab || fall) return leer
     if (tresorOeffnetNoch()) return { ...leer, warten: true }
     const e = entwurfFinden(entwurfSpeicher(), entwurfOrt)
     if (!e) return leer
     return fragen ? { ...leer, angebot: e } : { ...leer, werte: e.werte as Werte, stand: e.stand }
   })
-  const [werte, setWerteRoh] = useState<Werte>(start.werte)
+  const [eigeneWerte, setWerteRoh] = useState<Werte>(start.werte)
+  const werte = fall ? fall.werte : eigeneWerte
   /** Beim Ansehen schreibt niemand — der Weg dorthin ist schlicht zu. */
-  const setWerte: typeof setWerteRoh = nurLesen ? () => {} : setWerteRoh
+  const setWerte: typeof setWerteRoh = nurLesen ? () => {}
+    : fall ? (w) => fall.setWerte(typeof w === 'function' ? w : () => w)
+      : setWerteRoh
   /** Der Stand des wiederhergestellten Entwurfs — bis er weggetippt wird. */
   const [wiederhergestellt, setWiederhergestellt] = useState(start.stand)
   /** Ein Entwurf liegt auf dem Gerät, die Frage ist noch offen (ohne Anmeldung). */
@@ -404,7 +442,7 @@ export default function Doku({
    * Was der Server zum Absender sagt (Modus, angemeldet erkannt). Beim Ansehen
    * und beim Ändern eines abgesendeten Protokolls wird nicht gefragt.
    */
-  const { stand, alterServer } = useFormularStand(nurLesen || idVorab ? '' : orgCode, { mitAnmeldung: !anderer, org })
+  const { stand, alterServer } = useFormularStand(nurLesen || idVorab || fall ? '' : orgCode, { mitAnmeldung: !anderer, org })
   /**
    * Ein schon abgesendetes Protokoll, das in seiner Frist geändert wird.
    *
@@ -438,13 +476,13 @@ export default function Doku({
     // Nach dem Absenden nicht mehr: sonst läge das Gesendete wieder als Entwurf da
     // Solange die Frage zum liegenden Entwurf offen ist oder der Tresor noch öffnet: nichts
     // schreiben, sonst überschriebe die leere Maske den liegenden Entwurf
-    if (nurLesen || idVorab || gesendet || angebot || speicherWartet) return
+    if (nurLesen || idVorab || fall || gesendet || angebot || speicherWartet) return
     const uhr = setTimeout(() => {
       const ging = entwurfSchreiben(entwurfSpeicher(), entwurfOrt, werte)
       setSichertNicht(!ging)
     }, 400)
     return () => clearTimeout(uhr)
-  }, [werte, entwurfOrt, nurLesen, idVorab, gesendet, angebot, speicherWartet])
+  }, [werte, entwurfOrt, nurLesen, idVorab, fall, gesendet, angebot, speicherWartet])
 
   /* Der Tresor öffnet noch: höchstens einige Sekunden warten, dann den Entwurf lesen (Review F6). */
   useEffect(() => {
@@ -467,7 +505,7 @@ export default function Doku({
   const unberuehrt = useRef(true)
   unberuehrt.current = werte === start.werte && !angebot && !gesendet
   useEffect(() => {
-    if (nurLesen || idVorab) return
+    if (nurLesen || idVorab || fall) return
     const spaet = () => { if (unberuehrt.current) entwurfAnnehmen(entwurfFinden(entwurfSpeicher(), entwurfOrt)) }
     window.addEventListener(TRESOR_OFFEN_EREIGNIS, spaet)
     return () => window.removeEventListener(TRESOR_OFFEN_EREIGNIS, spaet)
@@ -484,14 +522,14 @@ export default function Doku({
   const vorbelegterName = useRef('')
   useEffect(() => {
     const name = stand?.angemeldet?.name?.trim()
-    if (!name || anderer || nurLesen || idVorab || vorbelegt.current) return
+    if (!name || anderer || nurLesen || idVorab || fall || vorbelegt.current) return
     vorbelegt.current = true
     setWerteRoh((v) => {
       if (String(v.unterschrift ?? '').trim()) return v
       vorbelegterName.current = name
       return { ...v, unterschrift: name }
     })
-  }, [stand, anderer, nurLesen, idVorab])
+  }, [stand, anderer, nurLesen, idVorab, fall])
 
   /*
    * „Anderer Absender“: der vorbelegte Kontoname gehört nicht der Person, die
@@ -532,7 +570,7 @@ export default function Doku({
    */
   useEffect(() => {
     const id = ausProps || (new URLSearchParams(window.location.search).get('id') ?? '')
-    if (!id) return
+    if (!id || imFall) return
     setProtokollId(id)
     setLaedt(true)
     ;(vorgeladen && vorgeladen.id === id ? Promise.resolve(vorgeladen) : pb.collection('patients').getOne(id))
@@ -549,7 +587,7 @@ export default function Doku({
         ? 'Dieses Protokoll gibt es nicht, oder es ist für dich nicht freigegeben.'
         : 'Dieses Protokoll ließ sich nicht öffnen.'))
       .finally(() => setLaedt(false))
-  }, [ausProps, vorgeladen])
+  }, [ausProps, vorgeladen, imFall])
 
   /** Ob ein geladenes Protokoll noch geändert werden darf (Frist, Unterschrift ausstehend). */
   const aenderZustand = protokollId ? aenderbar(werte, angelegt) : 'ja'
@@ -773,17 +811,27 @@ export default function Doku({
   return (
     <div style={{ minHeight: '100vh', background: 'var(--warm-bg)', paddingBottom: 40 }}>
       <header style={{ position: 'sticky', top: 0, zIndex: 20, background: 'var(--lbf-card)', borderBottom: `0.5px solid ${LINIE}`, padding: '9px 14px' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: fall ? 'center' : 'baseline', gap: 8 }}>
+          {fall ? (
+            <button
+              type="button" onClick={fall.onZurueck} aria-label="Zurück"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, margin: '-4px 0 -4px -10px', flexShrink: 0, background: 'none', border: 'none', color: ROT, cursor: 'pointer', padding: 0 }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+          ) : null}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: TEXT }}>Patientendokumentation</div>
-            <div style={{ fontSize: 11, fontStyle: 'italic', color: GRAU, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {org.org_name} · {fertig} von {imWeg.length} Feldern
+            <div style={{ fontSize: 15, fontWeight: 700, color: TEXT }}>{fall ? fall.titel : 'Patientendokumentation'}</div>
+            <div role={fall ? 'status' : undefined} style={{ fontSize: fall ? 12 : 11, fontStyle: 'italic', color: fall?.warnt ? 'var(--lbf-warn-text-2)' : GRAU, ...(fall?.warnt ? { fontWeight: 700, lineHeight: 1.35 } : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>
+              {fall ? fall.zeile : `${org.org_name} · ${fertig} von ${imWeg.length} Feldern`}
               {nurLesen ? ' · nur ansehen' : ''}
               {protokollId && !nurLesen && !laedt ? ` · ${
                 aenderZustand === 'ja' ? `Änderungsfrist ${fristRestText(werte, angelegt)}`
                   : aenderZustand === 'ausstehend' ? 'wartet auf Unterschrift' : 'Frist abgelaufen'}` : ''}
-              {pflichtOffen.length > 0 ? ` · ${pflichtOffen.length} Pflichtangaben offen` : ''}
-              {pflichtOffen.length === 0 && erwartungOffen.length > 0 ? ` · ${erwartungOffen.length} erwartet` : ''}
+              {pflichtOffen.length > 0 && !fall ? ` · ${pflichtOffen.length} Pflichtangaben offen` : ''}
+              {pflichtOffen.length === 0 && !fall && erwartungOffen.length > 0 ? ` · ${erwartungOffen.length} erwartet` : ''}
               {hinweis ? ` · ${hinweis}` : ''}
             </div>
           </div>
@@ -896,7 +944,7 @@ export default function Doku({
               : 'Die Änderungsfrist ist abgelaufen. Das Protokoll ist eingereicht, Änderungen gehen von hier nicht mehr hinaus.'}
           </div>
         ) : null}
-        {sichertNicht ? (
+        {sichertNicht || fall?.sichertNicht ? (
           <div style={{ marginBottom: 10, padding: '8px 11px', background: 'var(--lbf-warn-grund)', border: '0.5px solid #fde047', borderRadius: 10, fontSize: 12, fontStyle: 'italic', color: 'var(--lbf-warn-text)', lineHeight: 1.45 }}>
             Dieses Gerät behält nichts — bei einem Neuladen wäre die Eingabe weg.
             Privates Fenster oder abgeschaltete Website-Daten?
@@ -928,9 +976,10 @@ export default function Doku({
             beschriftung={`Schritte: ${aktuell?.titel ?? ''}`} schmal ueberlagernd
           />
         ) : null}
-        <div style={{ flex: 1, minWidth: 0, pointerEvents: nurLesen ? 'none' : undefined }}>
+        <div style={{ flex: 1, minWidth: 0, pointerEvents: nurLesen || fall?.gesperrt ? 'none' : undefined }}>
         {aktuell ? (
           <>
+            {fall && !nurLesen ? fall.oben(aktuell.id, zumBlock) : null}
             <Block
               id={aktuell.id} titel={aktuell.titel} teile={teileZumZeigen}
               zeigeSchritt={schritte.length > 1 || teileZumZeigen.length > 1}
@@ -954,6 +1003,10 @@ export default function Doku({
                 zeiten: <Zeitstrahl werte={werte} setWerte={setWerte} setzen={setzen} />,
               }}
               ersatzFeld={{
+                ...(fall ? {
+                  einsatz_nr: <FesteAngabe label="Einsatz Nr." wert={String(werte.einsatz_nr ?? '')} />,
+                  unterschrift: <FesteAngabe label="Unterschrift" wert={String(werte.unterschrift ?? '')} />,
+                } : {}),
                 // Das Schema steht an der Stelle des ersten GCS-Feldes.
                 [gcsSkalen()[0].feld]: <Gcs werte={werte} setWerte={setWerte} />,
                 // Der Pupillenstatus steht an der Stelle des ersten seiner
@@ -1002,7 +1055,8 @@ export default function Doku({
               * des zuletzt angefangenen Entwurfs dieses Geräts — und das
               * Absenden schriebe sie über ein fremdes Protokoll.
               */}
-            {aktuell.id === 'abschluss' && !nurLesen && !laedt && !ladefehler ? (
+            {fall && aktuell.id === 'abschluss' && !nurLesen ? fall.abschluss(zumBlock) : null}
+            {!fall && aktuell.id === 'abschluss' && !nurLesen && !laedt && !ladefehler ? (
               <Absenden
                 werte={werte} orgId={org.id} orgCode={orgCode} protokollId={protokollId} angelegt={angelegt}
                 stand={stand} alterServer={alterServer}

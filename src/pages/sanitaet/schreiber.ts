@@ -15,7 +15,7 @@
 import { GESPERRT } from '../../lib/sanitaet/protokoll'
 import { kleineHilfeNachziehen } from '../../katalog/dienst'
 import type { Werte } from '../public/doku/DokuFeld'
-import { EINHEITEN, gleich, konfliktLoesen, zusammenfuehren, type Konflikt } from '../public/doku/zusammenfuehren'
+import { gleich, konfliktLoesen, zusammenfuehren, type Konflikt } from '../public/doku/zusammenfuehren'
 import { unklar, type Antwort } from './api'
 
 export type Kopf = {
@@ -50,7 +50,8 @@ export type Zustand = {
   /** Satz zum letzten Fehler beim Speichern */
   syncText: string
   gespeichertAm: string
-  zuletztVon: string
+  /** Wer beim jüngsten Konflikt den anderen Wert eingetragen hat */
+  konfliktVon: string
   geschrieben: { name: string; am: string }[]
   /** Das Gerät behält keinen Entwurf (privates Fenster) */
   sichertNicht: boolean
@@ -127,7 +128,7 @@ export function konflikteVereinen(alt: Konflikt[], neu: Konflikt[], werte: Werte
 export const konfliktSchluessel = schluessel
 
 const LEER: Zustand = {
-  phase: 'laedt', text: '', kopf: null, werte: {}, konflikte: [], signature: '', sync: 'gespeichert', syncText: '', gespeichertAm: '', zuletztVon: '',
+  phase: 'laedt', text: '', kopf: null, werte: {}, konflikte: [], signature: '', sync: 'gespeichert', syncText: '', gespeichertAm: '', konfliktVon: '',
   geschrieben: [], sichertNicht: false, schliesst: false, meldung: '', protokollId: '', verloren: [],
 }
 
@@ -213,7 +214,7 @@ export class FallSchreiber {
   }
 
   private kopfSetzen(d: DokuStand) {
-    this.setze({ kopf: d.kopf, protokollId: d.kopf.protokoll_id, gespeichertAm: d.bearbeitet_am, zuletztVon: d.bearbeitet_von, geschrieben: d.geschrieben })
+    this.setze({ kopf: d.kopf, protokollId: d.kopf.protokoll_id, gespeichertAm: d.bearbeitet_am, geschrieben: d.geschrieben })
   }
 
   /** Den Stand des Servers einarbeiten. */
@@ -225,7 +226,7 @@ export class FallSchreiber {
     this.basis = server
     this.version = d.version
     this.unterwegs = null
-    this.setze({ werte, konflikte: konflikteVereinen(this.zustand.konflikte, r.konflikte, werte) })
+    this.setze({ werte, konflikte: konflikteVereinen(this.zustand.konflikte, r.konflikte, werte), ...(r.konflikte.length > 0 ? { konfliktVon: d.bearbeitet_von } : {}) })
     this.entwurfBald()
   }
 
@@ -303,7 +304,7 @@ export class FallSchreiber {
       }
       if (this.zuEnde || this.zustand.phase !== 'bereit') return
       if (r.ok === true) {
-        this.setze({ gespeichertAm: r.d.bearbeitet_am, zuletztVon: '', geschrieben: r.d.geschrieben })
+        this.setze({ gespeichertAm: r.d.bearbeitet_am, geschrieben: r.d.geschrieben })
         if (!this.offen) { this.erledigt(); return }
         if (nachfrage) continue
         // Währenddessen weitergetippt: nach der üblichen Pause
@@ -450,16 +451,4 @@ export class FallSchreiber {
     // Nur den eigenen Entwurf wegnehmen: Ist die Seite schon wieder offen, liegt dort vielleicht ein neuerer
     if (stand && this.zustand.konflikte.length === 0 && this.ablage.lesen()?.stand === stand) this.ablage.weg()
   }
-}
-
-/** Felder, die zusammengehören, einmal nennen (für die Liste „nicht mehr übernommen“). */
-export function jeEinmal(felder: string[]): string[] {
-  const aus: string[] = []
-  const gesehen = new Set<string>()
-  for (const f of felder) {
-    if (gesehen.has(f)) continue
-    for (const x of EINHEITEN.find((e) => e.includes(f)) ?? [f]) gesehen.add(x)
-    aus.push(f)
-  }
-  return aus
 }

@@ -13,7 +13,6 @@
 // nicht: die Eingaben bleiben dann in der Maske.
 
 import { useState } from 'react'
-import { aelrdFeld } from '../../../katalog/aelrd'
 import { mitFassung, NEUE_FASSUNG } from '../../../lib/protokoll'
 import type { AbsenderEintrag } from '../../../lib/formular/absender'
 import { aktuelleTokenId, direktAendern, neueKennung, type Stand } from '../../../lib/formular/api'
@@ -24,6 +23,7 @@ import { aenderbar, fristRestText, protokollnummer, pruefen, titel } from './abs
 
 export { aenderbar } from './absenden'
 import { zettelVon } from './zettel'
+import PflichtListe from './PflichtListe'
 import AbsenderFeld, { Textknopf, absenderAngabe, sendeKnopfText, vorDemSenden } from '../absender/AbsenderFeld'
 import { warteschlangeMelden } from '../absender/Warteschlange'
 import { ABSENDER_TEXTE as T, modusAusStand } from '../absender/texte'
@@ -174,36 +174,6 @@ export default function Absenden({
     onGesendet({ nummer: '', offline: true, meldung: r.meldung })
   }
 
-  const liste = (eintraege: typeof haelt, farbe: string) => (
-    <div style={{ border: `0.5px solid ${LINIE}`, borderRadius: 10, overflow: 'hidden', marginBottom: 10 }}>
-      {eintraege.map((s, i) => {
-        const z = zettelVon(s.feld)
-        return (
-          <button
-            key={s.feld} type="button" onClick={() => z && onSpringen(z.id)}
-            style={{
-              display: 'flex', alignItems: 'baseline', gap: 8, width: '100%',
-              padding: '8px 10px', background: 'var(--lbf-card)', border: 'none',
-              borderBottom: i < eintraege.length - 1 ? '0.5px solid rgba(var(--lbf-rot-rgb),0.06)' : 'none',
-              fontFamily: 'inherit', textAlign: 'left', cursor: z ? 'pointer' : 'default',
-            }}
-          >
-            <span style={{ color: farbe, fontWeight: 800, flexShrink: 0 }}>*</span>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: TEXT }}>
-                {aelrdFeld(s.feld)?.label ?? s.feld}
-              </span>
-              <span style={{ display: 'block', fontSize: 11, fontStyle: 'italic', color: GRAU }}>
-                {s.grund}
-              </span>
-            </span>
-            {z ? <span style={{ fontSize: 11, fontStyle: 'italic', color: ROT, flexShrink: 0 }}>{z.titel}</span> : null}
-          </button>
-        )
-      })}
-    </div>
-  )
-
   const gesperrt = haelt.length > 0 || !inFrist
   const knopf = sendet ? 'Sendet …'
     : haelt.length > 0 ? 'Noch nicht vollständig'
@@ -222,25 +192,7 @@ export default function Absenden({
         </h2>
       </div>
       <div style={{ padding: '10px 12px 12px' }}>
-        {haelt.length > 0 ? (
-          <>
-            <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--lbf-fehler-text-2)', marginBottom: 5 }}>
-              {haelt.length === 1 ? 'Eine Pflichtangabe fehlt' : `${haelt.length} Pflichtangaben fehlen`}
-            </div>
-            {liste(haelt, 'var(--lbf-fehler-text-2)')}
-          </>
-        ) : null}
-        {fehlt.length > 0 ? (
-          <>
-            <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--lbf-warn-text-2)', marginBottom: 5 }}>
-              {fehlt.length === 1 ? 'Eine Angabe wird erwartet' : `${fehlt.length} Angaben werden erwartet`}
-              <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, fontStyle: 'italic', marginLeft: 5, color: GRAU }}>
-                halten nicht auf
-              </span>
-            </div>
-            {liste(fehlt, 'var(--lbf-warn-text-2)')}
-          </>
-        ) : null}
+        <PflichtListe haelt={haelt} fehlt={fehlt} onSpringen={onSpringen} />
 
         {/* Wer abgibt: nur beim neuen Protokoll. Beim Ändern bleibt der Absender, wie er ist. */}
         {!aendert ? (

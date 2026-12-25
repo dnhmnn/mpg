@@ -183,11 +183,13 @@ r = await g(`faelle/${F1}/zugriffe`, 'admin'); T('Zugriffe für die Leitung', r.
 
 // ── Doku ──
 r = await g(`faelle/${F1}/doku`, 'h1'); T('Doku vorbelegt', r.s === 200 && r.d.version === 0 && r.d.werte.einsatz_nr === 'SAN-26-0001', r); const W = r.d.werte
+T('… mit Kopf für das Formular', r.d.kopf.fall_id === F1 && r.d.kopf.nummer > 0 && r.d.kopf.stelle !== '' && r.d.kopf.einsatz_nr === 'SAN-26-0001' && r.d.kopf.dokumentieren === true && r.d.kopf.abgeschlossen === false && r.d.kopf.protokoll_id === '', r)
 r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'Distorsion', absender: { id: 'x' }, sanitaetsdienst: { einsatz_id: 'y' }, signature: 'data:image/png;base64,AAAA' }, version: 0 }, 'h1'); T('Doku gespeichert', r.s === 200 && r.d.version === 1, r)
 T('… ohne Server-Schlüssel und Unterschrift', !/absender|sanitaetsdienst|signature/.test(lesen('SELECT werte FROM sanitaet_dokus')[0].werte))
 r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'Distorsion' }, version: 0 }, 'h1'); T('Doku gleich: bereits', r.s === 200 && r.d.bereits === true, r)
 r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'anders' }, version: 0 }, 'h3'); T('Doku alte Fassung 409 mit Stand', r.s === 409 && r.d.version === 1 && r.d.werte.diagnose === 'Distorsion', r)
-r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'Distorsion', therapie: 'gekühlt' }, version: 1 }, 'h3'); T('Doku von zweiter Person', r.s === 200 && r.d.version === 2 && r.d.geschrieben.length === 2, r)
+r = await p(`faelle/${F1}/doku`, { werte: { ...W, name: '', vorname: '', diagnose: 'Distorsion', therapie: 'gekühlt' }, version: 1 }, 'h3'); T('Doku von zweiter Person', r.s === 200 && r.d.version === 2 && r.d.geschrieben.length === 2, r)
+r = await g(`faelle/${F1}/doku`, 'h1'); T('Doku: Leeres aus dem Fall ergänzt', W.name === 'Mustermann' && r.d.werte.name === 'Mustermann' && r.d.werte.therapie === 'gekühlt', r)
 r = await p(`faelle/${F1}/doku`, { werte: { x: 'x'.repeat(310000) }, version: 2 }, 'h1'); T('Doku zu groß 413', r.s === 413, r)
 r = await p(`faelle/${F1}/doku`, { werte: W, version: 2 }, 'fuehrung'); T('Doku Führung', r.s === 403, r)
 
@@ -224,7 +226,9 @@ const regel = (n) => new RegExp('\\*\\*patients\\.' + n + '[^\\n]*\\*\\*\\n```\\
 r = await j('PATCH', '/api/collections/patients', { listRule: regel('listRule'), viewRule: regel('listRule'), updateRule: regel('updateRule'), deleteRule: regel('deleteRule') }, su); T('Regeln von patients gesetzt', r.s === 200, r)
 const leser = async (id) => (await Promise.all(['h1', 'h2', 'fuehrung', 'arzt', 'admin', 'sup', 'fremd', 'teil'].map(async (k) => (await j('GET', `/api/collections/patients/records/${id}`, null, P[k].t)).s === 200 ? k : ''))).filter(Boolean).join(' ')
 r = await leser(PR.id); T('Protokoll lesen: wer abgeschlossen hat und Berechtigte', r === 'h1 arzt admin sup', { s: 0, x: r })
-T('Protokoll: offen, bestätigt, Absender, Einsatz', PR.status === 'offen' && PR.absender_status === 'bestaetigt' && PR.payload.absender.id === P.h1.id && PR.payload.sanitaetsdienst.einsatz_id === E1 && PR.payload.therapie === 'gekühlt' && PR.payload.signature === sig && PR.payload.einsatz_nr === 'SAN-26-0001', r)
+T('Protokoll: offen, bestätigt, Absender, Einsatz', PR.status === 'offen' && PR.absender_status === 'bestaetigt' && PR.payload.absender.id === P.h1.id && PR.payload.sanitaetsdienst.einsatz_id === E1 && PR.payload.sanitaetsdienst.verbleib_id === 'entlassen' && PR.payload.name === 'Mustermann' && PR.payload.therapie === 'gekühlt' && PR.payload.signature === sig && PR.payload.einsatz_nr === 'SAN-26-0001', r)
+r = await g(`faelle/${F1}/doku`, 'h1'); T('Doku nach Abschluss: Verweis für den Verfasser', r.d.kopf.abgeschlossen === true && r.d.kopf.protokoll_id === PR.id, r)
+r = await g(`faelle/${F1}/doku`, 'h2'); T('… ohne Verweis, wer es nicht lesen darf', r.d.kopf.abgeschlossen === true && r.d.kopf.protokoll_id === '', r)
 T('Push: eine Nachricht je Person', schlange('arzt') === 1); T('Kein zweiter Einsatz', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
 r = await p(`faelle/${F1}/doku`, { werte: W, version: 2 }, 'h1'); T('Doku nach Abschluss zu', r.s === 409 && r.g === 'abgeschlossen', r)
 r = await sch(F1, 'stand', { stand: 'wartet', version: zeile(F1).version }); T('Schritt nach Abschluss', r.s === 409, r)

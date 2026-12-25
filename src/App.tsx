@@ -36,6 +36,8 @@ const Unitarii = seite('/unitarii')
 const Patienten = seite('/patienten')
 const ProtokollBearbeiten = lazy(() => import('./pages/ProtokollBearbeiten'))
 const ProtokollMaske = lazy(() => import('./pages/ProtokollMaske'))
+// Sanitätsdienst (im Bau, noch nirgends verlinkt): das Protokoll eines Falls
+const FallProtokoll = lazy(() => import('./pages/sanitaet/FallProtokoll'))
 const Installieren = lazy(() => import('./pages/public/Installieren'))
 const OrgSchnelldoku = lazy(() => import('./pages/public/OrgSchnelldoku'))
 const Chat = seite('/chat')
@@ -200,6 +202,7 @@ function App() {
         {/* Neues Protokoll aus Unitas, angemeldet gesendet (Bauplan v2, 4.9); vor /protokoll/:patientId */}
         <Route path="/protokoll/neu" element={<ProtokollMaske neu />} />
         <Route path="/protokoll/:patientId" element={<ProtokollMaske />} />
+        <Route path="/sanitaetsdienst/protokoll/:fallId" element={<FallProtokoll />} />
         <Route path="/protokoll-alt/:patientId" element={<ProtokollBearbeiten />} />
         <Route path="/protokoll-2" element={<Suspense fallback={<Zwischenschirm />}><AelrdProtokoll /></Suspense>} />
         <Route path="/datensatz" element={<Suspense fallback={<Zwischenschirm />}><NaepErfassung /></Suspense>} />
