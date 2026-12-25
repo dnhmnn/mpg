@@ -95,8 +95,8 @@ r = await p('einstellungen', { werte: { ...zahlen, erst: '' }, bestaetigen: true
 r = await p('einstellungen', { werte: zahlen, bestaetigen: true, version: 0 }, 'arzt'); T('Einstellungen bestätigt', r.s === 200 && r.d.gueltig.bestaetigt_name === 'Kim Muster' && r.d.version === 1, r)
 r = await p('einstellungen', { werte: zahlen, bestaetigen: false, version: 0 }, 'admin'); T('Einstellungen alte Fassung 409', r.s === 409 && r.g === 'version' && r.d.version === 1, r)
 r = await p('einstellungen/pin', { pin: '12' }, 'admin'); T('PIN zu kurz', r.s === 400, r)
-r = await p('einstellungen/pin', { pin: '2580' }, 'admin'); T('PIN gesetzt', r.s === 200 && r.d.pin === true, r)
-r = await g('einstellungen', 'admin'); T('Einstellungen ohne PIN-Werte', r.s === 200 && r.d.pin === true && !/hash|salz|2580/.test(r.x), r)
+r = await p('einstellungen/pin', { pin: '73918264' }, 'admin'); T('PIN gesetzt', r.s === 200 && r.d.pin === true, r)
+r = await g('einstellungen', 'admin'); T('Einstellungen ohne PIN-Werte', r.s === 200 && r.d.pin === true && !/hash|salz|73918264/.test(r.x), r)
 
 // ── Standorte ──
 const PL = [1, 2, 3].map((n) => ({ name: 'Liege ' + n, bereich: 'Zelt 1', art: 'liege' }))
@@ -201,9 +201,9 @@ r = await p('bildschirm/koppeln', { code }); T('Code nur einmal', r.s === 400, r
 r = await p('bildschirm/tafel', { token: tok }); T('Bildschirm sieht Tafel ohne Namen', r.s === 200 && r.d.pin === true && !/Mustermann|Erika/.test(r.x), r)
 r = await p('bildschirm/tafel', { token: 'x'.repeat(64) }); T('Falscher Schlüssel', r.s === 403 && r.g === 'getrennt', r)
 r = await p('bildschirm/name', { token: tok, fall_id: F1 }); T('Name ohne PIN', r.g === 'pin_noetig', r)
-r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '2580' }); T('Name mit PIN', r.s === 200 && /Mustermann/.test(r.x), r)
+r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '73918264' }); T('Name mit PIN', r.s === 200 && /Mustermann/.test(r.x), r)
 for (let i = 0; i < 5; i++) r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '1111' }); T('PIN falsch', r.g === 'pin_falsch', r)
-r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '2580' }); T('PIN gesperrt', r.s === 429 && r.g === 'pin_gesperrt', r)
+r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '73918264' }); T('PIN gesperrt', r.s === 429 && r.g === 'pin_gesperrt', r)
 for (const [m, w] of [['GET', `faelle/${F1}`], ['GET', `stellen/${SID}/tafel`], ['POST', `faelle/${F1}/name`]]) { r = await j(m, S + w, m === 'POST' ? { token: tok } : null, tok); T('Bildschirm-Schlüssel öffnet nichts: ' + w.split('/')[0] + m, r.s === 401, r) }
 r = await p(`stellen/${SID}/bildschirm/trennen`, { bildschirm_id: BS }, 'h2'); r = await p('bildschirm/tafel', { token: tok }); T('Getrennt', r.s === 403 && r.g === 'getrennt', r)
 
@@ -322,7 +322,7 @@ await j('PATCH', `/api/collections/organizations/records/${A}`, { is_active: fal
 r = await g('uebersicht', 'supb'); T('Supervisor anderer Organisation sieht nichts', r.s === 200 && r.d.dienste.every((d) => d.einsatz.id === EB), r)
 await new Promise((x) => setTimeout(x, 3500))
 const logs = new DatabaseSync(join(D, 'data', 'auxiliary.db')).prepare('SELECT message, data FROM _logs').all().map((l) => l.message + l.data).join('\n') + readFileSync(join(D, 'log'), 'utf8')
-T('Log ohne Namen, Doku, PIN, Code', !/Mustermann|Erika|Sprunggelenk|Distorsion|2580|Umgeknickt/.test(logs) && !logs.includes(code) && !logs.includes(tok))
+T('Log ohne Namen, Doku, PIN, Code', !/Mustermann|Erika|Sprunggelenk|Distorsion|73918264|Umgeknickt/.test(logs) && !logs.includes(code) && !logs.includes(tok))
 const san = logs.split('\n').filter((l) => /\[sanitaet\]|gescheitert/.test(l)); console.log('  Log-Einträge des Hooks:', san.length, san.filter((l) => !/Takt/.test(l)).slice(0, 5).join(' | ').slice(0, 600))
 console.log(`${gut} bestanden, ${schlecht.length} nicht (${ohneZiele}); Daten in ${D}`)
 process.exit(schlecht.length ? 1 : 0)
