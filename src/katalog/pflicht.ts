@@ -19,6 +19,13 @@
 //   ERWARTET — fehlt sie, fragt das Absenden einmal nach. Sie zu erzwingen
 //              hieße, Erfundenes zu bekommen.
 
+// Im Sanitätsdienst (Schlüssel `sanitaetsdienst`, dienst.ts) entfällt, was es an einer Behandlungsstelle nicht gibt:
+// Auftragsnummer der Leitstelle, Alarmzeit, Eintreffen am Einsatzort, Einsatzart, Transportziel. Der Befund bei der
+// Übergabe wird nur verlangt, wenn der Patient übergeben wird. Was am Patienten erhoben wird, bleibt gleich, außer bei
+// einer kleinen Hilfeleistung.
+
+import { ausDienst, kleineHilfe, kleineHilfeGetan, uebergabeImDienst } from './dienst'
+
 export type Stufe = 'pflicht' | 'erwartet'
 
 /**
@@ -37,6 +44,8 @@ export type Regel = {
   wenn?: (p: Record<string, unknown>) => boolean
   /** Andere Angaben, die sie ebenso gut erfüllen. */
   erfuelltDurch?: string[]
+  /** Eigene Prüfung, wo „steht etwas da“ nicht reicht. */
+  erfuellt?: (p: Record<string, unknown>) => boolean
   /** Warum sie verlangt wird — die Maske zeigt es, statt nur rot zu werden. */
   grund: string
 }
@@ -73,10 +82,14 @@ export function transportiert(p: Record<string, unknown>): boolean {
  *
  * Ein versorgter Patient wird übergeben; das ist der Regelfall. Der Bogen
  * führt keine Angabe "kein Transport" — gäbe es eine, stünde sie hier.
+ * Im Sanitätsdienst gibt es sie: den Verbleib.
  */
 export function uebergeben(p: Record<string, unknown>): boolean {
-  return patientVersorgt(p)
+  return patientVersorgt(p) && (!ausDienst(p) || uebergabeImDienst(p))
 }
+
+const imEinsatz = (p: Record<string, unknown>) => !ausDienst(p)
+const imDienst = (p: Record<string, unknown>) => ausDienst(p) !== null
 
 /**
  * Ob reanimiert wurde.
@@ -99,7 +112,7 @@ export const REGELN: Regel[] = [
   {
     // Nur die Auftragsnummer der Leitstelle ordnet den Vorgang zu; die
     // Einsatznummer des Protokolls allein tut das nicht.
-    feld: 'auftrags_nr', stufe: 'pflicht',
+    feld: 'auftrags_nr', stufe: 'pflicht', wenn: imEinsatz,
     grund: 'Die Auftragsnummer der Leitstelle ordnet das Protokoll dem Einsatz zu',
   },
   {
@@ -107,16 +120,21 @@ export const REGELN: Regel[] = [
     grund: 'Datum des Einsatzes',
   },
   {
-    feld: 'zeit_alarm', stufe: 'pflicht',
+    feld: 'zeit_alarm', stufe: 'pflicht', wenn: imEinsatz,
     grund: 'Die Alarmzeit trägt die ganze Kette der Zeiten',
   },
   {
-    feld: 'einsatz_art', stufe: 'pflicht',
+    feld: 'einsatz_art', stufe: 'pflicht', wenn: imEinsatz,
     grund: 'Sie entscheidet, was das Protokoll sonst noch braucht',
   },
   {
-    feld: 'mannschaft_tf', stufe: 'pflicht',
+    feld: 'mannschaft_tf', stufe: 'pflicht', wenn: imEinsatz,
     grund: 'Wer den Einsatz geführt hat, gehört in jedes Protokoll',
+  },
+  {
+    // Im Dienst hält der Server fest, wer geschrieben und abgeschlossen hat
+    feld: 'mannschaft_tf', stufe: 'erwartet', wenn: imDienst,
+    grund: 'Wer eingetragen ist, findet das Protokoll danach in Unitas',
   },
   {
     feld: 'notfallgeschehen', stufe: 'pflicht',
@@ -125,7 +143,7 @@ export const REGELN: Regel[] = [
 
   // ── Sobald ein Patient versorgt wurde ───────────────────────────────────
   {
-    feld: 'zeit_ankunft_ort', stufe: 'pflicht', wenn: patientVersorgt,
+    feld: 'zeit_ankunft_ort', stufe: 'pflicht', wenn: (p) => imEinsatz(p) && patientVersorgt(p),
     grund: 'Wann die Hilfe da war',
   },
   {
@@ -213,7 +231,7 @@ export const REGELN: Regel[] = [
     grund: 'Nach einem Transport gehört die Übergabezeit ins Protokoll',
   },
   {
-    feld: 'transport_ziel', stufe: 'pflicht', wenn: uebergeben,
+    feld: 'transport_ziel', stufe: 'pflicht', wenn: (p) => imEinsatz(p) && uebergeben(p),
     grund: 'Wohin transportiert wurde',
   },
   {
@@ -221,7 +239,7 @@ export const REGELN: Regel[] = [
     grund: 'An wen übergeben wurde',
   },
   {
-    feld: 'uebergabeort', stufe: 'pflicht', wenn: uebergeben,
+    feld: 'uebergabeort', stufe: 'pflicht', wenn: (p) => imEinsatz(p) && uebergeben(p),
     grund: 'Wo übergeben wurde',
   },
   {
@@ -313,17 +331,32 @@ export const REGELN: Regel[] = [
   },
 ]
 
+/**
+ * Die kleine Pflichtkarte (Owner, F10): was geschehen ist, was festgestellt und was getan wurde, und die Unterschrift.
+ * Entwurf, bis die ärztliche Leitung ihn bestätigt.
+ */
+export const KLEINE_REGELN: Regel[] = [
+  ...REGELN.filter((r) => ['einsatz_nr', 'einsatz_datum', 'notfallgeschehen', 'unterschrift'].includes(r.feld) || r.stufe === 'erwartet' && ['name', 'gebdatum'].includes(r.feld)),
+  { feld: 'diagnosetext', stufe: 'pflicht', grund: 'Was festgestellt wurde, zum Beispiel „Blase an der Ferse“' },
+  {
+    // Der Bogen führt kein Feld für Pflaster und Verband: Es steht unter dem Satz zur kleinen Hilfeleistung
+    feld: 'besonderheiten', stufe: 'pflicht',
+    erfuellt: (p) => kleineHilfeGetan(p).trim() !== '' || ['lagerung', 'aktive_kuehlung', 'waermeerhalt'].some((f) => gefuellt(p[f])),
+    grund: 'Was getan wurde, zum Beispiel „Pflaster“',
+  },
+]
+
 export type Stand = { feld: string; stufe: Stufe; grund: string; erfuellt: boolean }
 
 /** Was dieses Protokoll gerade verlangt — und was davon schon dasteht. */
 export function pflichtStand(p: Record<string, unknown>): Stand[] {
-  return REGELN
+  return (kleineHilfe(p) ? KLEINE_REGELN : REGELN)
     .filter((r) => !r.wenn || r.wenn(p))
     .map((r) => ({
       feld: r.feld,
       stufe: r.stufe,
       grund: r.grund,
-      erfuellt: gefuellt(p[r.feld]) || (r.erfuelltDurch ?? []).some((f) => gefuellt(p[f])),
+      erfuellt: r.erfuellt ? r.erfuellt(p) : gefuellt(p[r.feld]) || (r.erfuelltDurch ?? []).some((f) => gefuellt(p[f])),
     }))
 }
 

@@ -14,7 +14,7 @@ import { verbleibInfo } from './verbleib'
 import { leererWert, VERWALTUNG, type FormularWerte } from './vorbelegung'
 
 /** Nimmt der Zwischenstand nie an: was der Server setzt, was zum Abschluss gehört und was gesperrt ist. */
-const GESPERRT = [...VERWALTUNG, 'signature']
+export const GESPERRT = [...VERWALTUNG, 'signature']
 
 /** Zwischenstand der Doku prüfen: ein Objekt, ohne gesperrte Schlüssel, nicht zu groß. */
 export function dokuWertePruefen(roh: unknown): Setzen<FormularWerte> {
@@ -94,7 +94,7 @@ export function sanitaetSchluessel(o: { fall: SanFall; stelle: Pick<SanStelle, '
   const aus: Record<string, unknown> = {
     fall_id: f.id, einsatz_id: f.einsatz_id, stelle_id: o.stelle.id, stelle: o.stelle.name, nummer: f.nummer, kennzeichen: txt(f.kennzeichen),
     alter: alterText(f), beschwerde: txt(f.beschwerde), stufe: stufeLesen(f.stufe), stufe_text: stufeText(f.stufe), erfasst_am: txt(f.erfasst_am), ankunft_angegeben: txt(f.ankunft_angegeben),
-    behandlung_ab: txt(f.behandlung_ab), beendet_am: txt(f.beendet_am), verbleib: v ? v.name : '', verbleib_an: txt(f.verbleib_an), verbleib_text: txt(f.verbleib_text),
+    behandlung_ab: txt(f.behandlung_ab), beendet_am: txt(f.beendet_am), verbleib_id: v ? v.id : '', verbleib: v ? v.name : '', verbleib_an: txt(f.verbleib_an), verbleib_text: txt(f.verbleib_text),
     abschluss: o.abschluss.art, abschluss_am: o.abschluss.am, geschrieben: o.geschrieben.map(g => ({ name: g.name, am: g.am })), verlauf,
   }
   if (o.abschluss.ohneVerbleib) aus.ohne_verbleib = true

@@ -709,9 +709,28 @@ function dokuVon(app, fallId) {
   return { rec: rec, werte: json(s(rec, "werte"), {}), version: z(rec, "version"), geschrieben: json(s(rec, "geschrieben"), []), von: s(rec, "bearbeitet_von_name"), am: s(rec, "bearbeitet_am") }
 }
 function vorbelegt(x, l) { return x.R.vorbelegungAus(l.fall, { nummer: l.einsatz.nummer }) }
+/** Darf diese Person das fertige Protokoll lesen (Regel von patients)? Nur dann verweist das Formular darauf. */
+function protokollLesbar(x, id) {
+  try {
+    const rec = x.app.findRecordById("patients", id)
+    return x.app.canAccessRecord(rec, x.e.requestInfo(), rec.collection().viewRule) === true
+  } catch (err) { return false }
+}
+/**
+ * Der Zwischenstand für das Formular. Was darin leer blieb und am Fall steht, ist schon ergänzt, genau wie später beim
+ * Abschluss: Man sieht, was im Protokoll stehen wird. Dazu der Kopf (Nummer, Stelle, Verbleib, Rechte), damit das
+ * Formular nicht auch noch den Fall holen muss.
+ */
 function dokuStand(x, l, d) {
-  const werte = Object.assign({}, d.rec ? d.werte : vorbelegt(x, l), { einsatz_nr: l.einsatz.nummer })
-  return { werte: werte, version: d.version, bearbeitet_von: d.von, bearbeitet_am: d.am, geschrieben: d.geschrieben.map(function (g) { return { name: g.name, am: g.am } }) }
+  const f = l.fall, darf = x.R.darfAbschliessen(l.zugang, x.k.person.id, f)
+  return {
+    werte: Object.assign({}, x.R.werteErgaenzen(d.werte || {}, vorbelegt(x, l)), { einsatz_nr: l.einsatz.nummer }),
+    version: d.version, bearbeitet_von: d.von, bearbeitet_am: d.am, geschrieben: d.geschrieben.map(function (g) { return { name: g.name, am: g.am } }),
+    kopf: {
+      fall_id: f.id, nummer: f.nummer, kennzeichen: f.kennzeichen, stelle: l.stelle.name, einsatz_nr: l.einsatz.nummer, stand: f.stand, verbleib: f.verbleib,
+      dokumentieren: l.zugang.arbeiten || darf, abschliessen: darf, abgeschlossen: !!f.ueberfuehrt_am, protokoll_id: f.ueberfuehrt_am && protokollLesbar(x, f.protokoll_id) ? f.protokoll_id : "",
+    },
+  }
 }
 
 function fallHolen(x) {
