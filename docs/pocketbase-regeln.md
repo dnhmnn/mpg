@@ -1703,8 +1703,12 @@ python3 scripts/patienten-pruefen.py   # liest nur: läuft die Route, Regeln von
 
 ### Regeln (Punkt 2)
 
-Seit 19.12.2026 (Paket P1 des Sanitätsdienstes, Voraussetzung für P4). Gesetzt mit `scripts/patienten-regeln.py`
-(mit Sicherung), geprüft mit `scripts/patienten-pruefen.py` (liest nur).
+Seit 19.12.2026 (Paket P1 des Sanitätsdienstes, Voraussetzung für P4), Lesen und Ändern enger seit 25.12.2026. Gesetzt
+mit `scripts/patienten-regeln.py` (mit Sicherung), geprüft mit `scripts/patienten-pruefen.py` (liest nur).
+
+**Wer ein Protokoll liest** (Owner, 25.12.2026): wer es geschrieben hat, die Mannschaft, die darin eingetragen ist, und
+die Berechtigten in Patienten (Recht `patienten`, auch befristet, Leitung, Supervisor). Sonst niemand. Das Bearbeiten in
+den ersten 24 Stunden, Freigabe, Rückfragen und Nachbearbeitung bleiben, wie sie sind (Owner, 25.12.2026).
 
 **Stand vorher** (Ausgabe von `scripts/patienten-pruefen.py` am 15.12.2026; 12 Protokolle, keins mit Zugangscode):
 
@@ -1727,18 +1731,30 @@ access_logs.createRule:                  @request.body.organization_id != "" && 
 
 **patients.listRule / patients.viewRule**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now) || payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id || (payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))))
 ```
 
 **patients.updateRule**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && @request.body.organization_id:isset = false
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now) || payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id || (payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id)))) && @request.body.organization_id:isset = false
 ```
 
 **patients.deleteRule**
 ```
 @request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && @request.auth.supervisor = true
 ```
+
+- Mannschaft und Verfasser sind dieselben wie in Unitas unter „Meine Protokolle“ (`istMeinProtokoll` in
+  `src/lib/formular/absender.ts`); bisher filterte dort nur der Browser. Die Kennungen in `payload.mannschaft` und
+  `payload.absender` setzt nur der Server (`besatzungAufloesen`, `pb_hooks/formular-regeln.js`). Den Verfasser glaubt die
+  Regel nur, wenn das Feld `absender_status` dasselbe sagt.
+- Wartet ein Protokoll auf die Unterschrift, liest es außer den Berechtigten nur, wer unterschreiben soll; nach „Das war
+  ich nicht“ auch diese Person nicht mehr. Die Mannschaft liest ab der Unterschrift.
+- Wird jemand aus der Mannschaft genommen, liest er das Protokoll nicht mehr; wer dazukommt, liest es sofort.
+- Protokolle ohne Konto-Kennung (ältere, oder ohne Konto geschrieben): nur Berechtigte. Unitas zeigte sie auch bisher
+  niemandem in der eigenen Liste. Das Skript nennt vor dem Setzen, wie viele es sind.
+- Ein fehlendes JSON-Feld ist für PocketBase null, nicht leer: `… = ""` träfe dort nie, `… != ""` immer. Deshalb
+  `zurueckgewiesen.id != @request.auth.id` (zurückweisen kann nur die genannte Person selbst).
 
 **patients.createRule**: unverändert leer (öffentlich), siehe „Öffentliche Formulare: später schließen“.
 
@@ -1748,16 +1764,19 @@ access_logs.createRule:                  @request.body.organization_id != "" && 
 genau diese Regel stehen.
 
 Das Skript ändert eine Regel nur, wenn sie (bis auf Leerzeichen außerhalb von Anführungszeichen) genau den Stand
-aus Produktion hat; sonst ACHTUNG, und sie bleibt stehen. Vorher prüft es, dass `users` die Felder
-`organization_id`, `role`, `supervisor`, `disabled` und `expires_at` hat (sonst ändert es nichts).
+aus Produktion hat oder die erste Fassung vom 19.12.2026 (jedes Mitglied liest alles); sonst ACHTUNG, und sie bleibt
+stehen. Vorher prüft es, dass `users` die Felder `organization_id`, `role`, `supervisor`, `disabled`, `expires_at`,
+`permissions` und `temp_permissions` hat und `patients` die Felder `payload` (JSON) und `absender_status` (sonst ändert
+es nichts).
 
 **Wer liest und ändert** (nach Punkt 2):
 
 | Wer | Lesen (List, View) | Ändern | Löschen |
 |---|---|---|---|
-| Aktives Konto der eigenen Organisation (nicht deaktiviert, nicht abgelaufen, Organisation nicht leer), keine Teilnehmenden | alle Protokolle der Organisation (siehe „Offen (Owner)“) | ja, ohne die Organisation zu wechseln | nein |
-| Supervisor | in der eigenen Organisation wie oben | wie oben | ja, nur in der eigenen Organisation |
-| Rolle `mpg` | wie ein Mitglied | wie ein Mitglied | nein (bisher ja, in jeder Organisation) |
+| Verfasser und eingetragene Mannschaft (aktives Konto der eigenen Organisation, nicht abgelaufen, keine Teilnehmenden) | ihre Protokolle | ihre Protokolle, ohne die Organisation zu wechseln; bis wann, regelt die App wie bisher (24 Stunden, Nachbearbeitung, Rückfragen) | nein |
+| Leitung, Recht `patienten` (auch befristet) | alle Protokolle der Organisation | wie oben | nein |
+| Supervisor | alle Protokolle der eigenen Organisation | wie oben | ja, nur in der eigenen Organisation |
+| Alle anderen Mitglieder, auch „Einsätze verwalten“ und Rolle `mpg` | nein | nein | nein |
 | Teilnehmende, deaktivierte oder abgelaufene Konten, Konten ohne Organisation | nein | nein | nein |
 | Ohne Anmeldung | nein (auch nicht Protokolle ohne Organisation) | nein | nein |
 | Superuser | alles | alles | alles |
@@ -1812,6 +1831,16 @@ als Relation und einmal als Text, Hook geladen, nur erfundene Testdaten:
   `grund`.
 - Kurz auch gegen 0.40.5 (Relation): derselbe Durchlauf, alle Fälle wie erwartet.
 - `node scripts/hooks-rauchprobe.mjs` auf 0.23.4 und 0.40.5 (Fall 9: Verweis-Filter → 400 `patientenpfad`).
+
+**Geprüft** (25.12.2026) mit `node docs/entwuerfe/patienten/pruefung.mjs <pocketbase> <port>` (alle Hooks, erfundene
+Daten, 68 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5): von beiden Ausgangslagen aus setzen und zurück; je
+Protokoll, wer von 16 Konten es einzeln und in der Liste sieht; bearbeiten durch Verfasser und Teamführer, Mannschaft
+wechseln, freigeben, Rückfrage und Antwort danach, Nachbearbeitung, archivieren; Unterschrift ausstehend,
+nachgereicht, „Das war ich nicht“, ohne Unterschrift abgeschlossen; ältere Protokolle; Löschen; Live-Meldungen.
+
+In der App dazu: Die Seite Patienten öffnet nur für Berechtigte (sonst Hinweis auf Unitas), die Glocke zählt für alle
+anderen nur eigene Protokolle, die sie noch bearbeiten können, und der Einsatz zeigt ohne Berechtigung „Eigene
+Protokolle“.
 
 ### Filter über Verweise
 
@@ -1871,10 +1900,8 @@ Rechnung mit Prüffällen in `pb_hooks/patientenzugang-regeln.js` (`src/lib/__te
 
 ### Offen (Owner)
 
-- **Jedes aktive Mitglied liest heute alle Protokolle der eigenen Organisation mit vollem payload** (Unitas lädt
-  alle). Punkt 2 schränkt das bewusst **nicht** ein; das entscheidet der Owner. Empfehlung vor P4: Lesen nur Leitung,
-  Recht `patienten` (auch befristet) und Supervisor; andere nur, wo der Server sie eingetragen hat.
-- Regeln von `patient_docs_nacherfassung` und `audit_logs` nach der Ausgabe von `scripts/patienten-pruefen.py`.
+- Regeln von `patient_docs_nacherfassung` und `audit_logs` nach der Ausgabe von `scripts/patienten-pruefen.py`; beide
+  tragen Patientennamen, Ziel nach der Entscheidung vom 25.12.2026: nur Berechtigte in Patienten.
 - Protokolle mit payload als Text (doppelt kodiert) als Objekt speichern; Protokolle ohne Organisation zuordnen.
 - Alte Einträge in `access_logs` mit Namen: bis zur Löschfrist lassen oder leeren.
 - `patients.createRule` schließen nach dem 31.01.2027 (siehe nächsten Abschnitt).

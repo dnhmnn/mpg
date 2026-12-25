@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-# Responda: Regeln von patients und access_logs härten (Punkt 2, 19.12.2026).
+# Responda: Regeln von patients und access_logs härten (Punkt 2, 19.12.2026; Lesen enger seit 25.12.2026).
+#
+# Owner, 25.12.2026: Ein Protokoll lesen nur, wer es geschrieben hat, die Mannschaft, die darin eingetragen ist, und die
+# Berechtigten in Patienten (Recht „patienten“, auch befristet, Leitung, Supervisor); sonst niemand. Ändern dürfen
+# dieselben, das Bearbeiten in den ersten 24 Stunden, Rückfragen und Nachbearbeitung bleiben also, wie sie sind.
 #
 # Stand in Produktion (scripts/patienten-pruefen.py, 15.12.2026): patients List, View und Update
 # „@request.auth.organization_id = organization_id“ (greift auch OHNE Anmeldung bei Protokollen ohne Organisation,
@@ -19,8 +23,9 @@
 # 2. Prüft, ob der Patientenzugang über den Server läuft (POST /api/responda/patientenzugang mit ungültigem Code:
 #    404 MIT „grund“). Nur dann schließt es das Anlegen in access_logs (der Server schreibt das Zugangsprotokoll
 #    selbst); sonst (auch bei 429) bleibt genau diese Regel stehen.
-# 3. Ändert eine Regel nur, wenn sie (bis auf Leerzeichen) genau den Stand aus Produktion hat; sonst ACHTUNG, und sie
-#    bleibt stehen. patients.createRule bleibt öffentlich bis nach dem 31.01.2027 (alte App-Stände legen direkt an,
+#    Dazu patients: payload (JSON) und absender_status; ohne sie sähe der Verfasser sein eigenes Protokoll nicht mehr.
+# 3. Ändert eine Regel nur, wenn sie (bis auf Leerzeichen) genau den Stand aus Produktion hat oder die erste Fassung
+#    dieses Skripts (19.12.2026, jedes Mitglied liest alles); sonst ACHTUNG, und sie bleibt stehen. patients.createRule bleibt öffentlich bis nach dem 31.01.2027 (alte App-Stände legen direkt an,
 #    docs/pocketbase-regeln.md, „Öffentliche Formulare: später schließen“).
 # 4. Sichert vor dem ersten Ändern die bisherigen Werte in ~/patienten-regeln-vorher-<Zeit>.json (neue Datei, nie
 #    überschrieben; Ordner: RESPONDA_SICHERUNG).
@@ -38,9 +43,19 @@ AKTIV = '@request.auth.id != "" && @request.auth.disabled != true && (@request.a
 MITGLIED = '@request.auth.role != "teilnehmer"'
 MIT_ORG = '@request.auth.organization_id != ""'
 ORG = 'organization_id = @request.auth.organization_id'
-LESEN = f"{AKTIV} && {MITGLIED} && {MIT_ORG} && {ORG}"
+KONTO = f"{AKTIV} && {MITGLIED} && {MIT_ORG} && {ORG}"
+# Berechtigte in Patienten, wie die Leseregel von access_logs und der Anlass „protokoll_neu“ (pb_hooks/push-regeln.js)
+BERECHTIGT = '@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now)'
+# Mannschaft und Verfasser wie istMeinProtokoll in src/lib/formular/absender.ts. Die Kennungen setzt nur der Server
+# (pb_hooks/formular-regeln.js, besatzungAufloesen); den Verfasser glaubt die Regel nur, wenn das Feld
+# absender_status (setzt nur der Server) dasselbe sagt. Solange es auf die Unterschrift wartet, liest es auch, wer
+# unterschreiben soll, bis „Das war ich nicht“ (zurückweisen kann nur sie selbst). Ein fehlendes JSON-Feld ist für
+# PocketBase null, nicht "": „… = ""“ träfe dort nie, „… != ""“ immer.
+MANNSCHAFT = 'payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id'
+VERFASSER = 'payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))'
+LESEN = f"{KONTO} && ({BERECHTIGT} || {MANNSCHAFT} || ({VERFASSER}))"
 
-# Lesen und Ändern: jedes aktive Mitglied der eigenen Organisation (wie bisher; Owner entscheidet, ob es enger wird).
+# Lesen und Ändern: Berechtigte in Patienten, Mannschaft und Verfasser (Owner, 25.12.2026).
 # Ändern ohne die Organisation zu wechseln; Löschen nur der Supervisor in der eigenen Organisation.
 # access_logs anlegen nur noch der Server (pb_hooks/patientenzugang.pb.js).
 ZIEL = {
@@ -48,7 +63,7 @@ ZIEL = {
         "listRule": LESEN,
         "viewRule": LESEN,
         "updateRule": f"{LESEN} && @request.body.organization_id:isset = false",
-        "deleteRule": f"{LESEN} && @request.auth.supervisor = true",
+        "deleteRule": f"{KONTO} && @request.auth.supervisor = true",
     },
     "access_logs": {
         "createRule": None,
@@ -68,7 +83,17 @@ PROD = {
     },
 }
 
-USERS_FELDER = ["organization_id", "role", "supervisor", "disabled", "expires_at"]
+# Erste Fassung dieses Skripts (19.12.2026): jedes aktive Mitglied liest und ändert alle Protokolle der Organisation
+PUNKT2 = {
+    "patients": {
+        "listRule": KONTO,
+        "viewRule": KONTO,
+        "updateRule": f"{KONTO} && @request.body.organization_id:isset = false",
+    },
+}
+
+USERS_FELDER = ["organization_id", "role", "supervisor", "disabled", "expires_at", "permissions", "temp_permissions"]
+PATIENTS_FELDER = {"organization_id": "", "payload": "json", "absender_status": ""}
 
 
 # ── Verbindung ────────────────────────────────────────────────────────────────────────────────────
@@ -145,6 +170,11 @@ def gleich(a, b):
     return norm(a) == norm(b)
 
 
+def aus_punkt2(regeln):
+    """Steht in patients die erste Fassung (19.12.2026)?"""
+    return all(gleich(regeln.get(k), v) for k, v in PUNKT2["patients"].items())
+
+
 def wie(regel):
     if regel is None: return "gesperrt (null)"
     if regel.strip() == "": return "ÖFFENTLICH (leer)"
@@ -163,7 +193,7 @@ def plan(da, hook_ok):
             titel = name + "." + k
             if gleich(alt, soll):
                 ok(titel + ": schon so"); continue
-            if not gleich(alt, PROD[name][k]):
+            if not gleich(alt, PROD[name][k]) and not gleich(alt, PUNKT2.get(name, {}).get(k, PROD[name][k])):
                 warn(titel + ": weicht vom Stand in Produktion ab, nicht angefasst. Heute: " + wie(alt))
                 zeige("Ziel: " + wie(soll) + " (von Hand vergleichen, docs/pocketbase-regeln.md, „Regeln (Punkt 2)“)")
                 continue
@@ -220,6 +250,20 @@ def verweis_probe():
     filt = urllib.parse.quote('patients_via_organization_id.id != ""')
     s, d = anfrage("GET", "/api/collections/organizations/records?perPage=1&fields=id&filter=" + filt, mit_token=False)
     return s == 400 and isinstance(d, dict) and d.get("grund") == "patientenpfad"
+
+
+def wer_liest():
+    """Nur Zahlen: Wie viele Protokolle hängen nach dem Setzen allein an den Berechtigten?"""
+    alle = zahl("patients", 'id != ""')
+    mann = " || ".join(f'payload.mannschaft.{p}.id > ""' for p in ("tf", "m1", "m2", "m3"))
+    verf = '(payload.absender.id > "" && payload.absender.status = absender_status && absender_status != "" && absender_status != "ohne_unterschrift")'
+    mit = zahl("patients", f"{mann} || {verf}")
+    if alle is None or mit is None:
+        warn("Zahlen nicht lesbar (patients)"); return
+    ok(f"{alle} Protokolle: {mit} mit verknüpfter Mannschaft oder Verfasser, {alle - mit} danach nur für Berechtigte in Patienten")
+    if alle - mit: zeige("(ältere oder ohne Konto geschriebene; auch bisher zeigte Unitas sie niemandem in der eigenen Liste)")
+    n = zahl("users", 'disabled != true && role != "teilnehmer" && (supervisor = true || role = "admin" || permissions.patienten = true)')
+    if n is not None: (ok if n else warn)(f"{n} aktive Konten mit dauerhaftem Zugang zu Patienten (Recht, Leitung oder Supervisor, alle Organisationen)")
 
 
 # ── Zurück ────────────────────────────────────────────────────────────────────────────────────────
@@ -285,8 +329,13 @@ def main():
     for name in ZIEL:
         c = sammlung(name)
         if c: da[name] = c
-    if "patients" in da and "organization_id" not in feldnamen(da["patients"]):
-        warn("patients ohne organization_id. Nichts geändert."); sys.exit(1)
+    if "patients" in da:
+        arten = {f.get("name"): f.get("type") for f in (da["patients"].get("fields") or da["patients"].get("schema") or [])}
+        falsch = [n for n, art in PATIENTS_FELDER.items() if n not in arten or (art and arten[n] != art)]
+        if falsch:
+            warn("patients ohne " + ", ".join(falsch) + " (payload muss JSON sein, absender_status kommt mit den öffentlichen "
+                 "Formularen, docs/pocketbase-regeln.md). Ohne sie sähen Verfasser und Mannschaft nichts mehr. Nichts geändert.")
+            sys.exit(1)
 
     print("\n3. Regeln (nur ändern, wo genau der Stand aus Produktion steht)")
     setzen, vorher = plan(da, hook_ok)
@@ -294,6 +343,9 @@ def main():
         ohne = zahl("patients", 'organization_id = ""')
         if ohne: warn(f"{ohne} Protokolle ohne Organisation: danach sieht sie nur noch der Superuser (in PocketBase zuordnen)")
         elif ohne == 0: ok("keine Protokolle ohne Organisation")
+
+        if aus_punkt2(da["patients"]): zeige("(erste Fassung vom 19.12.2026 gefunden, wird enger)")
+        wer_liest()
 
     print("\n4. Sicherung und Setzen")
     if not setzen:

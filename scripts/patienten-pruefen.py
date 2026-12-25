@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Responda: Patientendokumentation am Server prüfen — ÄNDERT NICHTS, liest nur (Owner, 29.11.2026; Punkt 2, 19.12.2026).
+# Responda: Patientendokumentation am Server prüfen — ÄNDERT NICHTS, liest nur (Owner, 29.11.2026; Punkt 2, 19.12.2026; Lesen enger 25.12.2026).
 #
 # Aufruf auf dem Server:
 #   cd /opt/responda-quelle && git pull && python3 scripts/patienten-pruefen.py
@@ -158,6 +158,13 @@ def ablauf(a): return "@request.auth.expires_at" in a
 def ohne_teilnehmende(a): return a in ('@request.auth.role!="teilnehmer"', "@request.auth.role!='teilnehmer'")
 
 
+def beteiligt_oder_berechtigt(a):
+    """Bindet die Bedingung an die Person selbst (Mannschaft, Verfasser) oder an ein Recht in Patienten?"""
+    return a in ("@request.auth.supervisor=true", '@request.auth.role="admin"', "@request.auth.permissions.patienten=true",
+                 "@request.auth.temp_permissions.patienten.until>@now", "payload.absender.id=@request.auth.id") \
+        or a in tuple(f"payload.mannschaft.{p}.id=@request.auth.id" for p in ("tf", "m1", "m2", "m3"))
+
+
 def befund(name, regeln):
     """Warnungen zu den Regeln einer Sammlung mit Patientendaten: [(art, text)] (art: ok oder warn)."""
     aus = []
@@ -289,7 +296,10 @@ def main():
         if name == "patients":
             if nur_mit_anmeldung(regeln): ok("patients: Lesen, Ändern und Löschen nur mit Anmeldung")
             if R and all(norm(regeln.get(k)) == norm(v) for k, v in R.ZIEL["patients"].items()):
-                ok("patients: Regeln wie in scripts/patienten-regeln.py (Punkt 2)")
+                ok("patients: Regeln wie in scripts/patienten-regeln.py (Punkt 2; lesen nur Verfasser, Mannschaft und Berechtigte)")
+            elif R and R.aus_punkt2(regeln):
+                warn("patients: erste Fassung vom 19.12.2026, noch liest jedes Mitglied alle Protokolle der Organisation. "
+                     "Enger setzen: python3 scripts/patienten-regeln.py anwenden")
             elif R and all(norm(regeln.get(k)) == norm(v) for k, v in R.PROD["patients"].items()):
                 warn("patients: noch der Stand vor Punkt 2. Setzen: python3 scripts/patienten-regeln.py anwenden")
         if name == "access_logs":
@@ -409,6 +419,11 @@ def selbsttest():
         gleich("Ziel: Ändern ohne Organisationswechsel", verlangt(z["updateRule"], lambda a: a == "@request.body.organization_id:isset=false"), True)
         gleich("Ziel: access_logs nur über den Server", R.ZIEL["access_logs"]["createRule"], None)
         gleich("Ziel: patients.createRule unverändert", "createRule" in z, False)
+        # Lesen und Ändern nur Berechtigte, Mannschaft, Verfasser (Owner, 25.12.2026)
+        for k in ("listRule", "viewRule", "updateRule"):
+            gleich("Ziel: " + k + " nur beteiligt oder berechtigt", verlangt(z[k], beteiligt_oder_berechtigt), True)
+        gleich("Erste Fassung: jedes Mitglied liest", verlangt(R.PUNKT2["patients"]["listRule"], beteiligt_oder_berechtigt), False)
+        gleich("Erste Fassung erkannt", (R.aus_punkt2(R.PUNKT2["patients"]), R.aus_punkt2(z), R.aus_punkt2(p)), (True, False, False))
         # Gegenproben
         gleich("Gegenprobe: oder ohne Anmeldung", verlangt('@request.auth.id != "" || status = "x"', braucht_anmeldung), False)
         gleich("Gegenprobe: role != teilnehmer allein", verlangt('@request.auth.role != "teilnehmer"', braucht_anmeldung), False)

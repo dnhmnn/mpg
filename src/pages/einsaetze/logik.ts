@@ -1,7 +1,7 @@
 // Einsätze (Owner, 22.11.2026): entstehen aus Protokoll und Produktausgabe (pb_hooks/einsaetze.pb.js), dazu
 // von Hand verknüpfte Protokolle, Produktausgaben und CIRS-Meldungen, beteiligte Personen und Organisationen.
 // Hier die reine Rechnung ohne PocketBase (Prüffälle: src/lib/__tests__/einsaetzeLogik.test.ts).
-import { hatRecht } from '../../lib/apps'
+import { darfPatienten, hatRecht } from '../../lib/apps'
 import { nummerSchluessel } from '../../lib/einsatzNummer'
 import type { User } from '../../types'
 
@@ -153,9 +153,12 @@ export function darfCirs(user: User | null): boolean {
   return !!user && (user.supervisor === true || user.permissions?.dokumente === true)
 }
 
-/** Patientennamen nur, wer Protokolle ohnehin verwalten darf; sonst Datum und Besatzung. */
+/**
+ * Patientennamen nur, wer Protokolle ohnehin verwalten darf; sonst Datum und Besatzung. Alle anderen bekommen vom
+ * Server ohnehin nur eigene Protokolle (Verfasser oder Mannschaft, Owner 25.12.2026).
+ */
 export function darfPatientennamen(user: User | null): boolean {
-  return !!user && (user.supervisor === true || user.role === 'admin' || hatRecht(user, 'patienten'))
+  return darfPatienten(user)
 }
 
 /**

@@ -49,6 +49,15 @@ export function hatRecht(user: User | null | undefined, recht: string, jetzt = D
 }
 
 /**
+ * Berechtigt in Patienten: Supervisor, Leitung oder Recht „patienten“ (auch befristet). Alle anderen lesen nur Protokolle,
+ * die sie geschrieben haben oder in deren Mannschaft sie stehen (Owner, 25.12.2026). Dieselbe Bedingung wie in der
+ * Regel von `patients` (scripts/patienten-regeln.py, BERECHTIGT); Teilnehmende und fremde Organisationen sperrt sie dort.
+ */
+export function darfPatienten(user: User | null | undefined, jetzt = Date.now()): boolean {
+  return !!user && (user.role === 'admin' || hatRecht(user, 'patienten', jetzt))
+}
+
+/**
  * Ablaufdatum einer Befristung, wie es gespeichert wird: im PocketBase-Format
  * „2026-10-18 07:00:00.000Z“ (Leerzeichen statt „T“). Nur so vergleichen die
  * API-Regeln es richtig mit @now (docs/pocketbase-regeln.md, „Befristete Rechte“).
