@@ -5,7 +5,7 @@ import { pb } from '../lib/pocketbase'
 import type { User } from '../types'
 import { getTheme, setTheme, type ThemeMode } from '../lib/theme'
 import { ALL_APPS, getDockPins, setDockPins, MAX_DOCK_PINS, kachelFarbe } from '../lib/apps'
-import { MODULE as FREIGABE_MODULE, freigeschaltet } from '../lib/freigabe'
+import { MODULE as FREIGABE_MODULE, freigabeText, freigeschaltet, modulFrei } from '../lib/freigabe'
 import AppIcon from '../components/AppIcon'
 import { useAuth } from '../hooks/useAuth'
 import Einfuehrung, { useEinfuehrungStand } from '../components/Einfuehrung'
@@ -875,9 +875,8 @@ export default function SettingsPage({ user: vorgegeben }: SettingsPageProps) {
                 <span>Module</span>
                 <span style={{ textAlign: 'right' }}>
                   {(() => {
-                    const frei = freigeschaltet(license)
-                    const namen = FREIGABE_MODULE.filter(m => frei === null || frei.includes(m.id)).map(m => m.name)
-                    return frei === null ? 'Alle Module' : namen.length ? namen.join(', ') : 'Keine'
+                    const namen = FREIGABE_MODULE.filter(m => modulFrei(license, m.id)).map(m => m.name)
+                    return freigeschaltet(license) === null ? freigabeText(license).replace(/^a/, 'A') : namen.length ? namen.join(', ') : 'Keine'
                   })()}
                 </span>
               </div>

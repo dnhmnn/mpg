@@ -13,7 +13,7 @@ const b64 = (p) => readFileSync(p).toString('base64')
 const hell = JSON.parse(readFileSync(`${ordner}/icons.json`, 'utf8'))
 const dunkel = JSON.parse(readFileSync(`${ordner}/icons-dunkel.json`, 'utf8'))
 const APPS = [
-  ['einsaetze', 'Einsätze'], ['eks', 'EKS'], ['patienten', 'Patienten'], ['dokumente', 'Vorgänge'],
+  ['einsaetze', 'Einsätze'], ['eks', 'EKS'], ['patienten', 'Patienten'], ['sanitaetsdienst', 'Sanitätsdienst'], ['dokumente', 'Vorgänge'],
   ['lager', 'Lager'], ['mpg', 'MPG'], ['hygiene', 'Hygiene'], ['fahrzeuge', 'Fahrzeuge'], ['lernbar', 'Unitas'], ['ausbildungen', 'Ausbildungen'],
   ['dateien', 'Dateien'], ['office', 'Schreibstube'], ['chat', 'Chat'], ['notizen', 'Notizen'],
   ['unitarii', 'Benutzer'], ['settings', 'Einstellungen'],

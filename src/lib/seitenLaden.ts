@@ -27,6 +27,7 @@ export const SEITEN = {
   '/supervisor': () => import('../pages/Supervisor'),
   '/einsaetze': () => import('../pages/Einsaetze'),
   '/fahrzeuge': () => import('../pages/Fahrzeuge'),
+  '/sanitaetsdienst': () => import('../pages/Sanitaetsdienst'),
   '/vorgaenge': () => import('../pages/Vorgaenge'),
   '/office': () => import('../pages/Office'),
   '/notizen': () => import('../pages/Notizen'),

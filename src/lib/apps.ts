@@ -5,6 +5,8 @@ export const ALL_APPS: Record<string, App> = {
   // Einsätze für alle Einsatzkräfte (Owner 05.12.2026: „Ich war dabei“, eigene Stunden); verwalten mit dem Recht einsaetze
   einsaetze:    { id: 'einsaetze',    name: 'Einsätze',      icon: 'siren',      url: '/einsaetze',                permission: 'dashboard',           color: '#600812', isInternal: true },
   patienten:    { id: 'patienten',    name: 'Patienten',     icon: 'clipboard',  url: '/patienten',                 permission: 'patienten',           color: '#600812', isInternal: true },
+  // Nur, wenn das Modul ausdrücklich gebucht ist; wer im Dienst was sieht, rechnet der Server aus der Dienstliste
+  sanitaetsdienst: { id: 'sanitaetsdienst', name: 'Sanitätsdienst', icon: 'sanitaet', url: '/sanitaetsdienst',         permission: 'dashboard',           color: '#600812', isInternal: true },
   dokumente:    { id: 'dokumente',    name: 'Vorgänge',      icon: 'file',       url: '/vorgaenge',                 permission: 'dokumente',           color: '#7a1020', isInternal: true },
   lager:        { id: 'lager',        name: 'Lager',         icon: 'package',    url: '/lager',                     permission: 'lager',               color: '#5c3800', isInternal: true },
   dateien:      { id: 'dateien',      name: 'Dateien',       icon: 'folder',     url: '/files',                     permission: 'dateien',             color: '#8a7a68', isInternal: true },
@@ -144,8 +146,8 @@ export function vergebbareRechte(org: unknown): { key: string; label: string }[]
   return PERM_LABELS
     .filter(p => rechtFrei(org, p.key))
     .map(p => {
-      // "dashboard" öffnet MPG, Hygiene, Einsätze, Fahrzeuge und die Einstellungen — der Name sagt, was davon freigeschaltet ist
-      if (p.key === 'dashboard') return { ...p, label: [appFrei(org, 'mpg') && 'MPG', appFrei(org, 'hygiene') && 'Hygiene', appFrei(org, 'einsaetze') && 'Einsätze', appFrei(org, 'fahrzeuge') && 'Fahrzeuge', 'Einstellungen'].filter(Boolean).join(' & ').replace(/ & (?=.* & )/g, ', ') }
+      // "dashboard" öffnet MPG, Hygiene, Einsätze, Fahrzeuge, Sanitätsdienst und die Einstellungen — der Name sagt, was davon freigeschaltet ist
+      if (p.key === 'dashboard') return { ...p, label: [appFrei(org, 'mpg') && 'MPG', appFrei(org, 'hygiene') && 'Hygiene', appFrei(org, 'einsaetze') && 'Einsätze', appFrei(org, 'fahrzeuge') && 'Fahrzeuge', appFrei(org, 'sanitaetsdienst') && 'Sanitätsdienst', 'Einstellungen'].filter(Boolean).join(' & ').replace(/ & (?=.* & )/g, ', ') }
       // "dateien" öffnet auch die Schreibstube
       if (p.key === 'dateien') return { ...p, label: 'Dateien & Schreibstube' }
       return p

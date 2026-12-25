@@ -195,8 +195,8 @@ describe('Rechte und Module gegen formular-regeln.js und freigabe.ts', () => {
     }
   })
   it('modulFrei wie formular-regeln.js und freigabe.ts', () => {
-    const werte: unknown[] = [undefined, null, [], ['lager'], ['mpg'], ['patienten', 'dokumente'], '["lager"]', '{kaputt', 'lager', [1, 'x'], ['benutzer'], ['ausbildungen', 'lager']]
-    const module = ['benutzer', 'einsaetze', 'eks', 'patienten', 'dokumente', 'lager', 'mpg', 'dateien', 'lernbar', 'ausbildungen', 'chat', 'notizen', 'gibtsnicht']
+    const werte: unknown[] = [undefined, null, [], ['lager'], ['mpg'], ['patienten', 'dokumente'], '["lager"]', '{kaputt', 'lager', [1, 'x'], ['benutzer'], ['ausbildungen', 'lager'], ['sanitaetsdienst'], ['sanitaetsdienst', 'einsaetze'], ['sanitaetsdienst', 'einsaetze', 'patienten']]
+    const module = ['benutzer', 'einsaetze', 'eks', 'patienten', 'sanitaetsdienst', 'hygiene', 'fahrzeuge', 'dokumente', 'lager', 'mpg', 'dateien', 'lernbar', 'ausbildungen', 'chat', 'notizen', 'gibtsnicht']
     for (const f of werte) {
       const org = { freigeschaltet: f }
       for (const m of module) {

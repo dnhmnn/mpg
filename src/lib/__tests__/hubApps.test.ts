@@ -4,6 +4,7 @@ import {
   umschalten, verschieben, wahlGleich, wahlLesen, wahlQuelle, wahlStandard, type HubAppsWahl,
 } from '../hubApps'
 import { ALL_APPS } from '../apps'
+import { BUCHBARE_MODULE } from '../freigabe'
 import type { User } from '../../types'
 
 const JETZT = Date.parse('2026-11-14T10:00:00Z')
@@ -94,9 +95,15 @@ describe('erlaubteApps und befristeteApps', () => {
     // Gebuchte Module ohne Einsätze und Fahrzeuge: die Kacheln erscheinen nicht
     const org = { id: 'o', org_name: 'Feuerwehr Musterstadt', freigeschaltet: ['mpg', 'hygiene', 'chat', 'notizen', 'lernbar'] }
     expect(erlaubteApps(nutzer({ permissions: grund, organization: org }), JETZT)).toEqual(['lernbar', 'mpg', 'hygiene', 'chat', 'notizen', 'settings'])
+    // Sanitätsdienst: erst mit ausdrücklicher Buchung samt Einsätzen und Patienten, dann für alle Einsatzkräfte
+    const san = { ...org, freigeschaltet: ['sanitaetsdienst', 'einsaetze', 'patienten'] }
+    expect(erlaubteApps(nutzer({ permissions: grund, organization: san }), JETZT)).toEqual(['einsaetze', 'sanitaetsdienst', 'settings'])
   })
   it('Supervisor alles; Leitung hat die Benutzerverwaltung auch ohne Häkchen', () => {
-    expect(erlaubteApps(nutzer({ supervisor: true }), JETZT)).toEqual(Object.keys(ALL_APPS))
+    // Sanitätsdienst nur, wenn die eigene Organisation ihn gebucht hat (so rechnet auch der Server)
+    const alle = Object.keys(ALL_APPS)
+    expect(erlaubteApps(nutzer({ supervisor: true }), JETZT)).toEqual(alle.filter((x) => x !== 'sanitaetsdienst'))
+    expect(erlaubteApps(nutzer({ supervisor: true, organization: { id: 'o', org_name: 'Feuerwehr Musterstadt', freigeschaltet: BUCHBARE_MODULE } }), JETZT)).toEqual(alle)
     expect(erlaubteApps(nutzer({ role: 'admin', permissions: {} }), JETZT)).toEqual(['unitarii'])
     expect(erlaubteApps(null, JETZT)).toEqual([])
   })

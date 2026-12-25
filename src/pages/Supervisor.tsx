@@ -4,7 +4,7 @@ import { pb } from '../lib/pocketbase'
 import { useAuth } from '../hooks/useAuth'
 import { pbFehlerText } from '../lib/pbFehler'
 import { lizenzKandidaten, nurAmFeld } from '../lib/lizenzTyp'
-import { BUCHBARE_MODULE, MODULE as FREIGABE_MODULE, enthaltenIn, freigabeText, gebucht, mitEnthaltenen, rechtFrei } from '../lib/freigabe'
+import { MODULE as FREIGABE_MODULE, VORGABE_MODULE, buchen, enthaltenIn, fehltFuer, freigabeText, gebucht, mitEnthaltenen, rechtFrei } from '../lib/freigabe'
 import { PERM_LABELS, getRoleTemplate, isPlaceholderEmail, vergebbareRechte, sichtbareEmail } from '../lib/apps'
 import { eigeneRollen, nurAngehakt, rechteAusRollen, rechteTeilnehmende, rolleInfo, rollenBezeichnung, rollenFuer, rollenOrdnen, rollenText, rollenVon, type RollenEintrag, type Vorlagen, vorlageBereinigen } from '../lib/rollen'
 import { verknuepfungen, vorlageMitVerknuepfungen } from '../lib/verknuepfung'
@@ -268,7 +268,7 @@ function ModulAuswahl({ wert, onChange }: { wert: string[]; onChange: (w: string
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
         <div style={{ ...fieldLabelStyle, marginBottom: 0 }}>Freigeschaltete Module · {mitEnthaltenen(wert).length} von {FREIGABE_MODULE.length}</div>
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="button" onClick={() => onChange([...BUCHBARE_MODULE])} style={knopf}>Alle</button>
+          <button type="button" onClick={() => onChange(FREIGABE_MODULE.map((m) => m.id).filter((x) => VORGABE_MODULE.includes(x) || wert.includes(x)))} style={knopf}>Alle</button>
           <button type="button" onClick={() => onChange([])} style={knopf}>Keine</button>
         </div>
       </div>
@@ -278,16 +278,22 @@ function ModulAuswahl({ wert, onChange }: { wert: string[]; onChange: (w: string
           const in_ = enthaltenIn(m.id, wert)
           const fest = !!m.immer || !!in_
           const an = wert.includes(m.id) || fest
+          // Läuft nur mit anderen Modulen zusammen (Sanitätsdienst): erst wählbar, wenn sie gebucht sind
+          const fehlt = an ? [] : fehltFuer(m.id, wert)
+          const zu = fest || fehlt.length > 0
           return (
-            <label key={m.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '9px 12px', cursor: fest ? 'default' : 'pointer', borderTop: i ? '0.5px solid var(--lbf-border-light)' : 'none', background: an ? 'rgba(var(--lbf-rot-rgb),0.04)' : 'none' }}>
-              <input type="checkbox" checked={an} disabled={fest}
-                onChange={(e) => onChange(e.target.checked ? BUCHBARE_MODULE.filter((x) => x === m.id || wert.includes(x)) : wert.filter((x) => x !== m.id))}
+            <label key={m.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '9px 12px', cursor: zu ? 'default' : 'pointer', borderTop: i ? '0.5px solid var(--lbf-border-light)' : 'none', background: an ? 'rgba(var(--lbf-rot-rgb),0.04)' : 'none' }}>
+              <input type="checkbox" checked={an} disabled={zu}
+                onChange={(e) => onChange(buchen(wert, m.id, e.target.checked))}
                 style={{ marginTop: 3, accentColor: 'var(--lbf-akzent-grund)', width: 16, height: 16, flexShrink: 0 }} />
               <span style={{ minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 14, fontWeight: 700, color: an ? 'var(--lbf-text)' : 'var(--warm-gray)' }}>{m.name}</span>
                 <span style={{ display: 'block', fontSize: 12, fontStyle: 'italic', color: 'var(--warm-gray)', marginTop: 1 }}>{m.beschreibung}</span>
                 {m.enthaelt?.length ? (
                   <span style={{ display: 'block', fontSize: 12, fontStyle: 'italic', color: 'var(--lbf-akzent)', marginTop: 2 }}>Enthält {m.enthaelt.map(name).join(', ')}</span>
+                ) : null}
+                {m.braucht?.length ? (
+                  <span style={{ display: 'block', fontSize: 12, fontStyle: 'italic', color: 'var(--lbf-akzent)', marginTop: 2 }}>Nur einzeln zu buchen, braucht {m.braucht.map(name).join(' und ')}</span>
                 ) : null}
                 {m.immer && (
                   <span style={{ display: 'block', fontSize: 12, fontStyle: 'italic', color: 'var(--lbf-akzent)', marginTop: 2 }}>Immer dabei</span>
@@ -335,7 +341,7 @@ export default function Supervisor() {
 
   const [editName, setEditName] = useState('')
   const [editCode, setEditCode] = useState('')
-  const [editFreigabe, setEditFreigabe] = useState<string[]>([...BUCHBARE_MODULE])
+  const [editFreigabe, setEditFreigabe] = useState<string[]>([...VORGABE_MODULE])
   const [editMaxUsers, setEditMaxUsers] = useState('')
   const [editValidUntil, setEditValidUntil] = useState('')
   const [editActive, setEditActive] = useState(true)
@@ -345,7 +351,7 @@ export default function Supervisor() {
   const [showNewOrgModal, setShowNewOrgModal] = useState(false)
   const [newOrgName, setNewOrgName] = useState('')
   const [newOrgCode, setNewOrgCode] = useState('')
-  const [newOrgFreigabe, setNewOrgFreigabe] = useState<string[]>([...BUCHBARE_MODULE])
+  const [newOrgFreigabe, setNewOrgFreigabe] = useState<string[]>([...VORGABE_MODULE])
   // Hinweis über der Liste, z.B. wenn das Feld "freigeschaltet" in PocketBase fehlt
   const [orgHinweis, setOrgHinweis] = useState('')
   const [newOrgMaxUsers, setNewOrgMaxUsers] = useState('10')
@@ -441,7 +447,7 @@ export default function Supervisor() {
     setSelectedOrg(org)
     setEditName(org.org_name || '')
     setEditCode(org.org_code || '')
-    setEditFreigabe(gebucht(org) ?? [...BUCHBARE_MODULE])
+    setEditFreigabe(gebucht(org) ?? [...VORGABE_MODULE])
     setEditMaxUsers(org.max_users ? String(org.max_users) : '')
     setEditValidUntil(org.license_valid_until ? org.license_valid_until.slice(0, 10) : '')
     setEditActive(org.is_active)
@@ -541,7 +547,7 @@ export default function Supervisor() {
       setShowNewOrgModal(false)
       setNewOrgName('')
       setNewOrgCode('')
-      setNewOrgFreigabe([...BUCHBARE_MODULE])
+      setNewOrgFreigabe([...VORGABE_MODULE])
       setNewOrgMaxUsers('10')
       await loadOrgs()
     } catch (e: any) {
@@ -916,7 +922,7 @@ export default function Supervisor() {
             onClick={() => {
               setNewOrgName('')
               setNewOrgCode('')
-              setNewOrgFreigabe([...BUCHBARE_MODULE])
+              setNewOrgFreigabe([...VORGABE_MODULE])
               setNewOrgMaxUsers('10')
               setNewOrgError('')
               setShowNewOrgModal(true)

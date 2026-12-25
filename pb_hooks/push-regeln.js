@@ -88,9 +88,11 @@ const AUTH_RE = /^[A-Za-z0-9_-]{22}$/
 const FORMULAR_MODUL = { patienten: "patienten", produktausgabe: "lager", defektmeldung: "mpg", eigen: "dokumente" }
 
 // Module wie in src/lib/freigabe.ts (Kopie aus formular-regeln.js, damit Push ohne diese Datei läuft)
-const MODUL_IDS = ["benutzer", "einsaetze", "patienten", "dokumente", "lager", "mpg", "hygiene", "fahrzeuge", "dateien", "lernbar", "ausbildungen", "chat", "notizen"]
+const MODUL_IDS = ["benutzer", "einsaetze", "patienten", "sanitaetsdienst", "dokumente", "lager", "mpg", "hygiene", "fahrzeuge", "dateien", "lernbar", "ausbildungen", "chat", "notizen"]
 const ENTHAELT = { lager: ["dateien", "mpg", "dokumente"] }
 const IMMER = ["benutzer"]
+const NUR_AUSDRUECKLICH = ["sanitaetsdienst"]
+const BRAUCHT = { sanitaetsdienst: ["einsaetze", "patienten"] }
 
 /** Katalog der CIRS-Kategorien (KATEGORIEN in src/lib/cirs.ts). */
 const KATEGORIEN_CIRS = [
@@ -211,13 +213,13 @@ function mitEnthaltenen(liste) {
       if (!frei[x]) { frei[x] = true; offen.push(x) }
     }
   }
-  return MODUL_IDS.filter((id) => frei[id])
+  return MODUL_IDS.filter((id) => frei[id] && (BRAUCHT[id] || []).every((b) => frei[b]))
 }
 
 /** Ist das Modul frei? Gleiche Rechnung wie modulFrei in src/lib/freigabe.ts. */
 function modulFrei(org, modulId) {
   const liste = gebucht(org)
-  return liste === null || mitEnthaltenen(liste).indexOf(modulId) >= 0
+  return liste === null ? NUR_AUSDRUECKLICH.indexOf(modulId) < 0 : mitEnthaltenen(liste).indexOf(modulId) >= 0
 }
 
 function teilnehmer(u) {

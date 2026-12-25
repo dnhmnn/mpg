@@ -41,6 +41,7 @@ const F = {
   inchiostro: ['#343e5e', '#222940', '#9ba9cd'], // Personen
   cappuccino: ['#7d6d5a', '#584c3f', '#d3c1aa'], // System
   azzurro:    ['#2d6a99', '#1e4a6d', '#9cc3e0'], // Hygiene
+  smeraldo:   ['#246350', '#154537', '#93c4ae'], // Sanitätsdienst
 }
 // Auf diesen Kacheln trägt Messing nicht → Detail in Elfenbein
 const MESSING_SCHWACH = new Set(['senape', 'ocra'])
@@ -200,6 +201,17 @@ const MOTIVE = {
       schnitte: schnittLinie('M35 48.5 H43 L46.5 40.5 L52 57.5 L55.5 48.5 H65', 3.6) + schnitt(rr(35, 63.5, 22, 4.5, 2.25)),
     }),
     A(rr(38, 17, 24, 10, 4)),
+  ],
+
+  // Sanitätsdienst: Behandlungszelt von vorn — Dach mit Bahnen, Wände mit offenem Eingang, darin eine Liege in
+  // Messing (Dezember 2026; ohne Schutzzeichen)
+  sanitaetsdienst: ['smeraldo',
+    T('M22 52 H78 V77 Q78 80 75 80 H25 Q22 80 22 77 Z', { schnitte: schnitt('M33 80 V60 Q33 57 36 57 H64 Q67 57 67 60 V80 Z') }),
+    V('M46.6 20.6 Q50 18.2 53.4 20.6 L84.6 42.6 Q86.5 44 86.5 46.4 V47 Q86.5 50 83.5 50 H16.5 Q13.5 50 13.5 47 V46.4 Q13.5 44 15.4 42.6 Z', {
+      schnitte: schnittLinie('M50 24 L38 51 M50 24 L62 51', 2.6),
+    }),
+    A(rr(37.5, 66.5, 25, 5, 2.5)),
+    AL('M42 73 V78.5 M58 73 V78.5', 2.8),
   ],
 
   // Vorgänge: zwei gestaffelte Blätter, vorn drei Zeilen

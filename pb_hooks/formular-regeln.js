@@ -53,9 +53,11 @@ const PLATZHALTER_ENDUNG = "@kein-email.intern"
 
 // Module wie in src/lib/freigabe.ts (MODULE). Kommt dort ein Modul dazu, hier ergänzen;
 // der Prüffall formularAn gegen formularFrei schlägt sonst an.
-const MODUL_IDS = ["benutzer", "einsaetze", "patienten", "dokumente", "lager", "mpg", "hygiene", "fahrzeuge", "dateien", "lernbar", "ausbildungen", "chat", "notizen"]
+const MODUL_IDS = ["benutzer", "einsaetze", "patienten", "sanitaetsdienst", "dokumente", "lager", "mpg", "hygiene", "fahrzeuge", "dateien", "lernbar", "ausbildungen", "chat", "notizen"]
 const ENTHAELT = { lager: ["dateien", "mpg", "dokumente"] }
 const IMMER = ["benutzer"]
+const NUR_AUSDRUECKLICH = ["sanitaetsdienst"]
+const BRAUCHT = { sanitaetsdienst: ["einsaetze", "patienten"] }
 const FORMULAR_MODULE = { patienten: "patienten", produktausgabe: "lager", defektmeldung: "mpg", cirs: "dokumente" }
 
 // ── Texte ───────────────────────────────────────────────────────────────────
@@ -433,13 +435,13 @@ function mitEnthaltenen(liste) {
       if (!frei[x]) { frei[x] = true; offen.push(x) }
     }
   }
-  return MODUL_IDS.filter((id) => frei[id])
+  return MODUL_IDS.filter((id) => frei[id] && (BRAUCHT[id] || []).every((b) => frei[b]))
 }
 
 /** Ist das Modul frei? Gleiche Rechnung wie modulFrei in src/lib/freigabe.ts. */
 function modulFrei(org, modulId) {
   const liste = gebucht(org)
-  return liste === null || mitEnthaltenen(liste).indexOf(modulId) >= 0
+  return liste === null ? NUR_AUSDRUECKLICH.indexOf(modulId) < 0 : mitEnthaltenen(liste).indexOf(modulId) >= 0
 }
 
 /** Formular an = sein Modul ist frei (wie formularFrei in src/lib/freigabe.ts). */

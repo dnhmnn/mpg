@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { ALLE_MODULE, BUCHBARE_MODULE, MODULE, appFrei, enthaltenIn, formularFrei, freigabeText, freigeschaltet, gebucht, mitEnthaltenen, modulFrei, rechtFrei } from '../freigabe'
+import { ALLE_MODULE, BUCHBARE_MODULE, MODULE, VORGABE_MODULE, appFrei, buchen, enthaltenIn, fehltFuer, formularFrei, freigabeText, freigeschaltet, gebucht, mitEnthaltenen, modulFrei, rechtFrei } from '../freigabe'
 import { ALL_APPS, PERM_LABELS } from '../apps'
+import { MODUL_BRAUCHT, MODUL_ID, modulGebucht } from '../sanitaet/personen'
 
 describe('Freischaltung: was gilt', () => {
   it('ohne Eintrag ist alles frei — bestehende Organisationen verlieren nichts', () => {
@@ -8,7 +9,7 @@ describe('Freischaltung: was gilt', () => {
     expect(freigeschaltet({ freigeschaltet: null })).toBeNull()
     expect(freigeschaltet(null)).toBeNull()
     expect(modulFrei({}, 'einsaetze')).toBe(true)
-    expect(freigabeText({})).toBe('alle Module')
+    expect(freigabeText({})).toBe('alle Module ohne Sanitätsdienst')
   })
 
   it('liest die Liste auch als JSON-Text und verwirft Unbekanntes', () => {
@@ -114,6 +115,50 @@ describe('Freischaltung: Lager schließt Dateien, MPG und Vorgänge fest ein', (
       expect(ALLE_MODULE.includes(e), `${m.id}: ${e}`).toBe(true)
       expect(e).not.toBe(m.id)
     }
+  })
+})
+
+describe('Freischaltung: Sanitätsdienst nur ausdrücklich, mit Einsätzen und Patienten (Owner, F14)', () => {
+  const S = 'sanitaetsdienst'
+
+  it('nichts eingetragen, leer, kaputt oder nur „Alle“: nicht frei, alles andere bleibt frei', () => {
+    for (const org of [{}, null, { freigeschaltet: null }, { freigeschaltet: 'kaputt' }, { freigeschaltet: [] }, { freigeschaltet: VORGABE_MODULE }]) {
+      expect(modulFrei(org, S)).toBe(false)
+      expect(appFrei(org, S)).toBe(false)
+    }
+    expect(VORGABE_MODULE).not.toContain(S)
+    expect(VORGABE_MODULE.length).toBe(BUCHBARE_MODULE.length - 1)
+    for (const m of VORGABE_MODULE) expect(modulFrei({}, m), m).toBe(true)
+    expect(freigabeText({ freigeschaltet: VORGABE_MODULE })).toBe('alle Module ohne Sanitätsdienst')
+  })
+
+  it('ohne Einsätze oder Patienten nicht frei, auch wenn es in der Liste steht', () => {
+    expect(modulFrei({ freigeschaltet: [S] }, S)).toBe(false)
+    expect(modulFrei({ freigeschaltet: [S, 'einsaetze'] }, S)).toBe(false)
+    expect(modulFrei({ freigeschaltet: [S, 'patienten'] }, S)).toBe(false)
+    expect(modulFrei({ freigeschaltet: [S, 'patienten', 'einsaetze'] }, S)).toBe(true)
+    expect(appFrei({ freigeschaltet: JSON.stringify([S, 'patienten', 'einsaetze']) }, S)).toBe(true)
+  })
+
+  it('rechnet in jeder Zusammenstellung wie der Server (modulGebucht)', () => {
+    const katalog = MODULE.find((m) => m.id === S)!
+    expect([MODUL_ID, MODUL_BRAUCHT]).toEqual([katalog.id, katalog.braucht])
+    for (let maske = 0; maske < 1 << BUCHBARE_MODULE.length; maske++) {
+      const org = { freigeschaltet: BUCHBARE_MODULE.filter((_, i) => maske & (1 << i)) }
+      if (modulFrei(org, S) !== modulGebucht(org)) expect([org.freigeschaltet, modulFrei(org, S)]).toEqual([org.freigeschaltet, modulGebucht(org)])
+    }
+    for (const f of [undefined, null, '', '[]', 'kaputt', {}, 7]) expect(modulFrei({ freigeschaltet: f }, S)).toBe(modulGebucht({ freigeschaltet: f }))
+  })
+
+  it('buchen: erst wählbar mit beiden, fällt mit ihnen weg, der Rest bleibt', () => {
+    expect(fehltFuer(S, ['lager', 'einsaetze']).map((m) => m.id)).toEqual(['patienten'])
+    expect(buchen(['lager', 'einsaetze'], S, true)).toEqual(['lager', 'einsaetze'])
+    const mit = buchen(['einsaetze', 'patienten', 'lager'], S, true)
+    expect(mit).toEqual(['einsaetze', 'patienten', S, 'lager'])
+    expect(buchen(mit, 'patienten', false)).toEqual(['einsaetze', 'lager'])
+    expect(buchen(mit, S, false)).toEqual(['einsaetze', 'patienten', 'lager'])
+    expect(buchen(mit, 'chat', true)).toEqual(['einsaetze', 'patienten', S, 'lager', 'chat'])
+    expect(fehltFuer('lager', [])).toEqual([])
   })
 })
 
