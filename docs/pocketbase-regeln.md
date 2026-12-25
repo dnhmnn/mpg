@@ -1722,6 +1722,8 @@ prüft `pb_hooks/formular.pb.js`:
   `payload.aenderungen`). Hat inzwischen jemand geändert oder freigegeben, antwortet der Server 409, die Maske lädt neu und führt
   zusammen (`src/pages/public/doku/nachtrag.ts`); prüfen und speichern in einer Transaktion. Bei Verfasser und Mannschaft
   gilt das, wenn sie `stand` mitschicken (die Maske tut es bei jedem Protokoll aus dem Sanitätsdienst).
+- Übernimmt der Server ein nicht abgeschlossenes Protokoll (ohne Unterschrift), lesen Mitschreibende es nur.
+- Die Liste steht mit dem Abschluss fest: Wem der Zugang erst danach entzogen wird, der behält sein Protokoll.
 
 **Stand vorher** (Ausgabe von `scripts/patienten-pruefen.py` am 15.12.2026; 12 Protokolle, keins mit Zugangscode):
 
@@ -1848,8 +1850,8 @@ als Relation und einmal als Text, Hook geladen, nur erfundene Testdaten:
 - `node scripts/hooks-rauchprobe.mjs` auf 0.23.4 und 0.40.5 (Fall 9: Verweis-Filter → 400 `patientenpfad`).
 
 **Geprüft** (25.12.2026) mit `node docs/entwuerfe/patienten/pruefung.mjs <pocketbase> <port>` (alle Hooks, erfundene
-Daten, 68 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5): von beiden Ausgangslagen aus setzen und zurück; je
-Protokoll, wer von 16 Konten es einzeln und in der Liste sieht; bearbeiten durch Verfasser und Teamführer, Mannschaft
+Daten, 72 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5): von allen drei Ausgangslagen aus setzen und zurück;
+untergeschobene Liste der Mitschreibenden öffnet nichts; je Protokoll, wer von 16 Konten es einzeln und in der Liste sieht; bearbeiten durch Verfasser und Teamführer, Mannschaft
 wechseln, freigeben, Rückfrage und Antwort danach, Nachbearbeitung, archivieren; Unterschrift ausstehend,
 nachgereicht, „Das war ich nicht“, ohne Unterschrift abgeschlossen; ältere Protokolle; Löschen; Live-Meldungen.
 
@@ -3639,8 +3641,9 @@ PocketBase darf nicht mit `--dev` laufen: Dann schreibt es jede Datenbankanweisu
 ### Geprüft
 
 `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` richtet ein leeres PocketBase ein und geht einen
-Dienst mit erfundenen Daten durch: 202 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
+Dienst mit erfundenen Daten durch: 228 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
 Darin: ohne Zugang, angefragt, abgelehnt, ausgetragen, entzogen, fremde Organisation, Modul aus, Probealarm; Nachlauf;
 zwei Geräte auf einen Platz; veralteter Stand bei Fall, Plätzen und Doku; dreimal Abschließen, ein Protokoll; Übernahme nach
-24 h; Löschfristen; Bildschirm ohne Namen, PIN-Sperre; Suchfilter; Rücknahme bei Fehlern; Log ohne Namen. 15 absichtlich
+24 h; Nachtragen nach dem Abschluss (wer mitgeschrieben hat, sonst niemand; vier im selben Augenblick, genau einer; nicht
+nach Frist oder Freigabe); Löschfristen; Bildschirm ohne Namen, PIN-Sperre; Suchfilter; Rücknahme bei Fehlern; Log ohne Namen. 15 absichtlich
 eingebaute Fehler fand er. Mit 500 Fällen (0.23.4, Testrechner) antwortet die Tafel in rund 0,2 s.

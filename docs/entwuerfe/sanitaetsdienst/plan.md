@@ -268,6 +268,9 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
   wieder das volle Protokoll, mit Hinweis.
 - Geprüft im Browser mit zwei Telefonen an einem Fall: gleichzeitig schreiben, Konflikt, Funkloch mit Neuladen, verlorene
   Antworten (auch beim Abschluss: ein Protokoll), Abmelden in einem anderen Fenster, dazu das normale Protokoll.
+- **Nachtragen nach dem Abschluss** (Owner, 25.12.2026): Mitschreibende finden das Protokoll in Unitas mit „Bearbeiten“, ohne
+  „Freigeben“. Speichern zwei gleichzeitig, führt die Maske zusammen (`src/pages/public/doku/nachtrag.ts`) und fragt nur, wo
+  dieselbe Angabe verschieden ist. Mit zwei Telefonen geprüft, auch Freigabe, während jemand noch schreibt.
 - Für P6/P7: Ziel von „Zurück“ (jetzt die vorige Seite oder der Hub).
 
 ## 8. Fragen und Antworten
@@ -280,9 +283,12 @@ F13 keine vorbelegten Zielzeiten (vorbelegte 0/10/30/90/120 entsprächen einem l
 ausdrücklicher Buchung, setzt Einsätze und Patienten voraus.
 
 Entschieden (Owner, 25.12.2026): Protokolle lesen nur Verfasser, eingetragene Mannschaft und Berechtigte in Patienten
-(`docs/pocketbase-regeln.md`, „Regeln (Punkt 2)“). Aus einem Dienst ist Verfasser, wer den Fall abschließt; übernimmt der
-Server nach 24 h, lesen nur Berechtigte. Offen für P5: Sollen auch die übrigen Helfer, die mitdokumentiert haben
-(`payload.sanitaetsdienst.geschrieben`), das fertige Protokoll lesen? Bis dahin nicht.
+(`docs/pocketbase-regeln.md`, „Regeln (Punkt 2)“). Aus einem Dienst ist Verfasser, wer den Fall abschließt.
+
+Entschieden (Owner, 25.12.2026, nur im Sanitätsdienst): Wer am Fall mitgeschrieben hat, liest das fertige Protokoll und trägt
+nach, „bis es komplett abgeschlossen wird, wie in der Notaufnahme“: bis zur Freigabe, höchstens 24 Stunden, danach nur lesen.
+Freigeben, Besatzung und Einsatznummer bleiben bei Verfasser, Teamführer und Berechtigten. Übernimmt der Server nach 24 h
+(ohne Unterschrift), lesen Mitschreibende nur. Normale Protokolle sind unverändert.
 
 ## 9. Verworfen
 
