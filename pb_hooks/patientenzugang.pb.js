@@ -205,18 +205,18 @@ routerUse((e) => {
   const Z = require(`${__hooks}/patientenzugang-regeln.js`)
   const abweisen = () => e.json(400, { status: 400, grund: "patientenpfad", message: Z.PFAD_MELDUNG, data: {} })
   let gesperrt = false
+  let anfragen = []
   try {
     let roh = ""
     try { roh = String(e.request.url.rawQuery || "") } catch (err) { roh = "" }
     const paare = Z.abfrageWerte(roh)
     if (paare === null) return abweisen()
-    const anfragen = [{ sammlung: Z.sammlungAus(pfad), paare: paare }]
+    anfragen = [{ sammlung: Z.sammlungAus(pfad), paare: paare }]
     if (batch) {
       // Teile eines Batch (POST /api/batch, { requests: [{ method, url, body }] }): Pfad und Abfrage jeder URL
-      let teile = []
-      try { const b = e.requestInfo().body || {}; teile = b.requests || [] } catch (err) { teile = [] }
-      for (let i = 0; i < (teile.length || 0); i++) {
-        const url = String((teile[i] && teile[i].url) || "")
+      let adressen = []
+      try { adressen = Z.batchAdressen(JSON.parse(JSON.stringify(e.requestInfo().body || {}))) } catch (err) { return abweisen() }
+      for (const url of adressen) {
         const q = url.indexOf("?")
         let teilPfad = ""
         try { teilPfad = decodeURIComponent(q < 0 ? url : url.slice(0, q)) } catch (err) { return abweisen() }
@@ -227,6 +227,7 @@ routerUse((e) => {
     }
     gesperrt = Z.anfragenGesperrt(anfragen, Z.authSammlung(e), Date.now(), () => Z.sammlungenLesen($app))
   } catch (err) {
+    gesperrt = Z.grobGesperrt(anfragen)
     try { $app.logger().error("[patientenzugang] Prüfung der Anfrage nicht möglich", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
   }
   if (gesperrt) return abweisen()
@@ -263,11 +264,12 @@ onRecordsListRequest((e) => {
 // Realtime: Optionen jedes Themas (query.filter, query.expand, …) wie bei einer Anfrage; nicht sauber lesbare ablehnen
 onRealtimeSubscribeRequest((e) => {
   let gesperrt = false
+  let Z = null
+  const anfragen = []
   try {
     if (!e.hasSuperuserAuth()) {
-      const Z = require(`${__hooks}/patientenzugang-regeln.js`)
+      Z = require(`${__hooks}/patientenzugang-regeln.js`)
       const themen = e.subscriptions || []
-      const anfragen = []
       for (let i = 0; i < themen.length; i++) {
         const r = Z.realtimeAbfrage(String(themen[i]))
         if (r === null) { gesperrt = true; break }
@@ -276,6 +278,7 @@ onRealtimeSubscribeRequest((e) => {
       if (!gesperrt) gesperrt = Z.anfragenGesperrt(anfragen, Z.authSammlung(e), Date.now(), () => Z.sammlungenLesen($app))
     }
   } catch (err) {
+    if (Z) gesperrt = Z.grobGesperrt(anfragen)
     try { $app.logger().error("[patientenzugang] Prüfung des Abos nicht möglich", "fehler", String((err && err.message) || err).slice(0, 200)) } catch (err2) { /* ohne Log */ }
   }
   if (gesperrt) return e.json(400, { status: 400, grund: "patientenpfad", message: "Filter, Sortierung oder Erweiterung über Verweise auf Patientendaten sind nicht möglich.", data: {} })

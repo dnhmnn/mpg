@@ -414,6 +414,9 @@ function jsonPaare(x, schluessel, tiefe, aus) {
  * JSON-Objekt oder zu tief. Go nimmt ungültiges UTF-8 an und liest \u005f als „_“; darüber ging ein Filter durch,
  * der im rohen Text nicht zu sehen war. Hier zählen die gelesenen Texte (JSON.parse liest \u005f ebenso), und zwar
  * alle Schlüssel und Werte aller Optionen (Go nimmt „query“ ohne Rücksicht auf Groß und Klein).
+ * Dazu müssen die Optionen genau so geschrieben sein, wie JSON.stringify sie schreibt (so macht es das SDK): Bei
+ * doppelten Schlüsseln ({"query":{"filter":…},"query":{}}) nimmt JavaScript nur den letzten, Go legt beide zusammen;
+ * am 25.12.2026 kam darüber mit \u005f ein Filter durch (nachgestellt auf 0.23.4).
  */
 function realtimeAbfrage(thema) {
   if (typeof thema !== "string" || thema.length > REALTIME_MAX) return null
@@ -430,9 +433,31 @@ function realtimeAbfrage(thema) {
     let o = null
     try { o = JSON.parse(p[1]) } catch (err) { return null }
     if (!o || typeof o !== "object" || Array.isArray(o)) return null
+    if (JSON.stringify(o) !== p[1]) return null
     if (jsonPaare(o, "", 0, paare) === null) return null
   }
   return { sammlung: sammlung, paare: paare }
+}
+
+/**
+ * Die Adressen aller Teile eines Batch (gelesener Body): Go nimmt die Schlüssel „requests“ und „url“ ohne Rücksicht auf
+ * Groß und Klein, als Formular auch flach („requests.0.url“, „requests[0][url]“). Deshalb zählen alle Schreibweisen.
+ */
+function batchAdressen(body) {
+  const aus = []
+  if (!body || typeof body !== "object") return aus
+  for (const k of Object.keys(body)) {
+    const f = falten(k)
+    if (/^requests[.[].*url\]?$/.test(f)) { aus.push(String(body[k])); continue }
+    if (f !== "requests" || !body[k] || typeof body[k] !== "object") continue
+    const teile = body[k]
+    for (const i of Object.keys(teile)) {
+      const teil = teile[i]
+      if (!teil || typeof teil !== "object") continue
+      for (const u of Object.keys(teil)) if (falten(u) === "url") aus.push(String(teil[u]))
+    }
+  }
+  return aus
 }
 
 /**
@@ -445,6 +470,20 @@ function anfragenGesperrt(anfragen, auth, jetzt, laden) {
     if (!brauchtAufbau(a.paare)) continue
     if (schema === null) schema = schemaMitSpeicher(jetzt, laden)
     if (pfadGesperrt(a.paare, a.sammlung, schema, auth)) return true
+  }
+  return false
+}
+
+/**
+ * Grobe Prüfung nur nach dem Text, falls die genaue scheitert (z. B. Sammlungen nicht lesbar): sperrt Rückverweise und
+ * @collection, lässt alles andere durch. So öffnet ein Fehler den Weg nicht, und die App bleibt benutzbar.
+ */
+function grobGesperrt(anfragen) {
+  for (const a of anfragen || []) {
+    for (const p of (a && a.paare) || []) {
+      const t = falten(p[0]) + " " + falten(p[1])
+      if (t.indexOf("_via_") >= 0 || t.indexOf("@collection") >= 0) return true
+    }
   }
   return false
 }
@@ -467,5 +506,5 @@ module.exports = {
   codeGueltig, payloadLesen, gebNorm, gebGleich, hatGeb, gueltigBis, kandidaten, entscheiden, treffer, uebrig, pbZeit,
   PATIENTEN_SAMMLUNGEN, PATIENTEN_PRAEFIXE, REALTIME_MAX, ABFRAGE_MAX, SCHEMA_MS,
   falten, schemaAus, schemaMitSpeicher, geschuetzt, nenntPatientenPfad, expandGesperrt, brauchtAufbau, pfadGesperrt,
-  sammlungAus, abfrageWerte, realtimeAbfrage, anfragenGesperrt, authSammlung, sammlungenLesen, PFAD_MELDUNG,
+  sammlungAus, abfrageWerte, realtimeAbfrage, batchAdressen, anfragenGesperrt, grobGesperrt, authSammlung, sammlungenLesen, PFAD_MELDUNG,
 }

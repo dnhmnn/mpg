@@ -1830,7 +1830,14 @@ Rechnung mit Prüffällen in `pb_hooks/patientenzugang-regeln.js` (`src/lib/__te
   Themen lehnt der Hook ab (anderes als sichtbares ASCII, kaputtes `%`, ungültiges UTF-8, Optionen kein JSON-Objekt,
   zu tief, länger als 4096 Zeichen): Go nimmt ungültiges UTF-8 an und liest `\u005f` als `_`; darüber ging ein Filter
   durch, der im rohen Text nicht zu sehen war. Geprüft werden alle Schlüssel und Werte aller Optionen (Go liest
-  `query` ohne Rücksicht auf Groß und Klein).
+  `query` ohne Rücksicht auf Groß und Klein). Die Optionen müssen außerdem genau so geschrieben sein, wie
+  `JSON.stringify` sie schreibt (so macht es das SDK): Bei doppelten Schlüsseln (`{"query":{"filter":…},"query":{}}`)
+  liest JavaScript nur den letzten, Go legt beide zusammen; damit ging am 25.12.2026 noch ein Filter durch.
+- Einsatzdoku- und Einladungs-Hook lesen Realtime-Themen seit dem 25.12.2026 ebenso (`themaText`: Prozent-Zeichen Byte
+  für Byte, `\uXXXX` aufgelöst) und lösen die Kennung der Sammlung in den Namen auf. Vorher ließen sich über
+  `einsatz\u005fid.adresse` oder `pbc_…/*` Adressen, Lernkonzepte und Fahrer erfragen (sechs Lücken, nachgestellt).
+- Batch: Adressen der Teile in jeder Schreibweise der Schlüssel (`REQUESTS`, `Url`, `requests.0.url`). Scheitert die
+  genaue Prüfung, sperrt eine grobe nach dem Text weiter Rückverweise und `@collection` (`grobGesperrt`).
 - Erkannt: Rückverweise auf eine geschützte Sammlung (auch über die Kennung der Sammlung, Groß/Klein egal, auch wie
   Go „ſ“ als „s“ liest, mit `:length`), `@collection.<geschützt>` (auch mit Alias), Relationen mit Punkt in eine
   geschützte Sammlung (über mehrere Stufen, ab `@request.auth` und `@request.body`), jedes Segment in `expand`.

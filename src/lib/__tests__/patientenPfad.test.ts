@@ -181,11 +181,10 @@ describe('Anfrage und Realtime lesen', () => {
     }
   })
 
-  it('Realtime mit Verweis gesperrt, auch versteckt (\\u005f, QUERY, Liste, Fragment, deprecated Form)', () => {
+  it('Realtime mit Verweis gesperrt, auch versteckt (QUERY, Liste, Fragment, deprecated Form)', () => {
     const roh = (o: string) => 'organizations/*?options=' + encodeURIComponent(o)
     for (const t of [
       sdk('organizations', { query: { filter: 'patients_via_organization_id.payload ?~ "E"' } }),
-      roh('{"query":{"filter":"patients\\u005fvia\\u005forganization_id.id != \'\'"}}'),
       roh('{"QUERY":{"filter":"patients_via_organization_id.id != \'\'"}}'),
       roh('{"query":{"filter":"x"},"Query":{"filter":"@collection.patients.id != \'\'"}}'),
       sdk('organizations', { query: { expand: 'patients_via_organization_id' } }),
@@ -197,6 +196,43 @@ describe('Anfrage und Realtime lesen', () => {
       expect(r, t).not.toBeNull()
       expect(Z.pfadGesperrt(r.paare, r.sammlung, SCHEMA, ''), t).toBe(true)
     }
+  })
+
+  it('Realtime nur so geschrieben, wie JSON.stringify schreibt: doppelte Schlüssel, \\u005f und Leerzeichen abgelehnt', () => {
+    const roh = (o: string) => 'organizations/*?options=' + encodeURIComponent(o)
+    const v = 'patients\\u005fvia\\u005forganization\\u005fid.payload ?~ \\"Erika\\"'
+    for (const o of [
+      `{"query":{"filter":"${v}"},"query":{}}`, // 25.12.2026 nachgestellt: JavaScript liest {}, Go legt beide zusammen
+      `{"query":{"filter":"${v}","filter":"x"}}`,
+      `{"query":{"filter":"${v}"}}`,
+      '{"query":{"filter":"x"},"query":{"filter":"x"}}',
+      '{ "query":{}}',
+      '{"query":{}} ',
+      '{"query":{"filter":"\\/"}}',
+    ]) expect(Z.realtimeAbfrage(roh(o)), o).toBeNull()
+    // Was das SDK schreibt, bleibt lesbar, auch mit Umlauten, Anführungszeichen und Steuerzeichen
+    for (const f of ['name = "Müller"', "a = 'ß' && b = \"\\\\\"", 'x ~ "<&>"', 'z = "\n\t"', 'e = "\u{1F691}"']) {
+      const r = Z.realtimeAbfrage(sdk('einsaetze', { query: { filter: f } }))
+      expect(r, f).not.toBeNull()
+      expect(r.paare).toContainEqual(['filter', f])
+    }
+  })
+
+  it('Batch: Adressen in jeder Schreibweise der Schlüssel (Go unterscheidet Groß und Klein nicht)', () => {
+    expect(Z.batchAdressen({ requests: [{ method: 'POST', url: '/a' }, { URL: '/b', url: '/c' }] })).toEqual(['/a', '/b', '/c'])
+    expect(Z.batchAdressen({ REQUESTS: [{ Url: '/a' }], Requests: { 0: { url: '/b' } } })).toEqual(['/a', '/b'])
+    expect(Z.batchAdressen({ 'requests.0.url': '/a', 'requests[1][URL]': '/b', 'requests.0.method': 'POST' })).toEqual(['/a', '/b'])
+    expect(Z.batchAdressen(null)).toEqual([])
+    expect(Z.batchAdressen({ requests: [null, 'x', 3] })).toEqual([])
+  })
+
+  it('Scheitert die genaue Prüfung, sperrt die grobe Rückverweise und @collection, sonst nichts', () => {
+    const a = (k: string, v: string) => [{ sammlung: 'organizations', paare: [[k, v]] }]
+    expect(Z.grobGesperrt(a('filter', 'patients_VIA_organization_id.id != ""'))).toBe(true)
+    expect(Z.grobGesperrt(a('sort', '@collection.patients.id'))).toBe(true)
+    expect(Z.grobGesperrt(a('filter', 'payload.einsatz_nr = "1" && created > "2026-12-25 10:00:00.000Z"'))).toBe(false)
+    expect(Z.grobGesperrt([])).toBe(false)
+    expect(HOOK.match(/grobGesperrt\(anfragen\)/g)?.length).toBe(2)
   })
 
   it('Realtime nicht sauber lesbar: abgelehnt (null)', () => {

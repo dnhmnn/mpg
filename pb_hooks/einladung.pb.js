@@ -134,7 +134,7 @@ onRealtimeSubscribeRequest((e) => {
     const themen = e.subscriptions || []
     let treffer = false
     for (let i = 0; i < themen.length; i++) {
-      const t = E.realtimeThema(themen[i])
+      const t = E.realtimeThema(themen[i], (k) => { try { return $app.findCachedCollectionByNameOrId(k).name } catch (err) { return "" } })
       if (E.nenntVerborgenesFeld(t.sammlung, t.text)) treffer = true
     }
     if (treffer && E.verborgenFuer(E.kontoAusAuth(e.auth), Date.now())) {

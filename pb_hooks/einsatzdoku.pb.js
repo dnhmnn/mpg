@@ -315,7 +315,7 @@ onRealtimeSubscribeRequest((e) => {
   let gesperrt = false
   try {
     const S = require(`${__hooks}/einsatzdoku-server.js`)
-    gesperrt = S.abfrageGesperrt(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), S.realtimeThemen(e))
+    gesperrt = S.abfrageGesperrt(e, require(`${__hooks}/einsatzdoku-regeln.js`), Date.now(), S.realtimeThemen(e, (k) => { try { return $app.findCachedCollectionByNameOrId(k).name } catch (err2) { return "" } }))
   } catch (err) { /* weiter */ }
   if (gesperrt) return e.json(400, { status: 400, grund: "nur_fuehrung", message: "Diese Abfrage ist nur für die Führung oder die Fahrzeugverwaltung möglich.", data: {} })
   return e.next()
