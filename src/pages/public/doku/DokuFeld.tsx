@@ -18,6 +18,7 @@ import type { AelrdFeld } from '../../../katalog/aelrd'
 import type { Stand } from '../../../katalog/pflicht'
 import { normOptionen } from '../../../katalog/aelrdOptionen'
 import { istSpiegelOption } from '../../../katalog/aelrdSpiegel'
+import { medikationText } from '../../../lib/medikation'
 import { alterAusWerten, heuteBerlin, partnerFeld, unterSauerstoff } from '../../../lib/vitalAmpel'
 import { VitalWort, feldFarbe } from './VitalHinweis'
 
@@ -302,7 +303,7 @@ export default function DokuFeld({ feld, werte, setzen, ohneBeschriftung, stand 
       {ohneBeschriftung ? null : <Marke text={feld.label} hinweis={feld.einheit} stand={stand} />}
       <input name={feld.id} type={typ}
         inputMode={feld.typ === 'zahl' ? 'decimal' : undefined}
-        value={String(wert ?? '')} onChange={(e) => setzen(feld.id, e.target.value)}
+        value={feld.typ === 'medikation' ? medikationText(wert).replace(/\n/g, ' · ') : String(wert ?? '')} onChange={(e) => setzen(feld.id, e.target.value)}
         style={{ ...eingabe, border: `0.5px solid ${farbe ?? LINIE}`, background: farbe === OFFEN ? 'var(--lbf-fehler-grund)' : farbe === ERWARTET ? 'var(--lbf-warn-grund)' : 'var(--lbf-input-bg)' }} />
     </div>
   )

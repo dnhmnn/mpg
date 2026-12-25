@@ -1,6 +1,7 @@
 // Seite 2 des ÄLRD-Bogens: Verlaufsbeschreibung, Medikation, Reanimation,
 // Maßnahmen, Übergabe-Befund und die Fußblöcke.
 
+import { medikationText } from './medikation'
 import {
   MASS,
   block,
@@ -247,7 +248,6 @@ function verlaufsblatt(p: Payload): string {
 }
 
 function medikation(p: Payload): string {
-  const zeilen = Array.isArray(p.medikation) ? (p.medikation as Payload[]) : []
   return block(
     SEITE2.medikation,
     `<div class="md-kopf" style="height:${HOEHEN2.mdKopf}pt">
@@ -256,9 +256,7 @@ function medikation(p: Payload): string {
      </div>
      <div class="md-liste" style="height:${HOEHEN2.mdListe}pt">
        ${schreibflaeche(
-         zeilen
-           .map((z) => [z.zeit, z.wirkstoff, z.dosis, z.applikation].filter(Boolean).join('   '))
-           .join('\n'),
+         medikationText(p.medikation, '   '),
          13,
          'md-f',
        )}
