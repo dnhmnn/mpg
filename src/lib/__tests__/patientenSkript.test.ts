@@ -39,7 +39,9 @@ const KONTO = `${AKTIV} && @request.auth.role != "teilnehmer" && @request.auth.o
 const BERECHTIGT = '@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now)'
 const MANNSCHAFT = POSTEN.map((p) => `payload.mannschaft.${p.pos}.id = @request.auth.id`).join(' || ')
 const VERFASSER = 'payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))'
-const LESEN = `${KONTO} && (${BERECHTIGT} || ${MANNSCHAFT} || (${VERFASSER}))`
+/** Nur im Sanitätsdienst: wer am Fall mitgeschrieben hat (Owner, 25.12.2026) */
+const SCHREIBER = 'payload.sanitaetsdienst.schreiber ~ @request.auth.id'
+const LESEN = `${KONTO} && (${BERECHTIGT} || ${MANNSCHAFT} || ${SCHREIBER} || (${VERFASSER}))`
 
 /** Ein Python-Textwert ('…', "…", f'…' oder f"…") mit eingesetzten Bausteinen */
 function wert(roh: string, bausteine: Record<string, string>): string {
@@ -114,9 +116,12 @@ describe('scripts/patienten-regeln.py', () => {
     expect(AKTIV + ' && @request.auth.role != "teilnehmer"').toBe(bausteine().AKTIV + ' && ' + bausteine().MITGLIED)
   })
 
-  it('ändert auch von der ersten Fassung (19.12.2026) aus, sonst von nichts anderem', () => {
+  it('ändert auch von den beiden früheren Fassungen (19.12. und 25.12.2026) aus, sonst von nichts anderem', () => {
     expect(block('PUNKT2')).toEqual({ patients: { listRule: KONTO, viewRule: KONTO, updateRule: `${KONTO} && @request.body.organization_id:isset = false` } })
-    expect(funktion(SKRIPT, 'plan')).toContain('not gleich(alt, PUNKT2.get(name, {}).get(k, PROD[name][k]))')
+    const vorher = LESEN.replace(`${SCHREIBER} || `, '')
+    expect(vorher).not.toContain('sanitaetsdienst')
+    expect(block('OHNE_SCHREIBER')).toEqual({ patients: { listRule: vorher, viewRule: vorher, updateRule: `${vorher} && @request.body.organization_id:isset = false` } })
+    expect(funktion(SKRIPT, 'plan')).toContain('not any(gleich(alt, f.get(name, {}).get(k, PROD[name][k])) for f in (PUNKT2, OHNE_SCHREIBER))')
     // Ohne absender_status oder mit payload als Text sähe der Verfasser nichts mehr: dann ändert es nichts
     expect(SKRIPT).toContain('PATIENTS_FELDER = {"organization_id": "", "payload": "json", "absender_status": ""}')
   })
@@ -137,6 +142,8 @@ describe('scripts/patienten-regeln.py', () => {
       expect(istMeinProtokoll({ absender: { id: 'ich', name: 'Anna Beispiel', status } }, 'ich'), status).toBe(mein)
       if (mein) expect(VERFASSER).toContain(`absender_status = "${status}"`)
     }
+    expect(istMeinProtokoll({ sanitaetsdienst: { schreiber: ['ich'] } }, 'ich')).toBe(true)
+    expect(istMeinProtokoll({ sanitaetsdienst: { schreiber: ['andere'], geschrieben: [{ name: 'Anna Beispiel' }] } }, 'ich')).toBe(false)
   })
 
   it('Regeln wörtlich in der Doku (Abschnitt „Patientenzugang“, „Regeln (Punkt 2)“), dazu der Stand vorher', () => {

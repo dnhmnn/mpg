@@ -75,7 +75,7 @@ export function sanitaetFaelle(anzahl: number, saat = 4711): Fall[] {
     const doku = { name: aus(['', 'Muster']), hf: aus(['', '80']), gebdatum: aus(['', '1990-01-01']), einsatz_nr: 'x', signature: 'y' }
     dazu('protokollWerte', { werte: doku, vorbelegt: { vorname: 'Erika', name: 'Mustermann', alter_wert: '34' }, einsatzNummer: ' S  1 ', signature: aus(['', 'data:image/png;base64,AA']) })
     dazu('dokuWertePruefen', aus([doku, null, []]))
-    dazu('sanitaetSchluessel', { fall: f, stelle: stellen[0], verlauf: [{ art: 'notiz', am: zeit(1), person_name: 'Kim', text: 'ruhig' }], geschrieben: [{ id: 'x', name: 'Kim', am: '' }], abschluss: { art: 'server', am: zeit(1), ohneVerbleib: z() < 0.5 } })
+    dazu('sanitaetSchluessel', { fall: f, stelle: stellen[0], verlauf: [{ art: 'notiz', am: zeit(1), person_name: 'Kim', text: 'ruhig' }], geschrieben: [{ id: 'x', name: 'Kim', am: '' }, ...eintraege.map(d => ({ id: d.user_id, name: 'Anna', am: '' }))], dienst: eintraege, abschluss: { art: 'server', am: zeit(1), ohneVerbleib: z() < 0.5 } })
     dazu('codeSauber', aus(['abcd-efgh', 'ABCDEFG0', 'xy']))
     if (e) {
       dazu('eintragen', { body, ziel: person, zielName: 'Jonas', bisher: aus([null, e]), person, zugang, jetzt })

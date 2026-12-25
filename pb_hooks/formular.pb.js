@@ -761,6 +761,9 @@ onRecordUpdateRequest((e) => {
   // Gesperrt: alle Felder außer payload aus dem Original; ausstehend auch für Mitglieder (bis auf status)
   if (st === "ausstehend") R.felderZuruecksetzen(e.record, original, ["payload", "status"])
   else if (gesperrt) R.felderZuruecksetzen(e.record, original, ["payload"])
+  // Sanitätsdienst: Wer nur mitgeschrieben hat, trägt bis zur Freigabe nach und ändert sonst nichts
+  const nachtrag = mitglied && R.nurMitgeschrieben(O, absO, person, org, jetzt)
+  if (nachtrag) R.felderZuruecksetzen(e.record, original, ["payload", "status", "title"])
   // Die Gegenzeichnung (admin_*) setzt nur ein Mitglied, auch bei offenen Sätzen (Druck der Leitung)
   if (!mitglied) R.felderBehalten(e.record, original, R.GEGENZEICHNUNG)
 
@@ -771,7 +774,7 @@ onRecordUpdateRequest((e) => {
 
   const N = hatPayload ? Object.assign({}, R.payloadLesen(R.jsonWert(e.record, "payload")) || {}) : Object.assign({}, O)
   // 1. Server-Schlüssel aus dem Original; ohne Mitglied auch Rückfragen und Stellungnahmen
-  const fest = mitglied ? R.SERVER_SCHLUESSEL : R.SERVER_SCHLUESSEL.concat(R.MITGLIEDS_SCHLUESSEL)
+  const fest = R.SERVER_SCHLUESSEL.concat(mitglied && !nachtrag ? [] : R.MITGLIEDS_SCHLUESSEL, nachtrag ? R.NACHTRAG_FEST : [])
   for (const k of fest) {
     if (Object.prototype.hasOwnProperty.call(O, k)) N[k] = O[k]
     else delete N[k]
@@ -784,6 +787,12 @@ onRecordUpdateRequest((e) => {
   // 4. Bestätigtes ändert nur ein Mitglied; Abgeschlossenes oder Abgelaufenes ohne Mitglied niemand
   if (!mitglied && geaendert && (st === "bestaetigt" || st === "ohne_unterschrift")) throw new ForbiddenError(R.HOOK_TEXTE.bestaetigt)
   if (!mitglied && geaendert && zu) throw new ForbiddenError(R.HOOK_TEXTE.abgeschlossen)
+
+  if (nachtrag) {
+    if (e.record.getString("status") !== original.getString("status")) throw new ForbiddenError(R.HOOK_TEXTE.nachtrag_status)
+    const glaubhaft = Object.assign({}, O, { absender: absO })
+    if (geaendert && !R.nachtragenOffen(original.getString("status"), glaubhaft, jetzt)) throw new ForbiddenError(R.HOOK_TEXTE.nachtrag_zu)
+  }
 
   let aus = N
   if (geaendert) {
@@ -821,7 +830,21 @@ onRecordUpdateRequest((e) => {
     }
   }
   if (hatPayload || aus !== N) e.record.set("payload", aus)
-  e.next()
+  if (!hatPayload || (schluessel.indexOf("stand") < 0 && !(nachtrag && geaendert))) return e.next()
+  // `stand`: Die Maske nennt die Fassung, die sie kennt. Hat inzwischen jemand geändert, 409, und sie führt zusammen.
+  // Prüfen und speichern in einem Zug, sonst überschrieben sich zwei, die im selben Augenblick speichern.
+  const gesehen = String((e.requestInfo().body || {}).stand || "")
+  const vorher = e.app
+  try {
+    vorher.runInTransaction((tx) => {
+      const rec = tx.findRecordById("patients", original.id)
+      const jetzig = R.payloadLesen(R.jsonWert(rec, "payload")) || {}
+      // Auch der Status: Hat in diesem Augenblick jemand freigegeben, bleibt es dabei
+      if (R.standVon(jetzig) !== gesehen || rec.getString("status") !== original.getString("status")) throw new ApiError(409, R.HOOK_TEXTE.geaendert)
+      e.app = tx
+      e.next()
+    })
+  } finally { e.app = vorher }
 }, "patients")
 
 // product_outputs: Absender, Empfänger und eigene Angaben (payload.eigene) bleiben, wie der

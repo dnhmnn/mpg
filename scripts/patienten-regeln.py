@@ -2,7 +2,8 @@
 # Responda: Regeln von patients und access_logs härten (Punkt 2, 19.12.2026; Lesen enger seit 25.12.2026).
 #
 # Owner, 25.12.2026: Ein Protokoll lesen nur, wer es geschrieben hat, die Mannschaft, die darin eingetragen ist, und die
-# Berechtigten in Patienten (Recht „patienten“, auch befristet, Leitung, Supervisor); sonst niemand. Ändern dürfen
+# Berechtigten in Patienten (Recht „patienten“, auch befristet, Leitung, Supervisor); im Sanitätsdienst dazu, wer am Fall
+# mitgeschrieben hat; sonst niemand. Ändern dürfen
 # dieselben, das Bearbeiten in den ersten 24 Stunden, Rückfragen und Nachbearbeitung bleiben also, wie sie sind.
 #
 # Stand in Produktion (scripts/patienten-pruefen.py, 15.12.2026): patients List, View und Update
@@ -25,7 +26,7 @@
 #    selbst); sonst (auch bei 429) bleibt genau diese Regel stehen.
 #    Dazu patients: payload (JSON) und absender_status; ohne sie sähe der Verfasser sein eigenes Protokoll nicht mehr.
 # 3. Ändert eine Regel nur, wenn sie (bis auf Leerzeichen) genau den Stand aus Produktion hat oder die erste Fassung
-#    dieses Skripts (19.12.2026, jedes Mitglied liest alles); sonst ACHTUNG, und sie bleibt stehen. patients.createRule bleibt öffentlich bis nach dem 31.01.2027 (alte App-Stände legen direkt an,
+#    dieses Skripts (19.12.2026, jedes Mitglied liest alles) oder die zweite (25.12.2026, ohne Sanitätsdienst); sonst ACHTUNG, und sie bleibt stehen. patients.createRule bleibt öffentlich bis nach dem 31.01.2027 (alte App-Stände legen direkt an,
 #    docs/pocketbase-regeln.md, „Öffentliche Formulare: später schließen“).
 # 4. Sichert vor dem ersten Ändern die bisherigen Werte in ~/patienten-regeln-vorher-<Zeit>.json (neue Datei, nie
 #    überschrieben; Ordner: RESPONDA_SICHERUNG).
@@ -53,7 +54,13 @@ BERECHTIGT = '@request.auth.supervisor = true || @request.auth.role = "admin" ||
 # PocketBase null, nicht "": „… = ""“ träfe dort nie, „… != ""“ immer.
 MANNSCHAFT = 'payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id'
 VERFASSER = 'payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))'
-LESEN = f"{KONTO} && ({BERECHTIGT} || {MANNSCHAFT} || ({VERFASSER}))"
+# Nur im Sanitätsdienst: wer am Fall mitgeschrieben hat (Owner, 25.12.2026, „wie in der Notaufnahme“). Die Liste der
+# Kennungen setzt nur der Server beim Abschluss (pb_hooks/sanitaet-server.js), normale Protokolle haben sie nicht. „~“
+# sucht im Text der Liste; Kennungen haben feste 15 Zeichen. Bis wann sie ändern, regelt pb_hooks/formular.pb.js.
+SCHREIBER = 'payload.sanitaetsdienst.schreiber ~ @request.auth.id'
+LESEN = f"{KONTO} && ({BERECHTIGT} || {MANNSCHAFT} || {SCHREIBER} || ({VERFASSER}))"
+# Zweite Fassung (25.12.2026, vor dem Nachtragen im Sanitätsdienst)
+LESEN_OHNE_SCHREIBER = f"{KONTO} && ({BERECHTIGT} || {MANNSCHAFT} || ({VERFASSER}))"
 
 # Lesen und Ändern: Berechtigte in Patienten, Mannschaft und Verfasser (Owner, 25.12.2026).
 # Ändern ohne die Organisation zu wechseln; Löschen nur der Supervisor in der eigenen Organisation.
@@ -89,6 +96,15 @@ PUNKT2 = {
         "listRule": KONTO,
         "viewRule": KONTO,
         "updateRule": f"{KONTO} && @request.body.organization_id:isset = false",
+    },
+}
+
+# Zweite Fassung (25.12.2026, Mannschaft und Verfasser, noch ohne Mitschreibende im Sanitätsdienst): auch von dort aus
+OHNE_SCHREIBER = {
+    "patients": {
+        "listRule": LESEN_OHNE_SCHREIBER,
+        "viewRule": LESEN_OHNE_SCHREIBER,
+        "updateRule": f"{LESEN_OHNE_SCHREIBER} && @request.body.organization_id:isset = false",
     },
 }
 
@@ -170,6 +186,11 @@ def gleich(a, b):
     return norm(a) == norm(b)
 
 
+def aus_ohne_schreiber(regeln):
+    """Steht in patients die zweite Fassung (25.12.2026, ohne Mitschreibende im Sanitätsdienst)?"""
+    return all(gleich(regeln.get(k), v) for k, v in OHNE_SCHREIBER["patients"].items())
+
+
 def aus_punkt2(regeln):
     """Steht in patients die erste Fassung (19.12.2026)?"""
     return all(gleich(regeln.get(k), v) for k, v in PUNKT2["patients"].items())
@@ -193,7 +214,7 @@ def plan(da, hook_ok):
             titel = name + "." + k
             if gleich(alt, soll):
                 ok(titel + ": schon so"); continue
-            if not gleich(alt, PROD[name][k]) and not gleich(alt, PUNKT2.get(name, {}).get(k, PROD[name][k])):
+            if not gleich(alt, PROD[name][k]) and not any(gleich(alt, f.get(name, {}).get(k, PROD[name][k])) for f in (PUNKT2, OHNE_SCHREIBER)):
                 warn(titel + ": weicht vom Stand in Produktion ab, nicht angefasst. Heute: " + wie(alt))
                 zeige("Ziel: " + wie(soll) + " (von Hand vergleichen, docs/pocketbase-regeln.md, „Regeln (Punkt 2)“)")
                 continue
@@ -345,6 +366,7 @@ def main():
         elif ohne == 0: ok("keine Protokolle ohne Organisation")
 
         if aus_punkt2(da["patients"]): zeige("(erste Fassung vom 19.12.2026 gefunden, wird enger)")
+        if aus_ohne_schreiber(da["patients"]): zeige("(Fassung vom 25.12.2026 gefunden, dazu kommt, wer im Sanitätsdienst mitgeschrieben hat)")
         wer_liest()
 
     print("\n4. Sicherung und Setzen")

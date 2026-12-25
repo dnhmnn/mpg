@@ -106,6 +106,10 @@ const konto = ziel[0].slice(0, ziel[0].indexOf(' && (@request.auth.supervisor'))
 let r = await j('PATCH', '/api/collections/patients', { listRule: konto, viewRule: konto, updateRule: konto + ' && @request.body.organization_id:isset = false', deleteRule: ziel[3] }, su)
 T('Erste Fassung gesetzt', r.s === 200, r); T('Erste Fassung: Unbeteiligte lesen', /neben/.test(await liest(eins.id)))
 s = skript('anwenden'); T('Anwenden aus der ersten Fassung', /erste Fassung vom 19\.12\.2026 gefunden/.test(s) && JSON.stringify(await regeln()) === JSON.stringify(ziel), s)
+// Von der zweiten Fassung (25.12.2026, noch ohne Sanitätsdienst) aus
+const ohneDienst = ziel.map((x) => x.replace('payload.sanitaetsdienst.schreiber ~ @request.auth.id || ', '')); T('Regel kennt Mitschreibende im Sanitätsdienst', ohneDienst[0] !== ziel[0] && ohneDienst[2] !== ziel[2])
+r = await j('PATCH', '/api/collections/patients', { listRule: ohneDienst[0], viewRule: ohneDienst[1], updateRule: ohneDienst[2], deleteRule: ohneDienst[3] }, su); s = skript('anwenden')
+T('Anwenden aus der zweiten Fassung', r.s === 200 && /Fassung vom 25\.12\.2026 gefunden/.test(s) && JSON.stringify(await regeln()) === JSON.stringify(ziel), s)
 s = skript('anwenden'); T('Zweimal: nichts zu ändern', !/GEÄNDERT/.test(s) && /nichts zu ändern/.test(s), s)
 await j('PATCH', '/api/collections/patients', { viewRule: '@request.auth.id != ""' }, su); s = skript('anwenden')
 T('Fremde Regel bleibt stehen', /weicht vom Stand/.test(s) && (await regeln())[1] === '@request.auth.id != ""', s)
@@ -119,6 +123,11 @@ r = await j('GET', `${R}?filter=${encodeURIComponent('payload.name = "Mustermann
 r = await j('GET', `/api/collections/organizations/records?filter=${encodeURIComponent('patients_via_organization_id.id != ""')}`, null, P.neben.t); T('Filter über Verweis gesperrt', r.s === 400, r)
 r = await senden({ vorname: 'Max', name: 'Mustermann' }, 'neben'); const zwei = r.id
 r = await liest(zwei); T('Ohne Mannschaft: nur Verfasser und Berechtigte', r === soll('neben'), r)
+
+// Mitschreibende gibt es nur im Sanitätsdienst, und nur der Server trägt sie ein
+r = await senden({ vorname: 'Erika', name: 'Mustermann', unterschrift: 'Anna Beispiel', sanitaetsdienst: { schreiber: [P.neben.id] } }, 'verf'); const unter = r.id
+r = await j('PATCH', `${R}/${unter}`, { payload: { name: 'Mustermann', sanitaetsdienst: { schreiber: [P.neben.id] } } }, P.verf.t); T('Untergeschobene Liste: gespeichert ohne sie', r.s === 200 && !r.d.payload.sanitaetsdienst, r)
+r = await liest(unter); T('Untergeschobene Liste öffnet nichts', r === soll('verf'), r); await j('DELETE', `${R}/${unter}`, null, su)
 
 // Die Glocke zählt ohne Berechtigung nur, was man selbst noch bearbeiten kann (Filter wörtlich aus der App)
 const glocke = /const EIGENE_OFFENE = '([^']+)'/.exec(readFileSync(join(REPO, 'src/pages/hub/useNeuigkeiten.ts'), 'utf8'))[1]

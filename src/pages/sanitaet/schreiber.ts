@@ -23,6 +23,8 @@ export type Kopf = {
   dokumentieren: boolean; abschliessen: boolean; abgeschlossen: boolean
   /** Nur, wenn diese Person das fertige Protokoll lesen darf */
   protokoll_id: string
+  /** Dort lässt sich noch nachtragen (bis zur Freigabe, höchstens 24 h) */
+  protokoll_offen?: boolean
 }
 export type DokuStand = { werte: Werte; version: number; bearbeitet_von: string; bearbeitet_am: string; geschrieben: { name: string; am: string }[]; kopf: Kopf }
 export type Gespeichert = { version: number; bearbeitet_am: string; geschrieben: { name: string; am: string }[] }
@@ -59,6 +61,8 @@ export type Zustand = {
   /** Satz zum Abschluss */
   meldung: string
   protokollId: string
+  /** Dort lässt sich noch nachtragen */
+  protokollOffen: boolean
   /** Felder, die es nicht mehr ins Protokoll geschafft haben (Werte stehen noch in `werte` und `konflikte`) */
   verloren: string[]
 }
@@ -129,7 +133,7 @@ export const konfliktSchluessel = schluessel
 
 const LEER: Zustand = {
   phase: 'laedt', text: '', kopf: null, werte: {}, konflikte: [], signature: '', sync: 'gespeichert', syncText: '', gespeichertAm: '', konfliktVon: '',
-  geschrieben: [], sichertNicht: false, schliesst: false, meldung: '', protokollId: '', verloren: [],
+  geschrieben: [], sichertNicht: false, schliesst: false, meldung: '', protokollId: '', protokollOffen: false, verloren: [],
 }
 
 export class FallSchreiber {
@@ -214,7 +218,7 @@ export class FallSchreiber {
   }
 
   private kopfSetzen(d: DokuStand) {
-    this.setze({ kopf: d.kopf, protokollId: d.kopf.protokoll_id, gespeichertAm: d.bearbeitet_am, geschrieben: d.geschrieben })
+    this.setze({ kopf: d.kopf, protokollId: d.kopf.protokoll_id, protokollOffen: !!d.kopf.protokoll_offen, gespeichertAm: d.bearbeitet_am, geschrieben: d.geschrieben })
   }
 
   /** Den Stand des Servers einarbeiten. */
@@ -404,7 +408,7 @@ export class FallSchreiber {
         const verloren = unterschied(this.zustand.werte, drin)
         this.uhrenAus()
         this.ablage.weg()
-        this.setze({ phase: 'fertig', protokollId: r.d.protokoll_id, verloren, signature: '' })
+        this.setze({ phase: 'fertig', protokollId: r.d.protokoll_id, protokollOffen: true, verloren, signature: '' })
         return
       }
       if (unklar(r)) { this.setze({ meldung: 'Keine Antwort vom Server. Bitte noch einmal abschließen: Es entsteht dabei kein zweites Protokoll.' }); return }

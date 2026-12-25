@@ -165,8 +165,7 @@ export function FallAbschluss({ zustand, werte, name, onAbschliessen, onSpringen
         {zustand.schliesst ? 'Wird abgeschlossen …' : haelt.length > 0 ? 'Noch nicht vollständig' : ohneVerbleib ? 'Verbleib fehlt' : zustand.konflikte.length > 0 ? 'Erst klären' : 'Protokoll abschließen'}
       </button>
       <p style={{ margin: '7px 0 0', fontSize: 12, fontStyle: 'italic', color: GRAU, lineHeight: 1.5 }}>
-        Du schließt als {name} ab und kannst danach 24 Stunden lang ändern.
-        {andere.length > 0 ? ` Mitgeschrieben: ${andere.join(', ')}.` : ''}
+        Du schließt als {name} ab. Danach können du und alle, die mitgeschrieben haben{andere.length > 0 ? ` (${andere.join(', ')})` : ''}, bis zur Freigabe nachtragen, höchstens 24 Stunden lang.
       </p>
     </Karte>
   )

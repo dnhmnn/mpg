@@ -224,8 +224,8 @@ r = await j('GET', `/api/collections/patients/records/${ab[0].d.protokoll_id}`, 
 // Mit den Regeln aus docs/pocketbase-regeln.md („Regeln (Punkt 2)“): Protokolle lesen nur Verfasser, Mannschaft, Berechtigte
 const regel = (n) => new RegExp('\\*\\*patients\\.' + n + '[^\\n]*\\*\\*\\n```\\n([^\\n]+)\\n').exec(readFileSync(join(REPO, 'docs/pocketbase-regeln.md'), 'utf8'))[1]
 r = await j('PATCH', '/api/collections/patients', { listRule: regel('listRule'), viewRule: regel('listRule'), updateRule: regel('updateRule'), deleteRule: regel('deleteRule') }, su); T('Regeln von patients gesetzt', r.s === 200, r)
-const leser = async (id) => (await Promise.all(['h1', 'h2', 'fuehrung', 'arzt', 'admin', 'sup', 'fremd', 'teil'].map(async (k) => (await j('GET', `/api/collections/patients/records/${id}`, null, P[k].t)).s === 200 ? k : ''))).filter(Boolean).join(' ')
-r = await leser(PR.id); T('Protokoll lesen: wer abgeschlossen hat und Berechtigte', r === 'h1 arzt admin sup', { s: 0, x: r })
+const leser = async (id) => (await Promise.all(['h1', 'h2', 'h3', 'h4', 'fuehrung', 'arzt', 'admin', 'sup', 'fremd', 'teil'].map(async (k) => (await j('GET', `/api/collections/patients/records/${id}`, null, P[k].t)).s === 200 ? k : ''))).filter(Boolean).join(' ')
+r = await leser(PR.id); T('Protokoll lesen: wer abgeschlossen oder mitgeschrieben hat und Berechtigte', r === 'h1 h3 arzt admin sup', { s: 0, x: r })
 T('Protokoll: offen, bestätigt, Absender, Einsatz', PR.status === 'offen' && PR.absender_status === 'bestaetigt' && PR.payload.absender.id === P.h1.id && PR.payload.sanitaetsdienst.einsatz_id === E1 && PR.payload.sanitaetsdienst.verbleib_id === 'entlassen' && PR.payload.name === 'Mustermann' && PR.payload.therapie === 'gekühlt' && PR.payload.signature === sig && PR.payload.einsatz_nr === 'SAN-26-0001', r)
 r = await g(`faelle/${F1}/doku`, 'h1'); T('Doku nach Abschluss: Verweis für den Verfasser', r.d.kopf.abgeschlossen === true && r.d.kopf.protokoll_id === PR.id, r)
 r = await g(`faelle/${F1}/doku`, 'h2'); T('… ohne Verweis, wer es nicht lesen darf', r.d.kopf.abgeschlossen === true && r.d.kopf.protokoll_id === '', r)
@@ -234,10 +234,41 @@ r = await p(`faelle/${F1}/doku`, { werte: W, version: 2 }, 'h1'); T('Doku nach A
 r = await sch(F1, 'stand', { stand: 'wartet', version: zeile(F1).version }); T('Schritt nach Abschluss', r.s === 409, r)
 r = await j('PATCH', `/api/collections/patients/records/${PR.id}`, { payload: { ...PR.payload, sanitaetsdienst: { einsatz_id: 'gefaelscht' } } }, P.arzt.t); const nach = (await j('GET', `/api/collections/patients/records/${PR.id}`, null, su)).d; T('Schlüssel sanitaetsdienst nicht überschreibbar', nach.payload.sanitaetsdienst.einsatz_id === E1, r)
 
+// ── Nachtragen nach dem Abschluss (Owner, 25.12.2026: wer mitgeschrieben hat, bis zur Freigabe) ──
+const NT = `/api/collections/patients/records/${PR.id}`
+const nHolen = async () => (await j('GET', NT, null, su)).d
+const nStand = (q) => { const e = (q.aenderungen || []).slice(-1)[0]; return e ? `${e.am}|${e.id}` : '0' }
+const nachtrag = async (k, neu, rest, basis) => { const b = basis || (await nHolen()).payload; return j('PATCH', NT, { title: 'Patientendoku', payload: { ...b, ...neu }, stand: nStand(b), ...rest }, P[k].t) }
+T('Mitschreibende stehen mit Kennung im Protokoll', JSON.stringify(PR.payload.sanitaetsdienst.schreiber) === JSON.stringify([P.h1.id, P.h3.id]), { s: 0, x: JSON.stringify(PR.payload.sanitaetsdienst.schreiber) })
+r = await g(`faelle/${F1}/doku`, 'h3'); T('Doku nach Abschluss: Verweis und Nachtragen für Mitschreibende', r.d.kopf.protokoll_id === PR.id && r.d.kopf.protokoll_offen === true, r)
+r = await nachtrag('h3', { hf: '88' }); T('Mitschreibende tragen nach', r.s === 200 && r.d.payload.hf === '88' && r.d.payload.aenderungen.slice(-1)[0].name === 'Cem Beispiel', r)
+for (const k of ['h2', 'h4', 'fuehrung', 'fremd', 'teil']) { r = await nachtrag(k, { hf: '1' }); T(`Nachtragen: nicht beteiligt (${k})`, r.s === 404, r) }
+r = await j('PATCH', NT, { payload: { ...(await nHolen()).payload, hf: '1' }, stand: '0' }); T('Nachtragen ohne Anmeldung', r.s === 404, r)
+r = await j('PATCH', NT, { payload: { ...(await nHolen()).payload, hf: '1' } }, P.h3.t); T('Nachtragen ohne Fassung 409', r.s === 409, r)
+const nAlt = (await nHolen()).payload; r = await nachtrag('h1', { af: '14' }); T('Wer abgeschlossen hat, ändert weiter', r.s === 200 && r.d.payload.af === '14', r)
+r = await nachtrag('h3', { spo2: '97' }, {}, nAlt); T('Alte Fassung 409, nichts überschrieben', r.s === 409 && r.d.message === 'Jemand anderes hat dieses Protokoll inzwischen geändert.' && (await nHolen()).payload.af === '14', r)
+r = await nachtrag('h1', { spo2: '97' }, {}, nAlt); T('… auch für den Verfasser', r.s === 409, r)
+let nRunden = 0
+for (let i = 0; i < 6; i++) { const b = (await nHolen()).payload, x = await Promise.all(['h1', 'h3', 'arzt', 'h3'].map((k, n) => nachtrag(k, { ['frei' + n]: `r${i}` }, {}, b))); if (x.filter((y) => y.s === 200).length === 1 && x.filter((y) => y.s === 409).length === 3) nRunden++ }
+T('Vier im selben Augenblick: immer genau einer', nRunden === 6, { s: nRunden, x: '' })
+const nVor = await nHolen()
+r = await nachtrag('h3', { rr: '1', einsatz_nr: 'X-9', unterschrift: 'Cem Beispiel', signature: 'data:image/png;base64,AAAA', access_code: 'ABC123', rueckfragen: [{ id: '1' }], mannschaft_tf: 'Cem Beispiel', mannschaft: { tf: { id: P.h3.id, name: 'Cem Beispiel' } }, frist: '2099-01-01T00:00:00Z', sanitaetsdienst: { schreiber: [P.h4.id] } }, { admin_name: 'Cem', absender_status: 'x', organization_id: undefined })
+let nNach = await nHolen(); T('Besatzung, Einsatznummer, Unterschrift, Code und Frist stehen fest', r.s === 200 && nNach.payload.rr === '1' && nNach.payload.einsatz_nr === 'SAN-26-0001' && nNach.payload.unterschrift === nVor.payload.unterschrift && nNach.payload.signature === sig && !nNach.payload.access_code && !nNach.payload.rueckfragen && !nNach.payload.mannschaft_tf && !(nNach.payload.mannschaft && nNach.payload.mannschaft.tf) && nNach.payload.frist === nVor.payload.frist && nNach.payload.sanitaetsdienst.schreiber.length === 2 && nNach.absender_status === 'bestaetigt', r)
+r = await j('PATCH', NT, { status: 'freigegeben' }, P.h3.t); T('Mitschreibende geben nicht frei', r.s === 403 && /Freigeben kann/.test(r.x) && (await nHolen()).status === 'offen', r)
+r = await nachtrag('h3', { rr: '2' }, { status: 'freigegeben' }); T('… auch nicht mit einer Änderung', r.s === 403 && (await nHolen()).payload.rr === '1', r)
+r = await nachtrag('h3', {}, { organization_id: Bo }); T('… und wechseln die Organisation nicht', r.s === 404, r)
+r = await j('DELETE', NT, null, P.h3.t); T('… und löschen nicht', r.s === 404, r)
+const nFrist = nNach.payload.frist, fristAuf = async (x) => j('PATCH', NT, { payload: { ...(await nHolen()).payload, frist: x } }, su)
+await fristAuf(new Date(Date.now() - 1000).toISOString()); r = await nachtrag('h3', { rr: '3' }); T('Nach der Frist nur lesen', r.s === 403 && /Frist ist abgelaufen/.test(r.x) && (await j('GET', NT, null, P.h3.t)).s === 200, r)
+r = await g(`faelle/${F1}/doku`, 'h3'); T('… der Verweis sagt es', r.d.kopf.protokoll_id === PR.id && r.d.kopf.protokoll_offen === false, r); await fristAuf(nFrist)
+const nWett = await Promise.all([j('PATCH', NT, { status: 'freigegeben' }, P.h1.t), nachtrag('h3', { rr: '4' })]); nNach = await nHolen(); T('Freigabe im selben Augenblick bleibt bestehen', nWett[0].s === 200 && nNach.status === 'freigegeben' && [200, 403, 409].includes(nWett[1].s), nWett[1])
+r = await nachtrag('h3', { rr: '5' }); T('Nach der Freigabe nur lesen', r.s === 403 && /freigegeben/.test(r.x) && (await j('GET', NT, null, P.h3.t)).s === 200, r)
+r = await nachtrag('arzt', { rr: '6' }); T('Berechtigte ändern weiter', r.s === 200 && r.d.payload.rr === '6', r)
+
 // ── Storno, Sperren am Einsatz ──
 r = await sch(F[1], 'stornieren', { grund: 'doppelt', version: zeile(F[1]).version }); T('Storno Helfer', r.s === 403, r)
 r = await sch(F[1], 'stornieren', { grund: 'doppelt', version: zeile(F[1]).version }, 'h2'); T('Storno Leitung der Stelle', r.s === 200, r)
-await p(`faelle/${F[2]}/doku`, { werte: { diagnose: 'Schürfwunde' }, version: 0 }, 'h3')
+await p(`faelle/${F[2]}/doku`, { werte: { diagnose: 'Schürfwunde' }, version: 0 }, 'h3'); r = await p(`faelle/${F[2]}/doku`, { werte: { diagnose: 'Schürfwunde', hf: '76' }, version: 1 }, 'h2'); T('Zwei schreiben an der Doku', r.s === 200 && r.d.geschrieben.length === 2, r)
 r = await sch(F[2], 'stornieren', { grund: 'doppelt', version: zeile(F[2]).version }, 'h2'); T('Storno mit Doku nur Aufsicht', r.s === 403 && r.g === 'doku', r)
 for (const [n, b] of [['Nummer', { unit: 'SAN-26-9' }], ['Status', { status: 'abgeschlossen' }]]) for (const [w, t] of [['Führung', P.fuehrung.t], ['Superuser', su]]) { r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, b, t); T(`Einsatz ${n} gesperrt (${w})`, r.s === 400, r) }
 r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, { keyword: 'Stadtfest' }, P.fuehrung.t); T('Stichwort geht', r.s === 200, r)
@@ -290,7 +321,8 @@ const vorPat = lesen('SELECT count(*) n FROM patients')[0].n
 r = await j('POST', S + 'takt', {}, su); T('Takt nach 24 h: übernimmt alle offenen', r.s === 200 && r.d.ueberfuehrt === 5 && r.d.beendet === 1 && r.d.fehler === 0, r)
 T('… jedes genau einmal', lesen('SELECT count(*) n FROM patients')[0].n === vorPat + 5 && lesen("SELECT count(*) n FROM sanitaet_faelle WHERE ueberfuehrt_am='' AND stand!='storniert'")[0].n === 0)
 r = await j('GET', `/api/collections/patients/records/${zeile(F[2]).protokoll_id}`, null, su); T('Server-Protokoll ohne Unterschrift, mit Doku', r.d.absender_status === 'ohne_unterschrift' && r.d.payload.absender.abschluss.name === 'Server' && r.d.payload.diagnose === 'Schürfwunde' && !r.d.payload.signature, r)
-r = await leser(zeile(F[2]).protokoll_id); T('Server-Protokoll lesen nur Berechtigte', r === 'arzt admin sup', { s: 0, x: r })
+r = await leser(zeile(F[2]).protokoll_id); T('Server-Protokoll: wer mitgeschrieben hat, liest es, nach dem Entziehen nicht', r === 'h2 arzt admin sup', { s: 0, x: r })
+r = await j('GET', `/api/collections/patients/records/${zeile(F[2]).protokoll_id}`, null, P.h2.t); r = await j('PATCH', `/api/collections/patients/records/${r.d.id}`, { payload: { ...r.d.payload, hf: '1' }, stand: '0' }, P.h2.t); T('… ohne Unterschrift nur lesen', r.s === 403, r)
 r = await j('POST', S + 'takt', {}, su); T('Takt noch einmal: nichts', r.d.ueberfuehrt === 0 && r.d.beendet === 0, r)
 T('Push: sieben weitere Protokolle, keine weitere Nachricht', schlange('arzt') === 1 && lesen("SELECT count(*) n FROM push_merker WHERE art='protokoll_dienst'")[0].n === 1); T('Kein zweiter Einsatz (Takt)', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
 r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, { unit: 'SAN-26-0100' }, P.fuehrung.t); T('Nummer jetzt änderbar', r.s === 200 && lesen('SELECT einsatz_nummer n FROM sanitaet_stellen')[0].n === 'SAN-26-0100', r)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   ABSENDER_ABZEICHEN, ABSENDER_VOREINSTELLUNG, angemeldetTrotzAusgeschaltet, ABSENDER_ZUSATZ, FRIST_MS, absenderLesen, absenderModus, absenderZeile,
-  darfBearbeiten, darfFormulareEinstellen, darfOhneUnterschrift, einstellungsLinkZeigen, fristEndeVon, istMeinProtokoll,
+  darfBearbeiten, darfFormulareEinstellen, darfFreigeben, darfOhneUnterschrift, einstellungsLinkZeigen, fristEndeVon, hatMitgeschrieben, istMeinProtokoll, nurMitgeschrieben, standVon,
   gepruefterPayload, kannAngemeldetSenden, minutenText, rechtAktiv, sammlungVon, wartetAufUnterschrift, type AbsenderEintrag,
 } from '../formular/absender'
 import { FRIST_MS as DOKU_FRIST_MS } from '../../pages/public/doku/absenden'
@@ -163,8 +163,35 @@ describe('Mein Protokoll und Bearbeiten (Unitas)', () => {
     it(f.name, () => {
       expect(istMeinProtokoll(f.payload, f.user)).toBe(f.mein)
       expect(darfBearbeiten(f.payload, angelegt, f.user, JETZT)).toBe(f.bearbeiten)
+      // Normale Protokolle: wer bearbeitet, gibt auch frei, wie immer
+      expect(darfFreigeben(f.payload, angelegt, f.user, JETZT)).toBe(f.bearbeiten)
     })
   }
+
+  // Nur im Sanitätsdienst (Owner, 25.12.2026: „wie in der Notaufnahme“)
+  const dienst = { sanitaetsdienst: { schreiber: ['a1', 's1', 'm1'] } }
+  const zu = { ...dienst, mannschaft, absender: absender({ id: 'a1' }), frist }
+  const rechte = (p: unknown, u: string) => [istMeinProtokoll(p, u), darfBearbeiten(p, angelegt, u, JETZT), darfFreigeben(p, angelegt, u, JETZT), nurMitgeschrieben(p, u)]
+  it('Sanitätsdienst: wer mitgeschrieben hat, trägt nach und gibt nicht frei', () => {
+    expect(rechte(zu, 's1')).toEqual([true, true, false, true])
+    expect(rechte(zu, 'a1')).toEqual([true, true, true, false])
+    expect(rechte(zu, 'tf1')).toEqual([true, true, true, false])
+    // in der Mannschaft und mitgeschrieben
+    expect(rechte(zu, 'm1')).toEqual([true, true, false, false])
+    expect(rechte(JSON.stringify(zu), 's1')).toEqual([true, true, false, true])
+  })
+  it('Sanitätsdienst: nach der Frist, ohne Unterschrift und für andere nur lesen oder nichts', () => {
+    expect(rechte({ ...zu, frist: vorbei }, 's1')).toEqual([true, false, false, true])
+    expect(rechte({ ...zu, absender: absender({ id: 'a1', status: 'ohne_unterschrift' }) }, 's1')).toEqual([true, false, false, true])
+    expect(rechte(zu, 'x9')).toEqual([false, false, false, false])
+    expect(rechte({ ...zu, sanitaetsdienst: undefined }, 's1')).toEqual([false, false, false, false])
+    for (const d of [null, 'a1', [], { schreiber: 's1' }, { geschrieben: [{ name: 's1' }] }]) expect(hatMitgeschrieben({ sanitaetsdienst: d }, 's1')).toBe(false)
+    expect(hatMitgeschrieben(zu, '')).toBe(false)
+  })
+  it('Fassung: die letzte vermerkte Änderung', () => {
+    expect([standVon({}), standVon(null), standVon({ aenderungen: [] }), standVon({ aenderungen: 'x' })]).toEqual(['0', '0', '0', '0'])
+    expect(standVon({ aenderungen: [{ am: 'A', id: 'x' }, { am: 'B', id: 'y', name: 'Anna Berg' }] })).toBe('B|y')
+  })
 
   it('alter Satz ohne Frist: ein Tag ab dem Anlegen', () => {
     expect(darfBearbeiten({ mannschaft }, '2026-10-31 11:00:00.000Z', 'tf1', JETZT)).toBe(true)

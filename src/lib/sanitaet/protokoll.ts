@@ -9,9 +9,10 @@ import { NEUE_FASSUNG } from '../protokoll'
 import { verlaufKurz } from './ansicht'
 import { alterText } from './anzeige'
 import { stufeLesen, stufeText } from './stufen'
-import { GRENZEN, type SanFall, type SanStelle, type VerlaufEintrag } from './typen'
+import { GRENZEN, type ListenEintrag, type SanFall, type SanStelle, type VerlaufEintrag } from './typen'
 import { verbleibInfo } from './verbleib'
 import { leererWert, VERWALTUNG, type FormularWerte } from './vorbelegung'
+import { bestaetigt } from './zugang'
 
 /** Nimmt der Zwischenstand nie an: was der Server setzt, was zum Abschluss gehört und was gesperrt ist. */
 export const GESPERRT = [...VERWALTUNG, 'signature']
@@ -72,6 +73,18 @@ export function geschriebenDazu(bisher: unknown, wer: { id: string; name: string
   return [...aus, { id: wer.id, name: einzeilig(wer.name), am }]
 }
 
+/**
+ * Wer nach dem Abschluss weiter liest und bis zur Freigabe ändert (Owner, 25.12.2026: „wie in der Notaufnahme“): alle, die
+ * am Zwischenstand geschrieben haben. Wem der Zugang entzogen wurde, der nicht, außer jemand hat ihn neu eingetragen.
+ */
+export function mitschreibende(geschrieben: Schreiber[], dienst: ListenEintrag[]): string[] {
+  return geschrieben.map(g => txt(g.id)).filter((id, i, alle) => {
+    if (id === '' || alle.indexOf(id) !== i) return false
+    const eigene = dienst.filter(e => e.user_id === id)
+    return !eigene.some(e => e.status === 'entzogen') || eigene.some(e => e.status === 'aktiv' && bestaetigt(e))
+  })
+}
+
 export interface AbschlussArt {
   /** person: jemand hat abgeschlossen; server: 24 h nach dem Ende des Dienstes übernommen */
   art: 'person' | 'server'
@@ -80,7 +93,7 @@ export interface AbschlussArt {
 }
 
 /** Der Server-Schlüssel `sanitaetsdienst` im Protokoll. Der Verlauf wird bei Überlänge vorn gekürzt (steht dabei). */
-export function sanitaetSchluessel(o: { fall: SanFall; stelle: Pick<SanStelle, 'id' | 'name'>; verlauf: Partial<VerlaufEintrag>[]; geschrieben: Schreiber[]; abschluss: AbschlussArt }): Record<string, unknown> {
+export function sanitaetSchluessel(o: { fall: SanFall; stelle: Pick<SanStelle, 'id' | 'name'>; verlauf: Partial<VerlaufEintrag>[]; geschrieben: Schreiber[]; dienst: ListenEintrag[]; abschluss: AbschlussArt }): Record<string, unknown> {
   const { fall: f } = o
   const v = verbleibInfo(f.verbleib)
   const verlauf: Record<string, unknown>[] = []
@@ -95,7 +108,7 @@ export function sanitaetSchluessel(o: { fall: SanFall; stelle: Pick<SanStelle, '
     fall_id: f.id, einsatz_id: f.einsatz_id, stelle_id: o.stelle.id, stelle: o.stelle.name, nummer: f.nummer, kennzeichen: txt(f.kennzeichen),
     alter: alterText(f), beschwerde: txt(f.beschwerde), stufe: stufeLesen(f.stufe), stufe_text: stufeText(f.stufe), erfasst_am: txt(f.erfasst_am), ankunft_angegeben: txt(f.ankunft_angegeben),
     behandlung_ab: txt(f.behandlung_ab), beendet_am: txt(f.beendet_am), verbleib_id: v ? v.id : '', verbleib: v ? v.name : '', verbleib_an: txt(f.verbleib_an), verbleib_text: txt(f.verbleib_text),
-    abschluss: o.abschluss.art, abschluss_am: o.abschluss.am, geschrieben: o.geschrieben.map(g => ({ name: g.name, am: g.am })), verlauf,
+    abschluss: o.abschluss.art, abschluss_am: o.abschluss.am, geschrieben: o.geschrieben.map(g => ({ name: g.name, am: g.am })), schreiber: mitschreibende(o.geschrieben, o.dienst), verlauf,
   }
   if (o.abschluss.ohneVerbleib) aus.ohne_verbleib = true
   if (verlauf.length < o.verlauf.length) aus.verlauf_gekuerzt = o.verlauf.length - verlauf.length

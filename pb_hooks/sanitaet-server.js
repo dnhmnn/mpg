@@ -709,12 +709,12 @@ function dokuVon(app, fallId) {
   return { rec: rec, werte: json(s(rec, "werte"), {}), version: z(rec, "version"), geschrieben: json(s(rec, "geschrieben"), []), von: s(rec, "bearbeitet_von_name"), am: s(rec, "bearbeitet_am") }
 }
 function vorbelegt(x, l) { return x.R.vorbelegungAus(l.fall, { nummer: l.einsatz.nummer }) }
-/** Darf diese Person das fertige Protokoll lesen (Regel von patients)? Nur dann verweist das Formular darauf. */
+/** Das fertige Protokoll, wenn diese Person es lesen darf (Regel von patients), sonst null. Nur dann verweist das Formular darauf. */
 function protokollLesbar(x, id) {
   try {
     const rec = x.app.findRecordById("patients", id)
-    return x.app.canAccessRecord(rec, x.e.requestInfo(), rec.collection().viewRule) === true
-  } catch (err) { return false }
+    return x.app.canAccessRecord(rec, x.e.requestInfo(), rec.collection().viewRule) === true ? rec : null
+  } catch (err) { return null }
 }
 /**
  * Der Zwischenstand für das Formular. Was darin leer blieb und am Fall steht, ist schon ergänzt, genau wie später beim
@@ -723,12 +723,15 @@ function protokollLesbar(x, id) {
  */
 function dokuStand(x, l, d) {
   const f = l.fall, darf = x.R.darfAbschliessen(l.zugang, x.k.person.id, f)
+  const fertig = f.ueberfuehrt_am ? protokollLesbar(x, f.protokoll_id) : null
   return {
     werte: Object.assign({}, x.R.werteErgaenzen(d.werte || {}, vorbelegt(x, l)), { einsatz_nr: l.einsatz.nummer }),
     version: d.version, bearbeitet_von: d.von, bearbeitet_am: d.am, geschrieben: d.geschrieben.map(function (g) { return { name: g.name, am: g.am } }),
     kopf: {
       fall_id: f.id, nummer: f.nummer, kennzeichen: f.kennzeichen, stelle: l.stelle.name, einsatz_nr: l.einsatz.nummer, stand: f.stand, verbleib: f.verbleib,
-      dokumentieren: l.zugang.arbeiten || darf, abschliessen: darf, abgeschlossen: !!f.ueberfuehrt_am, protokoll_id: f.ueberfuehrt_am && protokollLesbar(x, f.protokoll_id) ? f.protokoll_id : "",
+      dokumentieren: l.zugang.arbeiten || darf, abschliessen: darf, abgeschlossen: !!f.ueberfuehrt_am, protokoll_id: fertig ? f.protokoll_id : "",
+      // Bis zur Freigabe, höchstens 24 h: Wer mitgeschrieben hat, trägt dort nach
+      protokoll_offen: !!fertig && x.F.nachtragenOffen(s(fertig, "status"), x.F.payloadLesen(x.F.jsonWert(fertig, "payload")), x.jetzt),
     },
   }
 }
@@ -898,7 +901,7 @@ function protokollAnlegen(y, o) {
   const payload = y.F.patientenPayload(werte, {
     maske: "doku", absender: o.absender, eingangMs: y.jetzt, pruefsumme: $security.sha256(y.F.kanonisch(werte)), mitglieder: y.F.mitgliederLaden(y.app, org), orgId: org, mitglied: o.mitglied, jetzt: y.jetzt,
   })
-  payload.sanitaetsdienst = y.R.sanitaetSchluessel({ fall: f, stelle: l.stelle, verlauf: v, geschrieben: o.doku.geschrieben, abschluss: { art: o.art, am: iso, ohneVerbleib: !!o.ohneVerbleib } })
+  payload.sanitaetsdienst = y.R.sanitaetSchluessel({ fall: f, stelle: l.stelle, verlauf: v, geschrieben: o.doku.geschrieben, dienst: l.dienst, abschluss: { art: o.art, am: iso, ohneVerbleib: !!o.ohneVerbleib } })
   const id = protokollKennung(y.app, f.id)
   const satz = { organization_id: org, title: y.R.protokollTitel(werte, f.nummer), status: "offen", payload: payload }
   if (y.F.feldDa(y.app, "patients", "absender_status")) satz.absender_status = o.absender.status
@@ -1094,6 +1097,8 @@ function vomServer(x, stelleId, fallId) {
     }
     verlauf(y, { einsatz_id: l.einsatz.id, stelle_id: stelleId, fall_id: fallId, v: vEintrag(y, "vom_server", { text: x.R.NICHT_ABGESCHLOSSEN + (auftrag.ohneVerbleib ? " Ohne Verbleib." : "") }) })
     const iso = new Date(x.jetzt).toISOString()
+    // Wer mitgeschrieben hat, liest es; dafür die Dienstliste (entzogen)
+    l.dienst = liste(y.app, "sanitaet_dienstliste", "einsatz_id = {:e} && organization_id = {:o}", "name", 2000, { e: l.einsatz.id, o: l.einsatz.organization_id }).map(function (r) { return alsObjekt(r, "sanitaet_dienstliste") })
     const absender = { id: "", name: "", status: "ohne_unterschrift", weg: "server", modus: "", am: "", abschluss: { id: "", name: "Server", am: iso, grund: x.R.NICHT_ABGESCHLOSSEN } }
     protokollAnlegen(y, { l: l, doku: dokuVon(y.app, fallId), absender: absender, art: "server", ohneVerbleib: auftrag.ohneVerbleib, signature: "", mitglied: false })
     return gut(y, {})

@@ -27,7 +27,7 @@ import { useNavigate } from 'react-router-dom'
 import { useOrg } from '../OrgPublicLayout'
 import { pb } from '../../../lib/pocketbase'
 import { aktuelleTokenId } from '../../../lib/formular/api'
-import { gepruefterPayload } from '../../../lib/formular/absender'
+import { gepruefterPayload, nurMitgeschrieben } from '../../../lib/formular/absender'
 import { ABSENDER_TEXTE } from '../absender/texte'
 import { AbmeldenNachSenden, Textknopf } from '../absender/AbsenderFeld'
 import { AELRD_ABSCHNITTE, aelrdFeld, type AelrdFeld } from '../../../katalog/aelrd'
@@ -58,6 +58,10 @@ import Tracerdiagnose, { FuehrendeDiagnose } from './Tracerdiagnose'
 import { diagnoseSetzen, gruppeSetzen, gruppeVormerken } from './diagnose'
 import { MASSNAHMEN_FELDER } from '../../../katalog/massnahmenArten'
 import { zeitstrahlFelder } from './zeitstrahl'
+import { festFuer, mehrereSchreiben, standUebernehmen, zuletztVon } from './nachtrag'
+import { konfliktLoesen, type Konflikt } from './zusammenfuehren'
+import { Konflikte } from '../../sanitaet/karten'
+import { konflikteVereinen } from '../../sanitaet/schreiber'
 import { gcsFelder, gcsSkalen } from '../../../katalog/gcs'
 import { pupillenFelder } from '../../../katalog/pupillen'
 import { besatzungSetzen, type Besetzung, type Posten } from './besatzung'
@@ -378,7 +382,9 @@ export default function Doku({
 } = {}) {
   /* Wer markiert, liest: ein Protokoll wird durch eine Rückfrage nicht
      geändert. */
-  const nurLesen = nichtSchreiben || markieren
+  /** Sanitätsdienst: Wer nur mitgeschrieben hat, liest nach der Freigabe noch, ändert aber nichts mehr. */
+  const [nurNachlesen, setNurNachlesen] = useState(false)
+  const nurLesen = nichtSchreiben || markieren || nurNachlesen
   const { org, orgCode } = useOrg()
   const navigate = useNavigate()
   const imFall = Boolean(fall)
@@ -455,6 +461,11 @@ export default function Doku({
   const [angelegt, setAngelegt] = useState('')
   const [laedt, setLaedt] = useState(false)
   const [ladefehler, setLadefehler] = useState('')
+  /** Sanitätsdienst: der geladene Stand, solange mehrere nachtragen (nachtrag.ts), und was dabei verschieden eingetragen ist. */
+  const [basis, setBasis] = useState<Werte | undefined>(undefined)
+  const [konflikte, setKonflikte] = useState<Konflikt[]>([])
+  const jetzige = useRef(eigeneWerte)
+  jetzige.current = eigeneWerte
   const [suche, setSuche] = useState('')
   const [kartenScan, setKartenScan] = useState(false)
   /**
@@ -581,6 +592,9 @@ export default function Doku({
         const p = gepruefterPayload(rec as unknown as Record<string, unknown>)
         if (!p && typeof rec.payload === 'string' && rec.payload.trim()) throw new Error('payload unlesbar')
         setWerteRoh((p ?? {}) as Werte)
+        setBasis(p && mehrereSchreiben(p) ? p : undefined)
+        setKonflikte([])
+        setNurNachlesen(rec.status !== 'offen' && nurMitgeschrieben(p, aktuelleTokenId()))
         setAngelegt(String(rec.created ?? ''))
         setWiederhergestellt('')
       })
@@ -590,6 +604,26 @@ export default function Doku({
         : 'Dieses Protokoll ließ sich nicht öffnen.'))
       .finally(() => setLaedt(false))
   }, [ausProps, vorgeladen, imFall])
+
+  /** Jemand war beim Speichern schneller: neu laden, zusammenführen, Verschiedenes zeigen. */
+  async function zusammenbringen() {
+    const rec = await pb.collection('patients').getOne(protokollId, { requestKey: null }).catch(() => null)
+    const p = rec ? gepruefterPayload(rec as unknown as Record<string, unknown>) as Werte | null : null
+    if (!p || !basis) return null
+    const r = standUebernehmen(basis, jetzige.current, p)
+    const offen = konflikteVereinen(konflikte, r.konflikte, r.werte)
+    setWerteRoh(r.werte)
+    setBasis(p)
+    setKonflikte(offen)
+    return { werte: r.werte, basis: p, konflikte: offen.length }
+  }
+  function klaeren(k: Konflikt, wahl: 'meins' | 'lassen') {
+    const w = wahl === 'meins' ? konfliktLoesen(jetzige.current, k, 'meins') : jetzige.current
+    setWerteRoh(w)
+    setKonflikte((alt) => konflikteVereinen(alt.filter((x) => x !== k), [], w))
+  }
+  /** Was für diese Person feststeht (nur Sanitätsdienst) */
+  const fest: Record<string, string> = fall ? fall.fest : protokollId && !nurLesen ? festFuer(werte, aktuelleTokenId()) : {}
 
   /** Ob ein geladenes Protokoll noch geändert werden darf (Frist, Unterschrift ausstehend). */
   const aenderZustand = protokollId ? aenderbar(werte, angelegt) : 'ja'
@@ -982,13 +1016,16 @@ export default function Doku({
         {aktuell ? (
           <>
             {fall && !nurLesen ? fall.oben(aktuell.id, zumBlock) : null}
+            {!fall && !nurLesen && basis ? (
+              <Konflikte konflikte={konflikte} werte={werte} wer={zuletztVon(basis)} ich={stand?.angemeldet?.name ?? ''} onKlaeren={klaeren} onSpringen={zumBlock} />
+            ) : null}
             <Block
               id={aktuell.id} titel={aktuell.titel} teile={teileZumZeigen}
               zeigeSchritt={schritte.length > 1 || teileZumZeigen.length > 1}
               felder={aktuell.felder}
               werte={werte} setzen={setzen} aktion={aktionFuer(aktuell.id)}
               ersatz={{
-                besatzung: <Besatzung orgCode={orgCode} werte={werte} onSetzen={besetzen} mitAnmeldung={!anderer} />,
+                besatzung: fest.besatzung !== undefined ? <FesteAngabe label="Besatzung" wert={fest.besatzung} /> : <Besatzung orgCode={orgCode} werte={werte} onSetzen={besetzen} mitAnmeldung={!anderer} />,
                 // Der Verlauf ist ein eigener Schritt des Maßnahmen-Zettels,
                 // nicht eine Karte darüber: sonst stünde er auf jedem Schritt.
                 'massnahmen-verlauf': <Massnahmen werte={werte} setWerte={setWerte} />,
@@ -1044,7 +1081,7 @@ export default function Doku({
                     onChange={(w) => setWerte((v) => gruppeSetzen(v, w))}
                   />
                 ),
-                ...Object.fromEntries(Object.entries(fall?.fest ?? {}).map(([f, w]) => [f, <FesteAngabe key={f} label={aelrdFeld(f)?.label ?? f} wert={w} />])),
+                ...Object.fromEntries(Object.entries(fest).map(([f, w]) => [f, <FesteAngabe key={f} label={aelrdFeld(f)?.label ?? f} wert={w} />])),
               }}
             />
 
@@ -1061,6 +1098,7 @@ export default function Doku({
                 stand={stand} alterServer={alterServer}
                 anderer={anderer} onAnderer={andererWaehlen}
                 kennung={kennung} onKennung={setKennung}
+                basis={basis} ungeklaert={konflikte.length} onVeraltet={basis ? zusammenbringen : undefined}
                 onSpringen={zumBlock}
                 onGesendet={(g) => {
                   // Ein geändertes Protokoll hat keinen Entwurf auf dem Gerät

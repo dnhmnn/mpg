@@ -14,7 +14,8 @@
 
 import { useState } from 'react'
 import { mitFassung, NEUE_FASSUNG } from '../../../lib/protokoll'
-import type { AbsenderEintrag } from '../../../lib/formular/absender'
+import { kleineHilfeNachziehen } from '../../../katalog/dienst'
+import { standVon, type AbsenderEintrag } from '../../../lib/formular/absender'
 import { aktuelleTokenId, direktAendern, neueKennung, type Stand } from '../../../lib/formular/api'
 import { ablegenMitMeldung, sendenOderAblegen } from '../../../lib/formular/versand'
 import type { NeuerEintrag } from '../../../lib/formular/warteschlange'
@@ -52,7 +53,7 @@ export type Gesendet = {
 
 export default function Absenden({
   werte, orgId, orgCode, protokollId, angelegt = '', stand, alterServer, anderer, onAnderer,
-  kennung, onKennung, onGesendet, onSpringen,
+  kennung, onKennung, onGesendet, onSpringen, basis, ungeklaert = 0, onVeraltet,
 }: {
   werte: Werte
   orgId: string
@@ -71,6 +72,12 @@ export default function Absenden({
   onKennung: (id: string) => void
   onGesendet: (g: Gesendet) => void
   onSpringen: (zettelId: string) => void
+  /** Sanitätsdienst: der geladene Stand, wenn mehrere nachtragen (nachtrag.ts). Sonst undefined. */
+  basis?: Werte
+  /** Noch nicht geklärte Angaben aus dem Zusammenführen */
+  ungeklaert?: number
+  /** Jemand war schneller: neu laden und zusammenführen; null, wenn das nicht ging. */
+  onVeraltet?: () => Promise<{ werte: Werte; basis: Werte; konflikte: number } | null>
 }) {
   const [sendet, setSendet] = useState(false)
   const [meldung, setMeldung] = useState('')
@@ -82,6 +89,7 @@ export default function Absenden({
   const aendert = Boolean(protokollId)
   const zustand = aendert ? aenderbar(werte, angelegt) : 'ja'
   const inFrist = zustand === 'ja'
+  const gesperrt = haelt.length > 0 || !inFrist || ungeklaert > 0
   const modus = modusAusStand(stand, 'patienten')
   const unterschrift = String(werte.unterschrift ?? '')
 
@@ -91,10 +99,23 @@ export default function Absenden({
     setMeldung('')
     try {
       // Mit Token, wenn dieses Gerät eine gültige Sitzung hat (Unitas über „Bearbeiten“)
-      const r = await direktAendern('patients', protokollId!, { title: titel(werte), payload: werte }, { mitAnmeldung: aktuelleTokenId() !== '' })
-      if (r.ok === false) {
-        setMeldung(r.grund === 'netz' ? T.aendernOhneNetz : (r.text || T.aendernFehler))
-        return
+      let w = werte, b = basis
+      for (let versuch = 0; ; versuch++) {
+        // Sanitätsdienst: Passt die kleine Hilfeleistung nicht mehr zu den Angaben, geht auch ihr Satz
+        if (b) w = kleineHilfeNachziehen(w)
+        const r = await direktAendern('patients', protokollId!, { title: titel(w), payload: w, ...(b ? { stand: standVon(b) } : {}) }, { mitAnmeldung: aktuelleTokenId() !== '' })
+        if (r.ok === true) break
+        if (r.grund !== 'geaendert' || !onVeraltet || versuch >= 3) {
+          setMeldung(r.grund === 'netz' ? T.aendernOhneNetz : (r.text || T.aendernFehler))
+          return
+        }
+        const neu = await onVeraltet()
+        if (!neu) { setMeldung(T.aendernFehler); return }
+        // Verschieden eingetragen: Ein Mensch entscheidet. Fehlt danach etwas, steht es in der Liste.
+        if (neu.konflikte > 0) { setMeldung(T.aendernKlaeren); return }
+        if (pruefen(neu.werte).haelt.length > 0) { setMeldung(T.aendernNeu); return }
+        w = neu.werte
+        b = neu.basis
       }
       onGesendet({ nummer: protokollnummer(protokollId!), offline: false, geaendert: true })
     } finally {
@@ -103,7 +124,7 @@ export default function Absenden({
   }
 
   async function absenden() {
-    if (haelt.length > 0 || !inFrist || sendet) return
+    if (gesperrt || sendet) return
     setAblage(null)
     if (aendert) { await aendern(); return }
 
@@ -174,11 +195,11 @@ export default function Absenden({
     onGesendet({ nummer: '', offline: true, meldung: r.meldung })
   }
 
-  const gesperrt = haelt.length > 0 || !inFrist
   const knopf = sendet ? 'Sendet …'
     : haelt.length > 0 ? 'Noch nicht vollständig'
     : zustand === 'ausstehend' ? 'Wartet auf Unterschrift'
     : !inFrist ? 'Frist abgelaufen'
+    : ungeklaert > 0 ? 'Erst klären'
     : aendert ? 'Änderungen übernehmen'
     : sendeKnopfText({ stand, anderer }, 'Protokoll absenden')
 
@@ -210,7 +231,7 @@ export default function Absenden({
           <Warnung>{T.aendernAusstehend}</Warnung>
         ) : null}
 
-        {meldung ? <Warnung>{meldung}</Warnung> : null}
+        {ungeklaert > 0 ? <Warnung>{T.aendernKlaeren}</Warnung> : meldung ? <Warnung>{meldung}</Warnung> : null}
         {ablage ? (
           <div style={{ marginBottom: 10 }}>
             <Textknopf onClick={aufGeraetAblegen}>{T.ablegen}</Textknopf>

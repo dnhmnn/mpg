@@ -114,6 +114,7 @@ __export(server_exports, {
   leereWerte: () => leereWerte,
   leererWert: () => leererWert,
   minderjaehrig: () => minderjaehrig,
+  mitschreibende: () => mitschreibende,
   modulGebucht: () => modulGebucht,
   nachgesehen: () => nachgesehen,
   nachgesehenZurueck: () => nachgesehenZurueck,
@@ -1781,6 +1782,13 @@ function geschriebenDazu(bisher, wer, am) {
   }
   return [...aus, { id: wer.id, name: einzeilig(wer.name), am }];
 }
+function mitschreibende(geschrieben, dienst) {
+  return geschrieben.map((g) => txt(g.id)).filter((id, i, alle) => {
+    if (id === "" || alle.indexOf(id) !== i) return false;
+    const eigene = dienst.filter((e) => e.user_id === id);
+    return !eigene.some((e) => e.status === "entzogen") || eigene.some((e) => e.status === "aktiv" && bestaetigt(e));
+  });
+}
 function sanitaetSchluessel(o) {
   const { fall: f } = o;
   const v = verbleibInfo(f.verbleib);
@@ -1814,6 +1822,7 @@ function sanitaetSchluessel(o) {
     abschluss: o.abschluss.art,
     abschluss_am: o.abschluss.am,
     geschrieben: o.geschrieben.map((g) => ({ name: g.name, am: g.am })),
+    schreiber: mitschreibende(o.geschrieben, o.dienst),
     verlauf
   };
   if (o.abschluss.ohneVerbleib) aus.ohne_verbleib = true;

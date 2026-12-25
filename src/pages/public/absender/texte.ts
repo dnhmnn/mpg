@@ -203,6 +203,8 @@ export const ABSENDER_TEXTE = {
   zurueckUnitas: 'Zurück zu Unitas',
   aendernOhneNetz: 'Ohne Netz lässt sich ein abgesendetes Protokoll nicht ändern. Deine Änderungen bleiben in der Maske, bis wieder Netz da ist.',
   aendernAusstehend: 'Das Protokoll wartet noch auf die Unterschrift des Absenders. Ändern geht erst danach.',
+  aendernKlaeren: 'Jemand anderes hat gleichzeitig geändert. Oben stehen Angaben, die verschieden eingetragen sind. Bitte zuerst klären.',
+  aendernNeu: 'Jemand anderes hat gleichzeitig geändert. Beides steht jetzt in der Maske. Bitte ansehen und noch einmal übernehmen.',
   aendernFehler: 'Die Änderung ließ sich nicht speichern. Bitte erneut versuchen.',
   dokuHinweis: 'Abgesendet steht es in Unitas bei der erkannten Besatzung und beim Absender. Danach bleibt einen Tag Zeit, es zu ändern. Ohne Netz wartet es auf dem Gerät.',
   // Warteschlange

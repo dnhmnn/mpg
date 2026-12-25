@@ -159,9 +159,9 @@ def ohne_teilnehmende(a): return a in ('@request.auth.role!="teilnehmer"', "@req
 
 
 def beteiligt_oder_berechtigt(a):
-    """Bindet die Bedingung an die Person selbst (Mannschaft, Verfasser) oder an ein Recht in Patienten?"""
+    """Bindet die Bedingung an die Person selbst (Mannschaft, Verfasser, Mitschreibende im Sanitätsdienst) oder an ein Recht in Patienten?"""
     return a in ("@request.auth.supervisor=true", '@request.auth.role="admin"', "@request.auth.permissions.patienten=true",
-                 "@request.auth.temp_permissions.patienten.until>@now", "payload.absender.id=@request.auth.id") \
+                 "@request.auth.temp_permissions.patienten.until>@now", "payload.absender.id=@request.auth.id", "payload.sanitaetsdienst.schreiber~@request.auth.id") \
         or a in tuple(f"payload.mannschaft.{p}.id=@request.auth.id" for p in ("tf", "m1", "m2", "m3"))
 
 
@@ -422,6 +422,7 @@ def selbsttest():
         # Lesen und Ändern nur Berechtigte, Mannschaft, Verfasser (Owner, 25.12.2026)
         for k in ("listRule", "viewRule", "updateRule"):
             gleich("Ziel: " + k + " nur beteiligt oder berechtigt", verlangt(z[k], beteiligt_oder_berechtigt), True)
+        gleich("Zweite Fassung: auch schon eng", verlangt(R.OHNE_SCHREIBER["patients"]["listRule"], beteiligt_oder_berechtigt), True)
         gleich("Erste Fassung: jedes Mitglied liest", verlangt(R.PUNKT2["patients"]["listRule"], beteiligt_oder_berechtigt), False)
         gleich("Erste Fassung erkannt", (R.aus_punkt2(R.PUNKT2["patients"]), R.aus_punkt2(z), R.aus_punkt2(p)), (True, False, False))
         # Gegenproben

@@ -16,7 +16,7 @@ import { ABSENDER_VOREINSTELLUNG, absenderAusObjekt, minutenText, type AbsenderE
 export type Grund =
   | 'netz' | 'alter_server' | 'organisation' | 'formular_aus' | 'daten' | 'name' | 'name_unbekannt'
   | 'passwort_noetig' | 'passwort_falsch' | 'gesperrt' | 'drossel' | 'kennung' | 'aenderung_alt'
-  | 'nicht_angemeldet' | 'nicht_berechtigt' | 'nicht_gefunden' | 'fremd' | 'schon_bestaetigt' | 'server'
+  | 'nicht_angemeldet' | 'nicht_berechtigt' | 'nicht_gefunden' | 'fremd' | 'schon_bestaetigt' | 'geaendert' | 'server'
 
 type FehlerFelder = { grund: Grund; text: string; status: number; sekunden?: number; versucheUebrig?: number; feld?: string; ziel?: string }
 export type Fehler = { ok: false; wert?: undefined } & FehlerFelder
@@ -97,6 +97,7 @@ export const TEXTE: Record<Grund, string> = {
   nicht_gefunden: 'Diesen Eintrag gibt es nicht.',
   fremd: 'Dieser Eintrag wartet auf die Unterschrift einer anderen Person.',
   schon_bestaetigt: 'Dieser Eintrag wartet nicht mehr auf eine Unterschrift.',
+  geaendert: 'Jemand anderes hat dieses Protokoll inzwischen geändert.',
   server: 'Das hat gerade nicht geklappt. Bitte erneut versuchen.',
 }
 
@@ -123,6 +124,9 @@ export const HOOK_TEXTE: string[] = [
   'In eurer Organisation gibt es schon ein aktives Mitglied mit diesem Namen. Bitte den Namen unterscheidbar machen, etwa mit dem zweiten Vornamen.',
   'Bitte den Namen in einer Schrift schreiben, ohne Buchstaben aus anderen Alphabeten.',
   'Dieses Protokoll ist abgeschlossen oder seine Frist ist abgelaufen. Ändern geht nur angemeldet.',
+  'Dieses Protokoll ist freigegeben oder seine Frist ist abgelaufen. Ändern können es nur noch die Berechtigten in Patienten.',
+  'Freigeben kann, wer das Protokoll abgeschlossen hat, der Teamführer oder die Berechtigten in Patienten.',
+  'Jemand anderes hat dieses Protokoll inzwischen geändert.',
   'Die Angaben sind unvollständig. Bitte prüfen und erneut senden.',
   'Bitte einen Namen eintragen.',
   'Bitte den Einsatz angeben.',
@@ -542,6 +546,7 @@ function direktFehler(r: Roh): Fehler {
   if (r.status === 401) return fehler('nicht_angemeldet', 401)
   if (r.status === 403) return fehler('nicht_berechtigt', 403, hook)
   if (r.status === 404) return fehler('nicht_gefunden', 404)
+  if (r.status === 409) return fehler('geaendert', 409, hook)
   return fehler('server', r.status, hook)
 }
 

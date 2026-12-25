@@ -2,7 +2,8 @@
 //
 // Dieselbe Maske wie jede Patientendokumentation, nur schreiben hier mehrere am selben Protokoll: gespeichert wird
 // laufend am Server, zusammengeführt, was gleichzeitig entstand, und am Ende einmal abgeschlossen. Erst dann entsteht das
-// Protokoll in Patienten; von da an gilt alles wie bei jedem anderen (24 Stunden ändern, Freigabe, Nachbearbeitung).
+// Protokoll in Patienten; von da an gilt alles wie bei jedem anderen (24 Stunden ändern, Freigabe, Nachbearbeitung), nur dass bis zur Freigabe
+// auch nachträgt, wer mitgeschrieben hat (Owner, 25.12.2026).
 // Wer darf, entscheidet der Server (pb_hooks/sanitaet-server.js).
 
 import { lazy, Suspense, useCallback, useMemo, type ReactNode } from 'react'
@@ -45,7 +46,10 @@ function Verloren({ zustand }: { zustand: Zustand }) {
       <ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: '40vh', overflowY: 'auto' }}>
         {liste.map((e, i) => <li key={i} style={{ overflowWrap: 'anywhere' }}>{e.name}: {e.wert}</li>)}
       </ul>
-      <p style={{ margin: '8px 0 0' }}>Bitte gib es weiter an die Person, die abgeschlossen hat. Sie kann 24 Stunden lang nachtragen.</p>
+      <p style={{ margin: '8px 0 0' }}>
+        {zustand.protokollOffen ? 'Du kannst es im Protokoll selbst nachtragen, bis es freigegeben ist, höchstens 24 Stunden lang.'
+          : 'Bitte gib es weiter an die Person, die abgeschlossen hat.'}
+      </p>
     </div>
   )
 }
@@ -85,11 +89,11 @@ export default function FallProtokoll() {
     )
   }
   if (z.phase === 'fertig' || z.phase === 'zu') {
-    const oeffnen = z.protokollId ? <button type="button" onClick={() => navigate(`/protokoll/${z.protokollId}`)} style={KNOPF_VOLL}>Protokoll öffnen</button> : null
+    const oeffnen = z.protokollId ? <button type="button" onClick={() => navigate(`/protokoll/${z.protokollId}${z.protokollOffen ? '' : '?ansehen'}`)} style={KNOPF_VOLL}>Protokoll öffnen</button> : null
     return (
       <Nachricht titel={z.phase === 'fertig' ? `Protokoll Nr. ${z.kopf?.nummer} ist abgeschlossen` : `Protokoll Nr. ${z.kopf?.nummer ?? ''}`} knoepfe={<>{oeffnen}{knopfZurueck}</>}>
         <p style={ABSATZ}>
-          {z.phase === 'fertig' ? 'Es steht jetzt in Unitas, bei dir und der eingetragenen Besatzung. Ändern geht noch 24 Stunden.' : z.text}
+          {z.phase === 'fertig' ? 'Es steht jetzt in Unitas, bei dir, der eingetragenen Besatzung und allen, die mitgeschrieben haben. Nachtragen geht bis zur Freigabe, höchstens 24 Stunden.' : z.text}
         </p>
         <Verloren zustand={z} />
       </Nachricht>

@@ -785,14 +785,24 @@ describe('Ansicht, Bildschirm, Protokoll (Server-Teil)', () => {
   it('Server-Schlüssel: Verlauf, Schreibende, Verbleib; nie der Name des Patienten; zu lang wird vorn gekürzt', () => {
     const verlauf = [{ art: 'aufnahme', am: pb(VON), person_id: LENA.id, person_name: LENA.name, nach: 'Dringend · gelb' }, { art: 'notiz', am: pb(JETZT), person_id: KIM.id, person_name: KIM.name, text: 'ruhig' }]
     const geschrieben = S.geschriebenDazu(S.geschriebenDazu('[]', LENA, pb(VON)), KIM, pb(JETZT))
-    const x = S.sanitaetSchluessel({ fall: { ...f, stand: 'beendet', verbleib: 'entlassen' }, stelle: stelle(), verlauf, geschrieben, abschluss: { art: 'person', am: pb(JETZT) } })
-    expect(x).toMatchObject({ einsatz_id: EINSATZ, stelle: 'UHS Marktplatz', stufe_text: 'Dringend · gelb', verbleib: 'Entlassen', abschluss: 'person', geschrieben: [{ name: 'Lena Berger' }, { name: 'Kim Muster' }] })
+    const x = S.sanitaetSchluessel({ fall: { ...f, stand: 'beendet', verbleib: 'entlassen' }, stelle: stelle(), verlauf, geschrieben, dienst: [], abschluss: { art: 'person', am: pb(JETZT) } })
+    expect(x).toMatchObject({ einsatz_id: EINSATZ, stelle: 'UHS Marktplatz', stufe_text: 'Dringend · gelb', verbleib: 'Entlassen', abschluss: 'person', geschrieben: [{ name: 'Lena Berger' }, { name: 'Kim Muster' }], schreiber: [LENA.id, KIM.id] })
     expect((x.verlauf as unknown[])[1]).toEqual({ art: 'notiz', am: pb(JETZT), wer: 'Kim Muster', text: 'ruhig' })
     expect(JSON.stringify(x)).not.toMatch(/Mustermann|Erika/)
-    const lang = S.sanitaetSchluessel({ fall: f, stelle: stelle(), verlauf: Array.from({ length: 600 }, () => ({ ...verlauf[1], text: 'x'.repeat(500) })), geschrieben: [], abschluss: { art: 'server', am: '', ohneVerbleib: true } })
+    const lang = S.sanitaetSchluessel({ fall: f, stelle: stelle(), verlauf: Array.from({ length: 600 }, () => ({ ...verlauf[1], text: 'x'.repeat(500) })), geschrieben: [], dienst: [], abschluss: { art: 'server', am: '', ohneVerbleib: true } })
     expect(JSON.stringify(lang).length).toBeLessThan(210000)
     expect((lang.verlauf as unknown[]).length + (lang.verlauf_gekuerzt as number)).toBe(600)
     expect(lang.ohne_verbleib).toBe(true)
+  })
+  it('nachtragen darf, wer mitgeschrieben hat; wem der Zugang entzogen wurde, nur nach neuem Eintrag', () => {
+    const g = S.geschriebenDazu(S.geschriebenDazu(null, LENA, 'a'), KIM, 'b')
+    const e = (user_id: string, status: string, bestaetigt = true) => ({ user_id, status, ...(bestaetigt ? { bestaetigt_von: 'x', bestaetigt_als: 'admin' } : {}) }) as unknown as S.ListenEintrag
+    expect(S.mitschreibende(g, [])).toEqual([LENA.id, KIM.id])
+    expect(S.mitschreibende(g, [e(LENA.id, 'aktiv'), e(KIM.id, 'ausgetragen')])).toEqual([LENA.id, KIM.id])
+    expect(S.mitschreibende(g, [e(KIM.id, 'entzogen')])).toEqual([LENA.id])
+    expect(S.mitschreibende(g, [e(KIM.id, 'entzogen'), e(KIM.id, 'aktiv', false)])).toEqual([LENA.id])
+    expect(S.mitschreibende(g, [e(KIM.id, 'entzogen'), e(KIM.id, 'aktiv')])).toEqual([LENA.id, KIM.id])
+    expect(S.mitschreibende([{ id: '', name: 'Server', am: '' }], [])).toEqual([])
   })
   it('wer zweimal schreibt, steht einmal da, mit dem letzten Mal', () => {
     expect(S.geschriebenDazu(S.geschriebenDazu(S.geschriebenDazu(null, LENA, 'a'), KIM, 'b'), LENA, 'c')).toEqual([{ id: KIM.id, name: 'Kim Muster', am: 'b' }, { id: LENA.id, name: 'Lena Berger', am: 'c' }])

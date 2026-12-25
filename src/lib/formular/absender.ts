@@ -232,8 +232,34 @@ function besatzungsKennung(p: Record<string, unknown>, pos: string): string {
 }
 
 /**
+ * Sanitätsdienst (Owner, 25.12.2026: „weiter bearbeiten können, bis es komplett abgeschlossen wird, wie in der
+ * Notaufnahme“, nur dort): Hat diese Person am Fall mitgeschrieben? Die Liste setzt nur der Server beim Abschluss;
+ * normale Protokolle haben sie nicht. Zwilling von hatMitgeschrieben in pb_hooks/formular-regeln.js.
+ */
+export function hatMitgeschrieben(payload: unknown, userId: string): boolean {
+  const p = objekt(payload)
+  const d = p ? objekt(p.sanitaetsdienst) : null
+  return !!userId && !!d && Array.isArray(d.schreiber) && d.schreiber.includes(userId)
+}
+
+/** Nur deshalb dabei: weder in der Mannschaft noch Verfasser. */
+export function nurMitgeschrieben(payload: unknown, userId: string): boolean {
+  const p = objekt(payload)
+  return !!p && hatMitgeschrieben(p, userId) && absenderAusObjekt(p.absender)?.id !== userId && !POSTEN.some((pos) => besatzungsKennung(p, pos) === userId)
+}
+
+/** Fassung eines Protokolls für „hat inzwischen jemand geändert?“. Zwilling von standVon in pb_hooks/formular-regeln.js. */
+export function standVon(payload: unknown): string {
+  const p = objekt(payload)
+  const l = p && Array.isArray(p.aenderungen) ? p.aenderungen : []
+  const e = l.length ? objekt(l[l.length - 1]) : null
+  return e ? `${String(e.am || '')}|${String(e.id || '')}` : '0'
+}
+
+/**
  * Gehört das Protokoll in die Liste dieser Person? Wenn sie mit Kennung in der
- * Besatzung steht oder bestätigter bzw. nicht bestätigter Absender ist.
+ * Besatzung steht, im Sanitätsdienst mitgeschrieben hat oder bestätigter bzw.
+ * nicht bestätigter Absender ist.
  * Solange es auf die Unterschrift wartet, zählt nichts davon: dann steht es nur
  * unter „Wartet auf deine Unterschrift“ (PO-Entscheidung 1).
  */
@@ -241,7 +267,7 @@ export function istMeinProtokoll(payload: unknown, userId: string): boolean {
   if (!userId) return false
   const p = objekt(payload)
   if (!p || wartetAufUnterschrift(p)) return false
-  if (POSTEN.some((pos) => besatzungsKennung(p, pos) === userId)) return true
+  if (POSTEN.some((pos) => besatzungsKennung(p, pos) === userId) || hatMitgeschrieben(p, userId)) return true
   const a = absenderAusObjekt(p.absender)
   return !!a && a.id === userId && (a.status === 'bestaetigt' || a.status === 'nicht_bestaetigt')
 }
@@ -256,11 +282,21 @@ export function fristEndeVon(payload: unknown, angelegt: string): number {
 }
 
 /**
- * Darf diese Person das Protokoll in Unitas bearbeiten und freigeben?
+ * Darf diese Person ein offenes Protokoll in Unitas bearbeiten? Wer freigeben darf, dazu im Sanitätsdienst alle, die am
+ * Fall mitgeschrieben haben, solange die Frist läuft.
+ */
+export function darfBearbeiten(payload: unknown, angelegt: string, userId: string, jetzt = Date.now()): boolean {
+  if (darfFreigeben(payload, angelegt, userId, jetzt)) return true
+  const p = objekt(payload)
+  return !!p && hatMitgeschrieben(p, userId) && absenderAusObjekt(p.absender)?.status === 'bestaetigt' && fristEndeVon(p, angelegt) > jetzt
+}
+
+/**
+ * Darf diese Person das Protokoll in Unitas freigeben?
  * Teamführer (Kennung) oder bestätigter Absender, solange die Frist läuft.
  * Ausstehend oder ohne Unterschrift abgeschlossen: niemand.
  */
-export function darfBearbeiten(payload: unknown, angelegt: string, userId: string, jetzt = Date.now()): boolean {
+export function darfFreigeben(payload: unknown, angelegt: string, userId: string, jetzt = Date.now()): boolean {
   if (!userId) return false
   const p = objekt(payload)
   if (!p) return false

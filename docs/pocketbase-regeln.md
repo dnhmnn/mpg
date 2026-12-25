@@ -1710,6 +1710,19 @@ mit `scripts/patienten-regeln.py` (mit Sicherung), geprüft mit `scripts/patient
 die Berechtigten in Patienten (Recht `patienten`, auch befristet, Leitung, Supervisor). Sonst niemand. Das Bearbeiten in
 den ersten 24 Stunden, Freigabe, Rückfragen und Nachbearbeitung bleiben, wie sie sind (Owner, 25.12.2026).
 
+**Nur im Sanitätsdienst** dazu, wer am Fall mitgeschrieben hat (Owner, 25.12.2026: „weiter bearbeiten können, bis es komplett
+abgeschlossen wird, wie in der Notaufnahme“). Beim Abschluss legt der Server ihre Kennungen in
+`payload.sanitaetsdienst.schreiber` ab (`mitschreibende` in `src/lib/sanitaet/protokoll.ts`; wem der Zugang entzogen wurde,
+nicht). Normale Protokolle haben den Schlüssel nicht, und kein Client kann ihn setzen (`SERVER_SCHLUESSEL`). Was sie dürfen,
+prüft `pb_hooks/formular.pb.js`:
+- Ändern bis zur Freigabe, höchstens in der Frist (24 h) und nur bei einem unterschriebenen Protokoll; danach nur lesen.
+- Freigeben nicht: das bleibt bei Verfasser, Teamführer und Berechtigten. Auch Besatzung, Einsatznummer, Name und Unterschrift,
+  Rückfragen, Code der Klinik und alles außerhalb von `payload` und `title` bleiben (`NACHTRAG_FEST`).
+- Kein Überschreiben: Die Maske nennt beim Speichern die Fassung, die sie geladen hat (`stand` im Body, letzte Zeile von
+  `payload.aenderungen`). Hat inzwischen jemand geändert oder freigegeben, antwortet der Server 409, die Maske lädt neu und führt
+  zusammen (`src/pages/public/doku/nachtrag.ts`); prüfen und speichern in einer Transaktion. Bei Verfasser und Mannschaft
+  gilt das, wenn sie `stand` mitschicken (die Maske tut es bei jedem Protokoll aus dem Sanitätsdienst).
+
 **Stand vorher** (Ausgabe von `scripts/patienten-pruefen.py` am 15.12.2026; 12 Protokolle, keins mit Zugangscode):
 
 ```
@@ -1731,12 +1744,12 @@ access_logs.createRule:                  @request.body.organization_id != "" && 
 
 **patients.listRule / patients.viewRule**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now) || payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id || (payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))))
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now) || payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id || payload.sanitaetsdienst.schreiber ~ @request.auth.id || (payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))))
 ```
 
 **patients.updateRule**
 ```
-@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now) || payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id || (payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id)))) && @request.body.organization_id:isset = false
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && (@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now) || payload.mannschaft.tf.id = @request.auth.id || payload.mannschaft.m1.id = @request.auth.id || payload.mannschaft.m2.id = @request.auth.id || payload.mannschaft.m3.id = @request.auth.id || payload.sanitaetsdienst.schreiber ~ @request.auth.id || (payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id)))) && @request.body.organization_id:isset = false
 ```
 
 **patients.deleteRule**
@@ -1764,7 +1777,8 @@ access_logs.createRule:                  @request.body.organization_id != "" && 
 genau diese Regel stehen.
 
 Das Skript ändert eine Regel nur, wenn sie (bis auf Leerzeichen außerhalb von Anführungszeichen) genau den Stand
-aus Produktion hat oder die erste Fassung vom 19.12.2026 (jedes Mitglied liest alles); sonst ACHTUNG, und sie bleibt
+aus Produktion hat, die erste Fassung vom 19.12.2026 (jedes Mitglied liest alles) oder die zweite vom 25.12.2026 (noch ohne
+Mitschreibende im Sanitätsdienst); sonst ACHTUNG, und sie bleibt
 stehen. Vorher prüft es, dass `users` die Felder `organization_id`, `role`, `supervisor`, `disabled`, `expires_at`,
 `permissions` und `temp_permissions` hat und `patients` die Felder `payload` (JSON) und `absender_status` (sonst ändert
 es nichts).
@@ -1774,6 +1788,7 @@ es nichts).
 | Wer | Lesen (List, View) | Ändern | Löschen |
 |---|---|---|---|
 | Verfasser und eingetragene Mannschaft (aktives Konto der eigenen Organisation, nicht abgelaufen, keine Teilnehmenden) | ihre Protokolle | ihre Protokolle, ohne die Organisation zu wechseln; bis wann, regelt die App wie bisher (24 Stunden, Nachbearbeitung, Rückfragen) | nein |
+| Sanitätsdienst: wer am Fall mitgeschrieben hat (gleiche Bedingungen an das Konto) | diese Protokolle | bis zur Freigabe, höchstens 24 Stunden; ohne Freigabe, Besatzung und Einsatznummer | nein |
 | Leitung, Recht `patienten` (auch befristet) | alle Protokolle der Organisation | wie oben | nein |
 | Supervisor | alle Protokolle der eigenen Organisation | wie oben | ja, nur in der eigenen Organisation |
 | Alle anderen Mitglieder, auch „Einsätze verwalten“ und Rolle `mpg` | nein | nein | nein |

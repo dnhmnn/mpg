@@ -36,6 +36,11 @@ const DRUCKFELD = { doku: "unterschrift", alt: "ausfueller_name", schnell: "ausf
 
 /** Schlüssel im payload, die nur der Server setzt. `mannschaft` baut besatzungAufloesen neu, `sanitaetsdienst` setzt sanitaet-server.js. */
 const SERVER_SCHLUESSEL = ["absender", "frist", "abgesendet", "eingang_sha256", "aenderungen", "sanitaetsdienst"]
+/**
+ * Ändert nicht, wer im Sanitätsdienst nur mitgeschrieben hat: Die Besatzung liest das Protokoll, der Teamführer gibt es
+ * frei; niemand trägt sich oder andere so nach. Dazu Einsatznummer, Code der Klinik und Nachbearbeitung.
+ */
+const NACHTRAG_FEST = ["mannschaft", "mannschaft_tf", "mannschaft_1", "mannschaft_2", "mannschaft_3", "einsatz_nr", "access_code", "access_code_created", "tf_reopen"]
 
 const POSTEN = [
   { pos: "tf", feld: "mannschaft_tf" },
@@ -109,6 +114,9 @@ const HOOK_TEXTE = {
   name_schrift: "Bitte den Namen in einer Schrift schreiben, ohne Buchstaben aus anderen Alphabeten.",
   abgeschlossen: "Dieses Protokoll ist abgeschlossen oder seine Frist ist abgelaufen. Ändern geht nur angemeldet.",
   drossel: "Gerade kommen sehr viele Anfragen. Bitte in einer Minute erneut versuchen.",
+  nachtrag_zu: "Dieses Protokoll ist freigegeben oder seine Frist ist abgelaufen. Ändern können es nur noch die Berechtigten in Patienten.",
+  nachtrag_status: "Freigeben kann, wer das Protokoll abgeschlossen hat, der Teamführer oder die Berechtigten in Patienten.",
+  geaendert: "Jemand anderes hat dieses Protokoll inzwischen geändert.",
 }
 
 /** „{m} Minuten“ aus Sekunden, aufgerundet, mindestens eine; bei 1 „einer Minute“. */
@@ -333,6 +341,38 @@ function darfOhneUnterschrift(u, orgId, jetzt) {
   if (!istUsers(u) || !aktiv(u, jetzt) || u.role === "teilnehmer") return false
   if (u.supervisor === true) return true
   return !!orgId && u.organization_id === orgId && (u.role === "admin" || rechtAktiv(u, "patienten", jetzt))
+}
+
+/**
+ * Nachtragen im Sanitätsdienst (Owner, 25.12.2026: „weiter bearbeiten können, bis es komplett abgeschlossen wird, wie in der
+ * Notaufnahme“, nur dort): Wer am Fall mitgeschrieben hat, steht in payload.sanitaetsdienst.schreiber. Die Liste setzt nur
+ * der Server beim Abschluss (sanitaet-server.js); normale Protokolle haben sie nicht.
+ */
+function hatMitgeschrieben(p, userId) {
+  const d = p && istObjekt(p.sanitaetsdienst) ? p.sanitaetsdienst : null
+  return !!userId && !!d && Array.isArray(d.schreiber) && d.schreiber.indexOf(userId) >= 0
+}
+
+/** Nur deshalb dabei: nicht berechtigt in Patienten, nicht in der Mannschaft, nicht Verfasser. absender: der, dem der Server glaubt. */
+function nurMitgeschrieben(p, absender, u, orgId, jetzt) {
+  if (!u || !hatMitgeschrieben(p, u.id) || darfOhneUnterschrift(u, orgId, jetzt)) return false
+  if (absender && absender.id === u.id) return false
+  const m = istObjekt(p.mannschaft) ? p.mannschaft : {}
+  return !POSTEN.some(function (x) { const e = m[x.pos]; return !!e && e.id === u.id })
+}
+
+/** Nachtragen geht bis zur Freigabe, höchstens in der Frist, und nur bei einem unterschriebenen Protokoll. */
+function nachtragenOffen(status, p, jetzt) {
+  if (!p || status !== "offen" || !istObjekt(p.absender) || p.absender.status !== "bestaetigt") return false
+  const frist = Date.parse(String(p.frist || ""))
+  return Number.isFinite(frist) && frist > jetzt
+}
+
+/** Fassung eines Protokolls für „hat inzwischen jemand geändert?“: die letzte vermerkte Änderung. Zwilling: standVon in absender.ts. */
+function standVon(p) {
+  const l = p && Array.isArray(p.aenderungen) ? p.aenderungen : []
+  const e = l.length ? l[l.length - 1] : null
+  return e && typeof e === "object" ? String(e.am || "") + "|" + String(e.id || "") : "0"
 }
 
 /** Wie die Update-Regel von organizations: Supervisor, Leitung, Benutzerverwaltung, Vorgänge. */
@@ -2411,6 +2451,7 @@ module.exports = {
   minutenText, meldung,
   normName, nameVollstaendig, anzeigeName, kontoName, schriftGemischt,
   aktiv, rechtAktiv, istVerknuepfbar, mitgliedAusToken, darfAendern, darfUnterschreiben, darfOhneUnterschrift, darfFormulareEinstellen, treffer,
+  NACHTRAG_FEST, hatMitgeschrieben, nurMitgeschrieben, nachtragenOffen, standVon,
   formConfigLesen, absenderModus, modulFrei, formularAn, formularOeffentlich,
   payloadLesen, wartetAufUnterschrift, ohneServerSchluessel, maskeAusPayload, druckfeldIn, kanonisch,
   besatzungAufloesen, absenderEntscheiden, absenderEintrag, verknuepft, fristFuer,

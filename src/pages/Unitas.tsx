@@ -9,7 +9,7 @@ import { fristEnde, fristRestText } from './public/doku/absenden'
 import { offeneRueckfragen } from './public/doku/rueckfrage'
 import { formularFrei } from '../lib/freigabe'
 import {
-  ABSENDER_ABZEICHEN, ABSENDER_ZUSATZ, absenderLesen, absenderZeile, darfBearbeiten, gepruefterPayload, istMeinProtokoll, jsonLesen,
+  ABSENDER_ABZEICHEN, ABSENDER_ZUSATZ, absenderLesen, absenderZeile, darfBearbeiten, darfFreigeben, gepruefterPayload, istMeinProtokoll, jsonLesen, nurMitgeschrieben,
   kannAngemeldetSenden, type FormularArt,
 } from '../lib/formular/absender'
 import { istFehler, offeneUnterschriften, type Unterschrift } from '../lib/formular/api'
@@ -322,6 +322,9 @@ export default function Unitas() {
     } catch { /* ignore */ }
   }
 
+  /** Sanitätsdienst: nur mitgeschrieben. Rückfragen beantworten Verfasser und Mannschaft. */
+  const nurSchreiber = (p: PatientRecord) => !!user?.id && nurMitgeschrieben(gepruefterPayload(p as unknown as Record<string, unknown>), user.id)
+
   /** Freigeben in Unitas; der Server lehnt ab, was nicht (mehr) geht. */
   async function freigeben(p: PatientRecord) {
     try {
@@ -595,7 +598,10 @@ export default function Unitas() {
                     const absender = absenderLesen(p as unknown as Record<string, unknown>, 'patients')
                     // Teamführer oder bestätigter Absender: für sie läuft die Frist
                     const isTF = m.tf?.id === user?.id || (absender?.status === 'bestaetigt' && absender.id === user?.id)
-                    const canEdit = !!user?.id && darfBearbeiten(gepruefterPayload(p as unknown as Record<string, unknown>), p.created, user.id)
+                    const geprueft = gepruefterPayload(p as unknown as Record<string, unknown>)
+                    // Sanitätsdienst: Wer mitgeschrieben hat, bearbeitet mit, gibt aber nicht frei
+                    const canEdit = !!user?.id && darfBearbeiten(geprueft, p.created, user.id)
+                    const canRelease = !!user?.id && darfFreigeben(geprueft, p.created, user.id)
                     const absenderHinweis = absender && ABSENDER_ZUSATZ[absender.status] ? absenderZeile(absender, '') : ''
                     const openRQs = offeneRueckfragen(p.payload)
                     return (
@@ -611,7 +617,7 @@ export default function Unitas() {
                           </div>
                           <div style={{ fontSize: 12, fontStyle: 'italic', color: isExpiringSoon ? '#d97706' : 'var(--warm-gray)', fontWeight: isExpiringSoon ? 600 : 400, marginBottom: crew ? 2 : 0 }}>
                             {new Date(p.created).toLocaleDateString('de-DE', { day: '2-digit', month: 'long' })}
-                            {isTF && ` · ${restMs > 0 ? `${fristText} bearbeitbar` : 'Änderungsfrist abgelaufen'}`}
+                            {(isTF || canEdit) && ` · ${restMs > 0 ? `${fristText} bearbeitbar` : 'Änderungsfrist abgelaufen'}`}
                           </div>
                           {crew && <div style={{ fontSize: 12, fontStyle: 'italic', color: 'var(--warm-gray)' }}>{crew}</div>}
                           {absenderHinweis && <div style={{ fontSize: 12, fontStyle: 'italic', color: 'var(--warm-gray)', marginTop: 2 }}>Absender: {absenderHinweis}</div>}
@@ -626,16 +632,18 @@ export default function Unitas() {
                           </div>
                         )}
                         <div style={{ padding: '9px 12px', display: 'flex', gap: 7, background: 'var(--lbf-fuss)', borderTop: '0.5px solid var(--lbf-border-light)' }}>
-                          {openRQs.length > 0 && (
+                          {openRQs.length > 0 && !nurSchreiber(p) && (
                             <button onClick={() => setSnModal(p)} style={{ background: '#f59e0b', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 13px', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
                               Stellungnahme
                             </button>
                           )}
                           {canEdit && (
                             <>
-                              <button onClick={() => { void freigeben(p) }} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 13px', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
-                                Freigeben
-                              </button>
+                              {canRelease && (
+                                <button onClick={() => { void freigeben(p) }} style={{ background: '#16a34a', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 13px', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
+                                  Freigeben
+                                </button>
+                              )}
                               <button onClick={() => navigate(`/protokoll/${p.id}`)} style={{ background: 'var(--lbf-akzent-grund)', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 13px', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>Bearbeiten</button>
                             </>
                           )}
@@ -699,7 +707,7 @@ export default function Unitas() {
                           </div>
                         )}
                         <div style={{ padding: '9px 12px', display: 'flex', gap: 7, background: 'var(--lbf-fuss)', borderTop: '0.5px solid rgba(22,163,74,0.15)' }}>
-                          {openRQs.length > 0 && (
+                          {openRQs.length > 0 && !nurSchreiber(p) && (
                             <button onClick={() => setSnModal(p)} style={{ background: '#f59e0b', color: '#fff', border: 'none', borderRadius: 7, padding: '6px 13px', fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit' }}>
                               Stellungnahme
                             </button>
