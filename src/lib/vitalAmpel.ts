@@ -428,6 +428,16 @@ export function pruefhinweis(feldId: string, roh: unknown, partner?: unknown): s
   return null
 }
 
+/**
+ * Wurde SpO₂ unter Sauerstoff gemessen? Der Erstbefund hat dafür eine Auswahl (raumluft, o2_gabe), die Übergabe eine
+ * Schreiblinie („unter O2-Gabe“, „15 l/min“, „ja“).
+ */
+export function unterSauerstoff(angabe: unknown): boolean {
+  const t = String(angabe ?? '').trim().toLowerCase()
+  if (!t || /raum|nein|ohne|kein/.test(t)) return false
+  return /o2|o₂|sauerstoff|^ja\b|\d\s*l\b/.test(t)
+}
+
 // ── Bewertung ───────────────────────────────────────────────────────────────────────────────────
 
 const gleich = (a: Bewertung, b: Bewertung) => a.stufe === b.stufe && a.wort === b.wort

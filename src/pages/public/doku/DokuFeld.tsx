@@ -18,7 +18,7 @@ import type { AelrdFeld } from '../../../katalog/aelrd'
 import type { Stand } from '../../../katalog/pflicht'
 import { normOptionen } from '../../../katalog/aelrdOptionen'
 import { istSpiegelOption } from '../../../katalog/aelrdSpiegel'
-import { alterAusWerten, heuteBerlin, partnerFeld } from '../../../lib/vitalAmpel'
+import { alterAusWerten, heuteBerlin, partnerFeld, unterSauerstoff } from '../../../lib/vitalAmpel'
 import { VitalWort, feldFarbe } from './VitalHinweis'
 
 export type Werte = Record<string, unknown>
@@ -168,7 +168,7 @@ export function Rasterzelle({ feld, werte, setzen, stand }: {
       </span>
       <VitalWort
         feldId={feld.id} wert={wert} alter={alter} partner={partnerWert}
-        unterO2={feld.id.endsWith('spo2') && werte[`${feld.id}_mit_o2`] === 'o2_gabe'}
+        unterO2={feld.id.endsWith('spo2') && unterSauerstoff(werte[`${feld.id}_mit_o2`])}
       />
     </label>
   )

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   AF_KINDER, EINHEIT_BZ, GRUPPEN, HF_KINDER, RR_SYS_KINDER, UNGEWOEHNLICH, alterAusAngabe, alterAusGeburt, alterAusWerten,
-  ampelSatz, gruppeVon, heuteBerlin, istKind, messwertVon, partnerFeld, pruefhinweis, rrSysGrenzen, vitalAmpel,
+  ampelSatz, gruppeVon, heuteBerlin, istKind, messwertVon, partnerFeld, pruefhinweis, rrSysGrenzen, unterSauerstoff, vitalAmpel,
   type Alter, type GruppenId,
 } from '../vitalAmpel'
 
@@ -300,6 +300,11 @@ describe('Eingabeprüfung, unabhängig vom Alter', () => {
     expect(pruefhinweis('bz', '22')).toBe(EINHEIT_BZ)
     expect(farbe('bz', 22, ALTER.E)).toBe('rot deutlich niedrig')
   })
+})
+
+it('SpO₂ unter Sauerstoff, in Auswahl und Freitext', () => {
+  for (const t of ['o2_gabe', 'unter O2-Gabe', 'unter O₂', '15 l/min', '2l', 'ja', 'Sauerstoff']) expect(unterSauerstoff(t), t).toBe(true)
+  for (const t of ['raumluft', 'bei Raumluft', 'nein', 'ohne O2', '', null, undefined, 'jahrelang']) expect(unterSauerstoff(t), String(t)).toBe(false)
 })
 
 describe('Satz über den Messwerten', () => {
