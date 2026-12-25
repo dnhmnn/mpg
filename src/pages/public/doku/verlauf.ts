@@ -12,6 +12,7 @@ import {
   VERLAUFSWERTE, eingetrageneSpalten, fehlendeZeitpunkte, kurvenspalten,
   type Herkunft, type Verlaufsspalte,
 } from '../../../katalog/verlaufswerte'
+import { newId } from '../../../lib/ids'
 import type { Werte } from './DokuFeld'
 
 export type { Herkunft, Verlaufsspalte }
@@ -27,13 +28,6 @@ export function verlaufLesen(werte: Werte): Verlaufsspalte[] {
  */
 export function verlaufSortiert(werte: Werte): Verlaufsspalte[] {
   return kurvenspalten(werte)
-}
-
-function kennung(vorhanden: Verlaufsspalte[]): string {
-  let n = vorhanden.length + 1
-  const belegt = new Set(vorhanden.map((e) => e.id))
-  while (belegt.has(`v${n}`)) n += 1
-  return `v${n}`
 }
 
 /** Die Zahl so lesen, wie sie eingegeben wurde — mit Komma oder Punkt. */
@@ -62,7 +56,8 @@ export function verlaufEintragen(
   const sauber = geputzt(eingabe.werte)
   if (Object.keys(sauber).length === 0) return werte
   const vorhanden = verlaufLesen(werte)
-  const neu: Verlaufsspalte = { id: kennung(vorhanden), zeit: eingabe.zeit, werte: sauber }
+  // Zufällig statt fortlaufend, damit zwei Geräte nie dieselbe Kennung vergeben (zusammenfuehren.ts)
+  const neu: Verlaufsspalte = { id: `v${newId()}`, zeit: eingabe.zeit, werte: sauber }
   return { ...werte, verlauf: [...vorhanden, neu] }
 }
 

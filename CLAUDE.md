@@ -433,6 +433,10 @@ npm run test:watch # beim Entwickeln
   `src/lib/__tests__/` bindet sie an vitest an.
 - Der Push-Dienst (`dienste/push/`) hat eigene Prüffälle (`npm test` dort, Node 22 oder neuer),
   die CI läuft sie mit Node 24. Sie heißen `*.pruefung.mjs`, damit vitest sie nicht aufgreift.
+- Vitalwert-Ampel (Owner, 17.12.2026): eine Rechnung nach Alter für alle Formulare, `src/lib/vitalAmpel.ts`, Werte und
+  Quellen in `docs/entwuerfe/sanitaetsdienst/ampel-werte.md` (der Test hält beide gleich). Ohne Alter keine Farbe, Gelb
+  und Rot immer mit Wort, nichts sortiert oder stuft nach ihr. Medikation nur über `src/lib/medikation.ts` lesen (Text
+  oder Liste).
 - **Neue Rechenlogik bekommt Prüffälle** — besonders alles, woran im Einsatz eine
   Entscheidung hängt.
 - `.github/workflows/pruefung.yml` prüft jeden Pull Request und jeden Push auf

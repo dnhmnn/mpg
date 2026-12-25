@@ -106,10 +106,14 @@ describe('Der Verlauf als Spalten', () => {
   it('gibt jeder Spalte eine eigene Kennung', () => {
     let w = verlaufEintragen({}, spalte('13:30', { hf: '96' }))
     w = verlaufEintragen(w, spalte('13:45', { hf: '88' }))
-    w = verlaufStreichen(w, 'v1')
+    w = verlaufStreichen(w, verlaufLesen(w)[0].id)
     w = verlaufEintragen(w, spalte('14:00', { hf: '80' }))
     const ids = verlaufLesen(w).map((s) => s.id)
+    expect(ids.length).toBe(2)
     expect(new Set(ids).size).toBe(ids.length)
+    // Zwei Geräte am selben Fall dürfen nie dieselbe Kennung vergeben
+    const id = () => verlaufLesen(verlaufEintragen({}, spalte('13:30', { hf: '96' })))[0].id
+    expect(id()).not.toBe(id())
   })
 
   it('übergeht kaputte Einträge', () => {

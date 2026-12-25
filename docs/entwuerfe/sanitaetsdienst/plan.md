@@ -194,7 +194,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 |---|---|
 | P1 Punkt 2 | Regeln `patients`/`access_logs` härten (Skript mit Sicherung), Filter über Verweise sperren, PatientView ohne eigenes `access_logs`, Einsätze-Detail nur mit `fields` |
 | P2 Rechenkern | `src/lib/sanitaet/` (stufen, einstellungen, fristen, plaetze, zugang, fall, anzeige, aehnlich, vorbelegung, aufbewahrung, manv) + Zwilling `pb_hooks/sanitaet-regeln.js`, Prüffälle mit Gleichlauf |
-| P3 Formular-Vorarbeit | Vitalwert-Ampel nach Alter (eine Rechnung für alle Stellen), Kennungen in Listen, Zusammenführen |
+| P3 Formular-Vorarbeit | Vitalwert-Ampel nach Alter (eine Rechnung für alle Stellen), Kennungen in Listen, Zusammenführen. Gebaut am 25.12.2026: `src/lib/vitalAmpel.ts`, `src/pages/public/doku/zusammenfuehren.ts` (Konflikte zeigt P5) |
 | P4 Server | `sanitaet.pb.js`, Routen, Takt, Bildschirm-Kopplung, Einrichtungsskript, Doku |
 | P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte |
 | P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte (auch Anpassen der Ampelwerte), Stelle eröffnen, Dienstliste |

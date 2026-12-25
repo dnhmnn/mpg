@@ -22,6 +22,7 @@ import {
   KANUELENGROESSEN, anlageorte, artText, brauchtAnlage, massnahmeKategorie, rechtsgrund,
 } from '../../../katalog/massnahmenArten'
 import { POSTEN, besatzungLesen } from './besatzung'
+import { newId } from '../../../lib/ids'
 import type { Werte } from './DokuFeld'
 
 export type Massnahme = {
@@ -60,7 +61,7 @@ export type Massnahme = {
 }
 
 /** Trennzeichen der Schreiblinie auf dem Bogen. */
-const TRENNER = ' · '
+export const TRENNER = ' · '
 
 export function jetztZeit(d: Date = new Date()): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
@@ -164,7 +165,7 @@ function nachziehen(werte: Werte, kategorie: string, eintraege: Massnahme[], ent
 }
 
 /** Das Feld des Bogens, das die Begründungen aufnimmt. */
-const DELEGATIONEN = 'aelrd_delegationen'
+export const DELEGATIONEN = 'aelrd_delegationen'
 
 /**
  * Die Zeilen der ÄLRD-Delegationen nachziehen.
@@ -174,7 +175,7 @@ const DELEGATIONEN = 'aelrd_delegationen'
  * Begründung ihre alte Zeile ersetzt und nicht neben ihr steht. Alles andere
  * hat jemand getippt und bleibt.
  */
-function delegationenNachziehen(werte: Werte, eintraege: Massnahme[], entfernt?: Massnahme): Werte {
+export function delegationenNachziehen(werte: Werte, eintraege: Massnahme[], entfernt?: Massnahme): Werte {
   const mitNamen = (m: Massnahme) => zeileMitGrund(m, durchName(werte, m))
   const bekannt = entfernt ? [...eintraege, entfernt] : eintraege
   const alt = typeof werte[DELEGATIONEN] === 'string' ? (werte[DELEGATIONEN] as string) : ''
@@ -190,14 +191,6 @@ function delegationenNachziehen(werte: Werte, eintraege: Massnahme[], entfernt?:
   const neu = [...fremd, ...eigene].join(TRENNER)
   if (neu === alt) return werte
   return { ...werte, [DELEGATIONEN]: neu }
-}
-
-/** Fortlaufende Kennung, die auch ohne crypto.randomUUID eindeutig bleibt. */
-function kennung(vorhanden: Massnahme[]): string {
-  let n = vorhanden.length + 1
-  const belegt = new Set(vorhanden.map((e) => e.id))
-  while (belegt.has(`m${n}`)) n += 1
-  return `m${n}`
 }
 
 /** Eine Maßnahme eintragen — in den Verlauf und in das Feld des Bogens. */
@@ -221,7 +214,9 @@ export function massnahmeEintragen(
       || !anlageorte().some((o) => o.wert === eingabe.ort))) return werte
   const vorhanden = massnahmenLesen(werte)
   const neu: Massnahme = {
-    id: kennung(vorhanden), zeit: eingabe.zeit, kategorie: eingabe.kategorie, art,
+    // Zufällig statt fortlaufend: Im Sanitätsdienst schreiben mehrere am selben Fall, und zwei Geräte
+    // hätten sonst beide „m3“ vergeben (zusammenfuehren.ts).
+    id: `m${newId()}`, zeit: eingabe.zeit, kategorie: eingabe.kategorie, art,
     ...(eingabe.grund && rechtsgrund(eingabe.grund) ? { grund: eingabe.grund } : {}),
     ...(eingabe.durch && POSTEN.some((p) => p.pos === eingabe.durch) ? { durch: eingabe.durch } : {}),
     ...(brauchtDetails ? { groesse: eingabe.groesse, ort: eingabe.ort } : {}),

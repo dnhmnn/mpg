@@ -159,10 +159,13 @@ describe('Maßnahmen im Verlauf', () => {
   it('gibt jedem Eintrag eine eigene Kennung, auch nach dem Streichen', () => {
     let w = ein({}, 'medizintechnik', 'ecmo', '09:01')
     w = ein(w, 'medizintechnik', 'notfallpacer', '09:02')
-    w = massnahmeStreichen(w, 'm1')
+    w = massnahmeStreichen(w, massnahmenLesen(w)[0].id)
     w = ein(w, 'medizintechnik', 'spritzenpumpe_n', '09:03')
     const ids = massnahmenLesen(w).map((m) => m.id)
+    expect(ids.length).toBe(2)
     expect(new Set(ids).size).toBe(ids.length)
+    // Zwei Geräte am selben Fall dürfen nie dieselbe Kennung vergeben
+    expect(massnahmenLesen(ein({}, 'medizintechnik', 'ecmo'))[0].id).not.toBe(massnahmenLesen(ein({}, 'medizintechnik', 'ecmo'))[0].id)
   })
 
   it('übergeht kaputte Einträge statt daran zu scheitern', () => {

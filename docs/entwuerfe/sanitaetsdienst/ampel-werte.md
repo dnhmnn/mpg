@@ -31,6 +31,10 @@ sind weder nachgebaut noch als Grundlage benutzt.
 
 ---
 
+Umgesetzt am 25.12.2026 in `src/lib/vitalAmpel.ts`. Der Test `src/lib/__tests__/vitalAmpel.test.ts` liest die Tabellen
+4.1 bis 4.3 und 6.2 bis 6.4 aus dieser Datei: Eine Zahl ändert man an beiden Stellen, sonst schlägt er an. Offene Fragen
+der Liste 7.4 sind so umgesetzt, wie die Spalte „Vorschlag dieses Entwurfs“ es sagt.
+
 ## 1. Was am Original geprüft wurde
 
 ### 1.1 Quellen und Zugriff
