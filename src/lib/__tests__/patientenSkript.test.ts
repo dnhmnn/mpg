@@ -7,6 +7,11 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { POSTEN } from '../../pages/public/doku/besatzung'
+import { darfPatienten } from '../apps'
+import { darfPatientennamen } from '../../pages/einsaetze/logik'
+import { istMeinProtokoll } from '../formular/absender'
+import type { User } from '../../types'
 
 const SKRIPT = readFileSync(new URL('../../../scripts/patienten-regeln.py', import.meta.url), 'utf8')
 const PRUEFEN = readFileSync(new URL('../../../scripts/patienten-pruefen.py', import.meta.url), 'utf8')
@@ -29,7 +34,12 @@ const PRODUKTION = {
 }
 
 const AKTIV = '@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now)'
-const LESEN = `${AKTIV} && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id`
+const KONTO = `${AKTIV} && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id`
+/** Owner, 25.12.2026: Berechtigte in Patienten, Mannschaft, Verfasser; sonst niemand */
+const BERECHTIGT = '@request.auth.supervisor = true || @request.auth.role = "admin" || @request.auth.permissions.patienten = true || (@request.auth.temp_permissions.patienten.until ~ " " && @request.auth.temp_permissions.patienten.until > @now)'
+const MANNSCHAFT = POSTEN.map((p) => `payload.mannschaft.${p.pos}.id = @request.auth.id`).join(' || ')
+const VERFASSER = 'payload.absender.id = @request.auth.id && payload.absender.status = absender_status && (absender_status = "bestaetigt" || absender_status = "nicht_bestaetigt" || (absender_status = "ausstehend" && payload.absender.zurueckgewiesen.id != @request.auth.id))'
+const LESEN = `${KONTO} && (${BERECHTIGT} || ${MANNSCHAFT} || (${VERFASSER}))`
 
 /** Ein Python-Textwert ('…', "…", f'…' oder f"…") mit eingesetzten Bausteinen */
 function wert(roh: string, bausteine: Record<string, string>): string {
@@ -86,14 +96,14 @@ describe('scripts/patienten-regeln.py', () => {
     expect(block('PROD')).toEqual(PRODUKTION)
   })
 
-  it('Ziel-Regeln: aktiv, keine Teilnehmenden, eigene (nicht leere) Organisation; Ändern ohne Wechsel, Löschen nur Supervisor', () => {
+  it('Ziel-Regeln: aktiv, keine Teilnehmenden, eigene (nicht leere) Organisation; Lesen und Ändern nur Berechtigte, Mannschaft, Verfasser; Löschen nur Supervisor', () => {
     const z = block('ZIEL')
     expect(z).toEqual({
       patients: {
         listRule: LESEN,
         viewRule: LESEN,
         updateRule: `${LESEN} && @request.body.organization_id:isset = false`,
-        deleteRule: `${LESEN} && @request.auth.supervisor = true`,
+        deleteRule: `${KONTO} && @request.auth.supervisor = true`,
       },
       access_logs: { createRule: null },
     })
@@ -102,6 +112,31 @@ describe('scripts/patienten-regeln.py', () => {
     for (const r of Object.values(z.patients)) expect(r).not.toBe('')
     // Bausteine wie bei access_logs in Produktion
     expect(AKTIV + ' && @request.auth.role != "teilnehmer"').toBe(bausteine().AKTIV + ' && ' + bausteine().MITGLIED)
+  })
+
+  it('ändert auch von der ersten Fassung (19.12.2026) aus, sonst von nichts anderem', () => {
+    expect(block('PUNKT2')).toEqual({ patients: { listRule: KONTO, viewRule: KONTO, updateRule: `${KONTO} && @request.body.organization_id:isset = false` } })
+    expect(funktion(SKRIPT, 'plan')).toContain('not gleich(alt, PUNKT2.get(name, {}).get(k, PROD[name][k]))')
+    // Ohne absender_status oder mit payload als Text sähe der Verfasser nichts mehr: dann ändert es nichts
+    expect(SKRIPT).toContain('PATIENTS_FELDER = {"organization_id": "", "payload": "json", "absender_status": ""}')
+  })
+
+  it('Berechtigte in der App wie in der Regel; „meine Protokolle“ in Unitas nie weiter als die Regel', () => {
+    const u = (x: Partial<User>) => ({ id: 'ich', permissions: {}, ...x }) as User
+    const bis = (ms: number) => ({ patienten: { until: new Date(Date.now() + ms).toISOString().replace('T', ' ') } })
+    for (const [x, ja] of [
+      [{ supervisor: true }, true], [{ role: 'admin' }, true], [{ permissions: { patienten: true } }, true], [{ temp_permissions: bis(6e4) }, true],
+      [{ temp_permissions: bis(-6e4) }, false], [{ permissions: { einsaetze: true, dashboard: true } }, false], [{ role: 'mpg' }, false], [{}, false],
+    ] as [Partial<User>, boolean][]) {
+      expect(darfPatienten(u(x)), JSON.stringify(x)).toBe(ja)
+      expect(darfPatientennamen(u(x)), JSON.stringify(x)).toBe(ja)
+    }
+    expect(darfPatienten(null)).toBe(false)
+    for (const p of POSTEN) expect(istMeinProtokoll({ mannschaft: { [p.pos]: { id: 'ich', name: 'Anna Beispiel' } } }, 'ich')).toBe(true)
+    for (const [status, mein] of [['bestaetigt', true], ['nicht_bestaetigt', true], ['ausstehend', false], ['ohne_unterschrift', false], ['ohne_konto', false]] as const) {
+      expect(istMeinProtokoll({ absender: { id: 'ich', name: 'Anna Beispiel', status } }, 'ich'), status).toBe(mein)
+      if (mein) expect(VERFASSER).toContain(`absender_status = "${status}"`)
+    }
   })
 
   it('Regeln wörtlich in der Doku (Abschnitt „Patientenzugang“, „Regeln (Punkt 2)“), dazu der Stand vorher', () => {
@@ -132,7 +167,7 @@ describe('scripts/patienten-regeln.py', () => {
     expect(hook).toContain('s == 404 and isinstance(d, dict) and d.get("grund")')
     expect(SKRIPT).toContain('"patienten-regeln-vorher-"')
     // Vorher die Felder an users
-    expect(SKRIPT).toContain('USERS_FELDER = ["organization_id", "role", "supervisor", "disabled", "expires_at"]')
+    expect(SKRIPT).toContain('USERS_FELDER = ["organization_id", "role", "supervisor", "disabled", "expires_at", "permissions", "temp_permissions"]')
   })
 })
 
@@ -152,6 +187,16 @@ describe('App ohne eigenen Weg an Patientendaten', () => {
     for (const a of aufrufe) expect(a).toContain('fields: protokollFelder(namen)')
     expect(DETAIL).toContain('const namen = darfPatientennamen(user)')
     expect(DETAIL).toContain('protokollKuerzen(x, namen)')
+  })
+
+  it('Seite Patienten und Glocke: alle Protokolle nur für Berechtigte', () => {
+    expect(VERWALTUNG).toContain('const berechtigt = darfPatienten(user)')
+    expect(VERWALTUNG).toContain('if (user && berechtigt) loadOpenData()')
+    expect(VERWALTUNG.indexOf('if (!berechtigt) {')).toBeGreaterThan(0)
+    expect(VERWALTUNG.indexOf('if (!berechtigt) {')).toBeLessThan(VERWALTUNG.indexOf('titel="Patienten" unter={user?.organization_name || \'Responda\'} zurueck={() => navigate(\'/hub\')} zurueckLabel="Zurück zur Übersicht"'))
+    const glocke = readFileSync(new URL('../../pages/hub/useNeuigkeiten.ts', import.meta.url), 'utf8')
+    expect(glocke).toContain("enabled('patienten') && darfPatienten(user)")
+    expect(glocke).toContain("enabled('patienten') && !darfPatienten(user)")
   })
 
   it('Verwaltung: Löschen nur für den Supervisor, „gelöscht“ erst nach dem Löschen, Fehler gezählt', () => {

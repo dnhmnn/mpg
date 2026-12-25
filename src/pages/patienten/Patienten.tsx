@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, lazy, Suspense } from 'react'
 import { pb } from '../../lib/pocketbase'
 import { useAuth } from '../../hooks/useAuth'
+import { darfPatienten } from '../../lib/apps'
 import PatientEditModal from './PatientEditModal'
 import PatientQRManager from './PatientQRManager'
 import SignModal from './SignModal'
@@ -91,6 +92,8 @@ function AbsenderZeile({ absender }: { absender: AbsenderEintrag | null }) {
 
 export default function Patienten() {
   const { user, loading, logout } = useAuth()
+  /** Nur Berechtigte (Recht, Leitung, Supervisor); wer beteiligt war, findet seine Protokolle in Unitas (Owner, 25.12.2026) */
+  const berechtigt = darfPatienten(user)
   /** Löschen nur der Supervisor (Regel von patients seit Punkt 2) */
   const darfLoeschen = user?.supervisor === true
   // Dunkelrot-Design wie Benutzer, Vorgänge und Lager: roter Kopf mit Reitern, darunter das Blatt
@@ -144,7 +147,7 @@ export default function Patienten() {
   const [archivLoaded, setArchivLoaded] = useState(false)
   const [auditLoaded, setAuditLoaded] = useState(false)
 
-  useEffect(() => { if (user) loadOpenData() }, [user])
+  useEffect(() => { if (user && berechtigt) loadOpenData() }, [user, berechtigt])
 
   // Kommt das Netz zurück, die offenen Protokolle gleich neu laden
   useEffect(() => {
@@ -155,13 +158,13 @@ export default function Patienten() {
   }, [ohneNetz])
 
   useEffect(() => {
-    if (!user) return
+    if (!user || !berechtigt) return
     if (activeTab === 'archiv' && !archivLoaded) loadArchivData()
     if (activeTab === 'audit' && !auditLoaded) loadAuditData()
-  }, [activeTab, user])
+  }, [activeTab, user, berechtigt])
 
   useEffect(() => {
-    if (!user?.organization_id) return
+    if (!user?.organization_id || !berechtigt) return
     pb.collection('patients').subscribe('*', () => { loadOpenData() }, { requestKey: null } as any)
     return () => { pb.collection('patients').unsubscribe('*') }
   }, [user])
@@ -538,6 +541,19 @@ export default function Patienten() {
   }
 
   if (loading) return <Zwischenschirm />
+
+  if (!berechtigt) {
+    return (
+      <>
+        <style>{BV_CSS}</style>
+        <Seite titel="Patienten" unter={user?.organization_name || 'Responda'} zurueck={() => navigate('/hub')} zurueckLabel="Zurück zum Hub">
+          <div className="bv-notiz"><b>Kein Zugriff</b><p>Alle Protokolle sieht nur, wer in Patienten berechtigt ist. Protokolle, die du geschrieben hast oder in deren Mannschaft du stehst, findest du in Unitas.</p>
+            <button type="button" className="bv-knopf" onClick={() => navigate('/unitas')}>Zu Unitas</button>
+          </div>
+        </Seite>
+      </>
+    )
+  }
 
   const totalArchiv = archivedPatients.length + archivedNach.length
 

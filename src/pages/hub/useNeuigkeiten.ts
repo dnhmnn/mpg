@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from 'react'
 import { pb } from '../../lib/pocketbase'
-import { hatRecht } from '../../lib/apps'
+import { darfPatienten, hatRecht } from '../../lib/apps'
 import { modulFrei } from '../../lib/freigabe'
 import { fallAus, istUeberfaellig, type CirsDatensatz } from '../../lib/cirs'
 import { zaehleStufen, type ZustandGeraet } from '../../lib/mpg/zustand'
@@ -29,6 +29,9 @@ export interface Neuigkeit {
 
 // Reihenfolge der Zeilen, egal welche Abfrage zuerst antwortet
 const ORDNUNG = ['patienten', 'mpg', 'lager', 'produktausgabe', 'ausbildungen', 'cirs']
+
+/** Offene Protokolle, die diese Person als Teamführer oder bestätigter Verfasser noch bearbeiten kann */
+const EIGENE_OFFENE = 'status = "offen" && organization_id = {:org} && absender_status != "ausstehend" && (payload.mannschaft.tf.id = {:ich} || (payload.absender.id = {:ich} && absender_status = "bestaetigt"))'
 
 /** Ohne Organisation gibt es nichts zu laden (gleiches Objekt, damit nichts neu zeichnet) */
 const LEER: Neuigkeit[] = []
@@ -88,7 +91,23 @@ async function laden(user: User, org: string, heute: Tag): Promise<Neuigkeit[]> 
 
   const queries: Promise<unknown>[] = []
 
-  if (enabled('patienten')) queries.push(
+  // Alle offenen Protokolle zählt nur, wer in Patienten berechtigt ist; sonst nur die, die man selbst noch bearbeiten kann
+  // (Teamführer oder bestätigter Verfasser, wie darfBearbeiten in src/lib/formular/absender.ts; Owner, 25.12.2026)
+  if (enabled('patienten') && !darfPatienten(user)) queries.push(
+    pb.collection('patients').getList(1, 1, {
+      filter: pb.filter(EIGENE_OFFENE, { org, ich: user.id }),
+      fields: 'id',
+      requestKey: 'widget-patients',
+    }).then(r => {
+      if (r.totalItems > 0) items.push({
+        id: 'patienten', app: 'patienten',
+        titel: text(r.totalItems === 1 ? 'Ein offenes Protokoll von dir' : `${r.totalItems} offene Protokolle von dir`),
+        satz: 'In Unitas bearbeiten und freigeben',
+        url: '/unitas',
+      })
+    })
+  )
+  if (enabled('patienten') && darfPatienten(user)) queries.push(
     pb.collection('patients').getList(1, 1, {
       filter: pb.filter('status = "offen" && organization_id = {:org}', { org }),
       fields: 'id',

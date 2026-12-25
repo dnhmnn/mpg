@@ -535,7 +535,10 @@ export default function Doku({
         setAngelegt(String(rec.created ?? ''))
         setWiederhergestellt('')
       })
-      .catch(() => setLadefehler('Dieses Protokoll ließ sich nicht öffnen.'))
+      // 404: gelöscht, oder diese Person hat es weder geschrieben noch steht sie in der Mannschaft (Owner, 25.12.2026)
+      .catch((e) => setLadefehler((e as { status?: number })?.status === 404
+        ? 'Dieses Protokoll gibt es nicht, oder es ist für dich nicht freigegeben.'
+        : 'Dieses Protokoll ließ sich nicht öffnen.'))
       .finally(() => setLaedt(false))
   }, [ausProps, vorgeladen])
 

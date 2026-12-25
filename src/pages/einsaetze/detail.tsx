@@ -81,7 +81,8 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
   const ladeDetails = useCallback(async () => {
     const r = await Promise.allSettled([
       pb.collection('einsatz_personen').getFullList<EinsatzPerson>({ filter: pb.filter('einsatz_id = {:id}', { id: einsatz.id }), expand: 'user_id', fields: 'id,einsatz_id,user_id,rolle,expand.user_id.id,expand.user_id.name', requestKey: null }),
-      // Nur die Felder für Zuordnung, Besatzung und Zeile, nie der volle payload; Namen nur mit darfPatientennamen (Punkt 2)
+      // Nur die Felder für Zuordnung, Besatzung und Zeile, nie der volle payload; Namen nur mit darfPatientennamen (Punkt 2).
+      // Ohne Berechtigung in Patienten gibt der Server nur eigene Protokolle heraus (Verfasser oder Mannschaft)
       pb.collection('patients').getFullList<Dok>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', fields: protokollFelder(namen), requestKey: null }),
       pb.collection('product_outputs').getFullList<Dok>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', requestKey: null }),
       cirsSicht ? pb.collection('cirs_reports').getFullList<Cirs>({ filter: pb.filter('organization_id = {:o}', { o: org }), sort: '-created', fields: 'id,title,status,created,einsatz_id', requestKey: null }) : Promise.resolve([] as Cirs[]),
@@ -277,7 +278,8 @@ function Ueberblick({ d, user, einsatz, geloescht, geheZu, protokolle, ausgaben,
     const frei = alleDoks.filter((x) => !liste.some((y) => y.dok.id === x.id)).slice(0, 20)
     return (
       <div className="eza-zl-auf">
-        {!liste.length && <div className="ez-leer">{art === 'protokoll' ? 'Kein Protokoll.' : 'Keine Produktausgabe.'}</div>}
+        {art === 'protokoll' && !namenSicht && <Hinweis>Du siehst hier nur Protokolle, die du geschrieben hast oder in deren Mannschaft du stehst. Alle sieht, wer in Patienten berechtigt ist.</Hinweis>}
+        {!liste.length && <div className="ez-leer">{art === 'protokoll' ? (namenSicht ? 'Kein Protokoll.' : 'Kein eigenes Protokoll.') : 'Keine Produktausgabe.'}</div>}
         {liste.map(({ dok, wie }) => {
           const z = zeile(dok)
           return (
@@ -358,7 +360,7 @@ function Ueberblick({ d, user, einsatz, geloescht, geheZu, protokolle, ausgaben,
             )}
           </div>
         )}
-        <BuendelZeile titel="Protokolle" wert={protWert.wert} wertStill={protWert.still} offen={auf === 'protokoll'} onClick={klappen('protokoll')} />
+        <BuendelZeile titel={namenSicht ? 'Protokolle' : 'Eigene Protokolle'} wert={protWert.wert} wertStill={protWert.still} offen={auf === 'protokoll'} onClick={klappen('protokoll')} />
         {auf === 'protokoll' && dokListe('protokoll', zuProtokolle, protokolle, protokollZeile)}
         <BuendelZeile titel="Produktausgaben" wert={ausgWert.wert} wertStill={ausgWert.still} offen={auf === 'produktausgabe'} onClick={klappen('produktausgabe')} />
         {auf === 'produktausgabe' && dokListe('produktausgabe', zuAusgaben, ausgaben, ausgabeZeile)}
