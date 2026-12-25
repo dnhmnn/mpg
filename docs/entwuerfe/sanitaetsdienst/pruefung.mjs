@@ -1,5 +1,5 @@
 // Prüflauf des Sanitätsdienst-Hooks gegen ein echtes PocketBase, nur mit erfundenen Daten.
-// Aufruf: node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pfad/zu/pocketbase> <port>
+// Aufruf: node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pfad/zu/pocketbase> <port> [ordner-mit-hooks]
 // Legt immer ein neues Verzeichnis im Temp-Ordner an, startet dort PocketBase mit einer Kopie von pb_hooks, richtet die
 // Sammlungen mit scripts/sanitaet-einrichten.py ein und geht einen ganzen Dienst durch. Zeit vergeht, indem Zeitpunkte
 // direkt in der Datenbank zurückgesetzt werden. Nie gegen den echten Server.
@@ -10,11 +10,11 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const [bin, port] = process.argv.slice(2)
-const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+const [bin, port, hooksOrdner] = process.argv.slice(2)
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'), HOOKS = hooksOrdner || join(REPO, 'pb_hooks')
 const D = mkdtempSync(join(tmpdir(), `sanitaet-${port}-`)), B = `http://127.0.0.1:${port}`
 mkdirSync(join(D, 'mig')); mkdirSync(join(D, 'hooks'))
-for (const f of readdirSync(join(REPO, 'pb_hooks'))) if (f.endsWith('.js')) copyFileSync(join(REPO, 'pb_hooks', f), join(D, 'hooks', f))
+for (const f of readdirSync(HOOKS)) if (f.endsWith('.js')) copyFileSync(join(HOOKS, f), join(D, 'hooks', f))
 execFileSync(bin, ['superuser', 'upsert', 'probe@example.org', 'probe-passwort-123', '--dir', join(D, 'data')], { stdio: 'ignore' })
 const log = openSync(join(D, 'log'), 'w')
 const pb = spawn(bin, ['serve', '--dev=false', '--http', `127.0.0.1:${port}`, '--dir', join(D, 'data'), '--hooksDir', join(D, 'hooks'), '--hooksWatch=false', '--migrationsDir', join(D, 'mig'), '--automigrate=false'], { stdio: ['ignore', log, log], env: { ...process.env, RESPONDA_PUSH_URL: 'http://127.0.0.1:9', RESPONDA_PUSH_GEHEIMNIS: 'g'.repeat(40), RESPONDA_PUSH_SCHLUESSEL: 'B' + 'A'.repeat(86) } })
@@ -246,6 +246,10 @@ r = await j('PATCH', '/api/collections/sanitaet_faelle', { listRule: '' }, su); 
 r = await j('DELETE', '/api/collections/sanitaet_faelle', null, su); T('Sammlung bleibt', r.s >= 400, r)
 r = await j('DELETE', '/api/collections/sanitaet_faelle/truncate', null, su); T('Leeren gesperrt', r.s >= 400 && lesen('SELECT count(*) n FROM sanitaet_faelle')[0].n === 9, r)
 
+for (const [n, q] of [['@collection', '@collection.sanitaet_faelle.name ~ "Muster"'], ['@collection mit Alias', '@collection.sanitaet_faelle:x.vorname ~ "E"'], ['Doku', '@collection.sanitaet_dokus.werte ~ "Dist"']]) {
+  for (const [w, t] of [['Helfer', P.h1.t], ['ohne Anmeldung', undefined]]) { r = await j('GET', `/api/collections/einsaetze/records?filter=${encodeURIComponent(q)}`, null, t); T(`Suchfilter ${n} (${w})`, r.s === 400 && r.g === 'patientenpfad', r) }
+}
+
 // ── Austragen ──
 r = await p('dienstliste/austragen', { id: A2, art: 'normal' }, 'fuehrung'); T('Letzte Leitung bleibt', r.s === 409 && r.g === 'letzte_leitung', r)
 r = await sch(F[3], 'zustaendig', { user_id: P.h3.id, version: zeile(F[3]).version }, 'h3'); T('h3 zuständig', r.s === 200, r)
@@ -268,11 +272,14 @@ r = await g(`faelle/${F[5]}`, 'h1'); T('Nachlauf: fremder Fall nicht', r.s === 4
 r = await g('uebersicht', 'h1'); T('Übersicht nennt Nachlauf', r.s === 200 && r.d.nachlauf.some((n) => n.fall_id === F[3]), r)
 r = await sch(F[4], 'uebernehmen', { version: zeile(F[4]).version }, 'arzt'); T('Ärztliche Leitung übernimmt', r.s === 200, r)
 r = await p(`faelle/${F[4]}/abschliessen`, { version: 0, werte: { diagnose: 'Prellung' }, vorgang: V() }, 'arzt'); T('… und schließt ab', r.s === 200, r)
+const nv = V(), n1 = await p(`faelle/${F[3]}/abschliessen`, { version: 0, vorgang: nv }, 'h1'); r = await p(`faelle/${F[3]}/abschliessen`, { version: 0, vorgang: nv }, 'h1'); T('Abschluss im Nachlauf, Wiederholung bekommt dasselbe', n1.s === 200 && r.s === 200 && r.d.bereits === true && r.d.protokoll_id === n1.d.protokoll_id, r)
+r = await p(`faelle/${F[3]}/abschliessen`, { version: 0, vorgang: nv }, 'h3'); T('… aber nur dieselbe Person', r.s === 403, r)
+r = await g(`faelle/${F[3]}`, 'h1'); T('Nach dem Abschluss zu', r.s === 403, r)
 r = await j('POST', S + 'takt', {}, su); T('Takt vor 24 h: nichts', r.s === 200 && r.d.ueberfuehrt === 0 && r.d.fehler === 0, r)
 sql('UPDATE sanitaet_stellen SET von=?, bis=? WHERE id=?', zeit(-3600), zeit(-37 * 60), SID)
 const vorPat = lesen('SELECT count(*) n FROM patients')[0].n
-r = await j('POST', S + 'takt', {}, su); T('Takt nach 24 h: übernimmt alle offenen', r.s === 200 && r.d.ueberfuehrt === 6 && r.d.beendet === 1 && r.d.fehler === 0, r)
-T('… jedes genau einmal', lesen('SELECT count(*) n FROM patients')[0].n === vorPat + 6 && lesen("SELECT count(*) n FROM sanitaet_faelle WHERE ueberfuehrt_am='' AND stand!='storniert'")[0].n === 0)
+r = await j('POST', S + 'takt', {}, su); T('Takt nach 24 h: übernimmt alle offenen', r.s === 200 && r.d.ueberfuehrt === 5 && r.d.beendet === 1 && r.d.fehler === 0, r)
+T('… jedes genau einmal', lesen('SELECT count(*) n FROM patients')[0].n === vorPat + 5 && lesen("SELECT count(*) n FROM sanitaet_faelle WHERE ueberfuehrt_am='' AND stand!='storniert'")[0].n === 0)
 r = await j('GET', `/api/collections/patients/records/${zeile(F[2]).protokoll_id}`, null, su); T('Server-Protokoll ohne Unterschrift, mit Doku', r.d.absender_status === 'ohne_unterschrift' && r.d.payload.absender.abschluss.name === 'Server' && r.d.payload.diagnose === 'Schürfwunde' && !r.d.payload.signature, r)
 r = await j('POST', S + 'takt', {}, su); T('Takt noch einmal: nichts', r.d.ueberfuehrt === 0 && r.d.beendet === 0, r)
 T('Push: sieben weitere Protokolle, keine weitere Nachricht', schlange('arzt') === 1 && lesen("SELECT count(*) n FROM push_merker WHERE art='protokoll_dienst'")[0].n === 1); T('Kein zweiter Einsatz (Takt)', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
@@ -295,6 +302,22 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); T('Fehler nimmt alles zurück', 
 r = await p(`stellen/${S2}/faelle`, pat, 'h1'); T('Danach geht es wieder', r.s === 200, r); const F9 = r.d.fall.id
 r = await p('dienstliste/austragen', { id: lesen('SELECT id FROM sanitaet_dienstliste WHERE einsatz_id=? AND user_id=?', E2, P.h1.id)[0].id, art: 'normal' }, 'h1'); T('Selbst austragen ohne eigene Fälle', r.s === 200, r)
 r = await g(`faelle/${F9}`, 'h1'); T('Ausgetragen sieht fremden Fall nicht', r.s === 403, r)
+// Der Einsatz ist zu alt, um ihn über die Nummer zu finden: Das Protokoll gehört trotzdem dazu
+r = await p('dienstliste/eintragen', { einsatz_id: E2, user_id: P.h1.id }, 'fuehrung')
+sql('UPDATE einsaetze SET created=?, datum=?, alarm_am=? WHERE id=?', zeit(-90 * 1440), zeit(-90 * 1440), zeit(-90 * 1440), E2)
+await sch(F9, 'beenden', { verbleib: 'gegangen', version: 1 }); r = await p(`faelle/${F9}/abschliessen`, { version: 0, vorgang: V() }, 'h1')
+T('Alter Einsatz: kein zweiter', r.s === 200 && lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3, r)
+r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
+
+// ── Viele Fälle: Zeiten (nur Anzeige) ──
+{
+  const d = db(), sp = d.prepare('PRAGMA table_info(sanitaet_faelle)').all().map((c) => c.name), alt = d.prepare('SELECT * FROM sanitaet_faelle WHERE id=?').get(F10)
+  const ein = d.prepare(`INSERT INTO sanitaet_faelle (${sp.map((c) => '`' + c + '`').join()}) VALUES (${sp.map(() => '?').join()})`)
+  d.exec('BEGIN'); for (let i = 0; i < 499; i++) ein.run(...sp.map((c) => c === 'id' ? V() : c === 'nummer' ? 100 + i : c === 'stand' ? (i % 5 ? 'beendet' : 'wartet') : alt[c])); d.exec('COMMIT'); d.close()
+  const mitte = async (fn, n = 7) => { const z = []; for (let i = 0; i < n; i++) { const t = performance.now(); await fn(); z.push(performance.now() - t) } return Math.round(z.sort((a, b) => a - b)[n >> 1]) }
+  const tafel = () => g(`stellen/${S2}/tafel`, 'h1')
+  console.log(`  500 Fälle: Tafel ${await mitte(tafel)} ms, zehn Geräte zugleich ${await mitte(() => Promise.all(Array.from({ length: 10 }, tafel)), 3)} ms, Schritt ${await mitte(() => sch(F10, 'nachgesehen', {}))} ms, Aufnehmen ${await mitte(() => p(`stellen/${S2}/faelle`, { id: V() }, 'h1'))} ms`)
+}
 await j('PATCH', `/api/collections/organizations/records/${A}`, { is_active: false }, su); r = await g(`stellen/${S2}/tafel`, 'admin'); T('Organisation aus', r.s === 403 && r.g === 'modul', r)
 r = await g('uebersicht', 'supb'); T('Supervisor anderer Organisation sieht nichts', r.s === 200 && r.d.dienste.every((d) => d.einsatz.id === EB), r)
 await new Promise((x) => setTimeout(x, 3500))

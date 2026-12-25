@@ -28,7 +28,9 @@
 //      (Paket 2 der Einsatzdokumentation: Einstellungen, Alarm-Eingang),
 //   9. GET /api/collections/organizations/records?filter=patients_via_organization_id.id != "" ohne Anmeldung liefert
 //      400 MIT grund "patientenpfad" (Filter über Verweise auf Patientendaten, pb_hooks/patientenzugang.pb.js, Punkt 2;
-//      der Hook lehnt vor der Abfrage ab, auch ohne die Sammlungen).
+//      der Hook lehnt vor der Abfrage ab, auch ohne die Sammlungen),
+//  10. GET /api/responda/sanitaet/stand als Superuser nennt die Fassung, ohne Anmeldung 401 MIT grund "nicht_angemeldet"
+//      (Routen aus sanitaet.pb.js geladen, samt sanitaet-server.js und sanitaet-regeln.js).
 // Nie gegen den echten Server: das Verzeichnis ist neu und wird danach gelöscht.
 
 import { spawn, execFileSync } from 'node:child_process'
@@ -133,7 +135,15 @@ else {
                 const vf = await fetch(`${B}/api/collections/organizations/records?filter=${encodeURIComponent('patients_via_organization_id.id != ""')}`)
                 const vfb = await vf.json().catch(() => null)
                 if (vf.status !== 400 || !vfb || vfb.grund !== 'patientenpfad') ende(1, `Verweis-Filter auf Patientendaten: ${vf.status} ${JSON.stringify(vfb)} (patientenzugang.pb.js ohne Punkt 2?)`)
-                else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt, Einsatzdokumentation, FE2-Eingang und die Sperre für Verweis-Filter auf Patientendaten sind geladen.`)
+                else {
+                  const sa = await fetch(`${B}/api/responda/sanitaet/stand`)
+                  const sab = await sa.json().catch(() => null)
+                  const ss = await fetch(`${B}/api/responda/sanitaet/stand`, { headers: { Authorization: token || '' } })
+                  const ssb = await ss.json().catch(() => null)
+                  if (sa.status !== 401 || !sab || sab.grund !== 'nicht_angemeldet') ende(1, `GET /api/responda/sanitaet/stand: ${sa.status} ${JSON.stringify(sab)} (sanitaet.pb.js nicht geladen?)`)
+                  else if (ss.status !== 200 || !ssb || !(ssb.fassung >= 1) || !(ssb.regeln >= 1)) ende(1, `GET /api/responda/sanitaet/stand als Superuser: ${ss.status} ${JSON.stringify(ssb)} (sanitaet-server.js oder sanitaet-regeln.js?)`)
+                  else ende(0, `Rauchprobe bestanden: ${bin} startet mit ${hooks}, Formular-Routen (mit eigenen Formularen), ${ohneCronRoute ? 'Frist-Lauf registriert (von Hand anstoßen geht in dieser Version nicht)' : 'Frist-Lauf'}, Push-Routen, Push-Takt, Einsatzdokumentation, FE2-Eingang, die Sperre für Verweis-Filter auf Patientendaten und der Sanitätsdienst sind geladen.`)
+                }
               }
             }
           }

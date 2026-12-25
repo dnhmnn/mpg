@@ -7,14 +7,15 @@
 #   python3 scripts/sanitaet-einrichten.py anwenden    die neun Sammlungen anlegen oder fehlende Felder ergänzen
 #
 # 1. Prüft, dass der Hook läuft (GET /api/responda/sanitaet/stand als Superuser). Ohne ihn legt „anwenden“ nichts an:
-#    Er sperrt die Sammlungen gegen Löschen und Ändern und führt die Löschfristen aus.
+#    Er sperrt die Sammlungen gegen Löschen und Ändern und führt die Löschfristen aus. Genauso muss der Hook
+#    patientenzugang laufen: Er lehnt Suchfilter ab, die über @collection in die gesperrten Sammlungen schauen.
 # 2. Prüft die Felder von users, einsaetze, patients und organizations, die der Hook liest.
 # 3. Legt die Sammlungen sanitaet_* an. Alle API-Regeln sind und bleiben null (Schloss): Gelesen und geschrieben wird
 #    nur über die Routen des Hooks. Steht dort doch eine Regel, setzt „anwenden“ sie auf null.
 # Ändert keine andere Sammlung und keine vorhandenen Felder; Abweichungen zeigt es nur. Beliebig oft ausführbar.
 # Zeigt nie Namen oder Daten, nur Zahlen. Das Modul muss je Organisation ausdrücklich gebucht sein (freigeschaltet
 # enthält „sanitaetsdienst“, „einsaetze“ und „patienten“); vorher sieht niemand etwas davon.
-import getpass, json, os, sys, urllib.error, urllib.request
+import getpass, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 API = os.environ.get("RESPONDA_API", "https://api.responda.systems").rstrip("/")
 TOKEN = ""
@@ -187,6 +188,11 @@ def main():
     hook = isinstance(f, int) and not isinstance(f, bool) and f >= FASSUNG
     if hook: ok("läuft (Fassung " + str(f) + ", Rechnung " + str(d.get("regeln")) + ")")
     else: warn(f"antwortet {s} (404 heißt: nicht geladen). Erst kopieren: sanitaet.pb.js, sanitaet-server.js, sanitaet-regeln.js und die mitgeänderten Hooks aus der Anleitung, dann PocketBase neu starten.")
+    s, d = anfrage("GET", "/api/collections/organizations/records?perPage=1&filter=" + urllib.parse.quote('@collection.sanitaet_faelle.id != ""'), mit_token=False)
+    schutz = s == 400 and isinstance(d, dict) and d.get("grund") == "patientenpfad"
+    if schutz: ok("patientenzugang.pb.js lehnt Suchfilter auf Patientendaten ab")
+    else: warn(f"Der Schutz vor Suchfiltern auf Patientendaten fehlt (Antwort {s}). Erst kopieren: patientenzugang.pb.js und patientenzugang-regeln.js, dann PocketBase neu starten.")
+    hook = hook and schutz
 
     print("\n2. Felder, die der Hook liest")
     vollstaendig = True
@@ -197,7 +203,7 @@ def main():
         else: ok(name + ": " + ", ".join(felder) + " da")
 
     print("\n3. Sammlungen")
-    if anwenden and not hook: warn("Nichts angelegt: Zuerst muss der Hook laufen.")
+    if anwenden and not hook: warn("Nichts angelegt: Zuerst müssen beide Hooks aus Schritt 1 laufen.")
     fertig = all([einrichten(name, anwenden and hook) for name in FELDER])
 
     print("\n4. Organisationen")

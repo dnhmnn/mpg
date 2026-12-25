@@ -229,6 +229,25 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
   409 bei Fall, Platz und Doku, genau ein Protokoll, Bildschirm nur Tafel, kein Name im Log); Probelauf mit 30
   erfundenen Fällen, 3 Geräten und 1 Bildschirm.
 
+### 7.2 Server (P4), gebaut am 25.12.2026
+
+- `pb_hooks/sanitaet.pb.js` (Wege, Sperren, Takt), `sanitaet-server.js` (Lesen und Schreiben), Skript
+  `scripts/sanitaet-einrichten.py`, Prüflauf `pruefung.mjs` in diesem Ordner. Sammlungen, Fristen und Einrichten:
+  `docs/pocketbase-regeln.md`, „Sanitätsdienst: Sammlungen und Routen“.
+- Beim Bauen festgelegt (Owner kann es ändern):
+  - Jede Änderung am Fall nennt die Fassung, die das Gerät kennt. Ist sie veraltet, kommt 409 mit dem gespeicherten Stand.
+    Ausnahmen, weil sie nichts überschreiben: „Nachgesehen“, Notiz und ohne Netz erfasste Einschätzungen.
+  - Jeder Vorgang trägt eine Kennung vom Gerät: Eine Wiederholung nach verlorener Antwort zählt einmal.
+  - Öffnen der Doku steht eigens im Zugriffsprotokoll, weil das Formular den Namen enthält.
+  - PIN für den Namen am Bildschirm: 4 bis 8 Ziffern, 5 falsche Eingaben sperren 15 min. Kopplungs-Code: 8 Zeichen,
+    10 min, einmal; höchstens 6 Bildschirme je Stelle.
+  - Den Zugang entziehen nur Führung und Leitung; die Leitung der Stelle trägt normal aus.
+  - Übernimmt der Server ein Protokoll, steht es bei den übrigen offenen zum Gegenzeichnen, ohne Unterschrift.
+- Für P9: Die Statistik braucht Zeiten und Stufen, bevor die Arbeitsdaten nach 30 Tagen gehen. Entweder vorher
+  Zahlen ohne Personenbezug speichern oder aus `payload.sanitaetsdienst` der Protokolle rechnen.
+- Für P6: Eintrag des Moduls in `src/lib/freigabe.ts`, Buchung in der App. Das Zugriffsprotokoll eines Falls lässt sich in der
+  App nur ansehen, solange es den Fall gibt (30 Tage); danach nur noch für den Superuser.
+
 ## 8. Fragen und Antworten
 
 F1 Dienstliste (entschieden). F2 Führung sieht die Tafel, Name und Doku nur mit eigenem Eintrag; Supervisor nie

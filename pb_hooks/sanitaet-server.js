@@ -892,12 +892,15 @@ function protokollAnlegen(y, o) {
 
 function fallAbschliessen(x) {
   return imTx(x, function (y) {
-    const o = fallOeffnen(y)
-    if (o.f) return o
-    const l = o.l, f = l.fall
+    // Vor der Frage nach dem Zugang: Im Nachlauf endet er mit dem Abschluss. Kommt die Antwort nicht an und das Gerät
+    // fragt noch einmal, soll dieselbe Person ihr „abgeschlossen“ bekommen und keine Ablehnung.
+    const l = lageZumFall(y, pfad(x, "id"))
+    if (!l) return { f: NICHT_GEFUNDEN }
+    const f = l.fall
     const v = vorgang(y, x.body, { fall_id: f.id, stelle_id: f.stelle_id })
+    if (!v.f && v.bereits && f.ueberfuehrt_am) return gut(y, { protokoll_id: f.protokoll_id, bereits: true })
+    if (!x.R.darfFall(l.zugang, f.id)) return { f: keinRecht(x, l, "Diesen Fall kannst du nicht öffnen.") }
     if (v.f) return v
-    if (v.bereits && f.ueberfuehrt_am) return gut(y, { protokoll_id: f.protokoll_id, bereits: true })
     const r = x.R.abschlussPruefen(f, l.zugang, x.k.person.id)
     if (!r.ok) return { f: ausRechnung(r) }
     const sig = x.R.signaturPruefen(x.body.signature)

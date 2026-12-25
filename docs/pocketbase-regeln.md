@@ -3542,3 +3542,63 @@ Bremse je Schlüssel, Bremse für falsche Schlüssel), Probealarm (nur Superviso
 echten Einsatzes belegt, Liste mit Funkrufnamen nur Supervisor, in der Route markiert, Eintrag markiert, bleibt Probe,
 „Einsätze verwalten“ allein löscht mit Einträgen nicht, Leitung löscht samt bestätigtem Eintrag und Entwurf, Route
 löscht keinen echten Einsatz und keinen fremden, Supervisor löscht samt ausgefüllter Probe-Fahrt).
+
+## Sanitätsdienst: Sammlungen und Routen
+
+Stand 25.12.2026, Paket P4 (`docs/entwuerfe/sanitaetsdienst/plan.md`, 7.2). Vor dem ersten echten Dienst müssen P5 bis P8
+fertig, die Medizinprodukte-Frage fachkundig geklärt und Zahlen und Texte von der ärztlichen Leitung bestätigt sein.
+
+Neun Sammlungen `sanitaet_*`, alle vom Typ **Base**, **alle API-Regeln gesperrt** (Schloss, `null`). Gelesen und
+geschrieben wird nur über die Routen `/api/responda/sanitaet/*`; jede Anfrage rechnet den Zugang neu. Der Hook lehnt
+Anlegen, Ändern und Löschen über die API ab, auch als Superuser, und lässt keine Regel öffnen.
+
+| Sammlung | Inhalt | Wie lange |
+|---|---|---|
+| `sanitaet_einstellungen` | Ziele und Takte (gültiger Stand und Entwurf), PIN des Bildschirms als Hash | bleibt |
+| `sanitaet_standorte` | Vorlagen der Plätze; archivieren statt löschen | bleibt |
+| `sanitaet_stellen` | Behandlungsstelle eines Einsatzes | bleibt; ohne Einsatz und Fälle ein Jahr |
+| `sanitaet_dienstliste` | Wer im Dienst steht (Zugang zu Patienten) | ein Jahr |
+| `sanitaet_faelle`, `sanitaet_dokus`, Verlauf je Fall | Patienten während des Dienstes | 30 Tage nach dem Protokoll oder Storno |
+| `sanitaet_verlauf` (ohne Fall) | Stelle, Dienstliste, Bildschirm; unveränderlich | ein Jahr |
+| `sanitaet_zugriffe` | Wer einen Fall geöffnet oder einen Namen aufgedeckt hat; unveränderlich | ein Jahr |
+| `sanitaet_bildschirme` | Gekoppelte Bildschirme; Code und Schlüssel nur als Hash | ein Jahr |
+
+Das Protokoll entsteht beim Abschluss in `patients`, spätestens 24 h nach dem Ende des Dienstes durch den Takt
+(`sanitaet_takt`, alle 10 Minuten; dann ohne Unterschrift, Vermerk „nicht abgeschlossen“). `payload.sanitaetsdienst`
+(Einsatz, Stelle, Fallnummer, Stufen, Verlauf) setzt nur der Server; die Klinik unter `/p/:code` bekommt ihn nicht.
+
+### Einrichten (erst wenn das Paket auf `main` ist)
+
+1. Hooks kopieren, alle zusammen: `sanitaet.pb.js`, `sanitaet-server.js`, `sanitaet-regeln.js`, dazu die mitgeänderten
+   `einsatz-regeln.js`, `einsatzdoku-server.js`, `formular-regeln.js`, `patientenzugang.pb.js`,
+   `patientenzugang-regeln.js`, `push-regeln.js`, `push-versand.js`. `einsatzdoku-regeln.js` muss schon da sein.
+   Danach `systemctl restart pocketbase`.
+2. `python3 scripts/sanitaet-einrichten.py` zeigt, was fehlt; `… anwenden` legt die Sammlungen an. Ohne den Hook und ohne
+   den Schutz vor Suchfiltern (`patientenzugang.pb.js`) legt es nichts an.
+3. Das Modul je Organisation buchen: `organizations.freigeschaltet` enthält `sanitaetsdienst`, `einsaetze` und
+   `patienten`. „Nichts eingetragen“ heißt hier, anders als bei den übrigen Modulen, **nicht** frei. Die Buchung in der
+   App kommt mit P6.
+
+Rücknahme: das Modul bei den Organisationen herausnehmen; dann sieht niemand mehr etwas, der Takt schließt offene
+Protokolle weiter ab. Den Hook erst entfernen, wenn kein Dienst mehr läuft und keine Protokolle offen sind
+(`sanitaet_faelle` ohne Eintrag mit leerem `ueberfuehrt_am`, der nicht storniert ist); sonst entsteht ihr Protokoll nicht,
+und die Löschfristen laufen nicht.
+
+PocketBase darf nicht mit `--dev` laufen: Dann schreibt es jede Datenbankanweisung samt Namen ins Log.
+
+### Was der Hook an anderen Stellen sperrt
+
+- **Einsatz** (`einsaetze`): Solange eine Behandlungsstelle offen ist, bleiben Nummer, Status, Herkunft und Organisation;
+  löschen geht nicht, solange dort ein Patient steht, also bis 30 Tage nach dem letzten Protokoll. Beides auch für den
+  Superuser. Eine geänderte Nummer geht auf die Stelle über.
+- **Protokolle aus dem Dienst** gehören über die Kennung zum Einsatz, nicht über die Nummer; sie legen nie einen zweiten an.
+- **Push** „Neues Patientenprotokoll“: je Behandlungsstelle und Stunde höchstens eine, ohne Namen und ohne Stelle.
+
+### Geprüft
+
+`node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` richtet ein leeres PocketBase ein und geht einen
+Dienst mit erfundenen Daten durch: 195 Prüfungen, bestanden auf 0.23.4 und 0.40.5 (die ersten 185 auch auf 0.28.4).
+Darin: ohne Zugang, angefragt, abgelehnt, ausgetragen, entzogen, fremde Organisation, Modul aus, Probealarm; Nachlauf;
+zwei Geräte auf einen Platz; veralteter Stand bei Fall, Plätzen und Doku; dreimal Abschließen, ein Protokoll; Übernahme nach
+24 h; Löschfristen; Bildschirm ohne Namen, PIN-Sperre; Suchfilter; Rücknahme bei Fehlern; Log ohne Namen. 15 absichtlich
+eingebaute Fehler fand er. Mit 500 Fällen (0.23.4, Testrechner) antwortet die Tafel in rund 0,2 s.
