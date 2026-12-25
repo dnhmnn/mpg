@@ -69,6 +69,14 @@ export function sanitaetFaelle(anzahl: number, saat = 4711): Fall[] {
     dazu('endeAendern', stellen[0], zeit(1), zugang, jetzt)
     dazu('endeHinweis', stellen[0], faelle, jetzt)
     dazu('plaetzeAendern', plaetze, plaetze.slice(1), faelle, '@neueId')
+    dazu('fallAnsicht', { ...f, stelle_id: STELLEN[0], nummer: 1 }, plaetze, faelle, W, jetzt)
+    dazu('notieren', f, { ...body, text: body.verbleib_text }, wer, jetzt)
+    dazu('bildschirmGilt', { bildschirm: { id: 'b', organization_id: ORG, einsatz_id: EINSATZ, stelle_id: STELLEN[0], name: '', status: aus(['gekoppelt', 'gekoppelt', 'wartet']) }, stelle: stellen[0], einsatz, modul: z() < 0.9, faelle, jetzt })
+    const doku = { name: aus(['', 'Muster']), hf: aus(['', '80']), gebdatum: aus(['', '1990-01-01']), einsatz_nr: 'x', signature: 'y' }
+    dazu('protokollWerte', { werte: doku, vorbelegt: { vorname: 'Erika', name: 'Mustermann', alter_wert: '34' }, einsatzNummer: ' S  1 ', signature: aus(['', 'data:image/png;base64,AA']) })
+    dazu('dokuWertePruefen', aus([doku, null, []]))
+    dazu('sanitaetSchluessel', { fall: f, stelle: stellen[0], verlauf: [{ art: 'notiz', am: zeit(1), person_name: 'Kim', text: 'ruhig' }], geschrieben: [{ id: 'x', name: 'Kim', am: '' }], abschluss: { art: 'server', am: zeit(1), ohneVerbleib: z() < 0.5 } })
+    dazu('codeSauber', aus(['abcd-efgh', 'ABCDEFG0', 'xy']))
     if (e) {
       dazu('eintragen', { body, ziel: person, zielName: 'Jonas', bisher: aus([null, e]), person, zugang, jetzt })
       dazu('austragen', { eintrag: e, art: aus(['normal', 'entzogen']), liste: eintraege, faelle, stelleOffen: z() < 0.5, person, zugang, jetzt })

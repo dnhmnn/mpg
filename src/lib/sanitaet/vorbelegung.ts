@@ -35,13 +35,13 @@ export function vorbelegungAus(f: Partial<SanFall>, einsatz: { nummer: string })
  * Schlüssel, die keine Dokumentation sind: die gesperrte Einsatznummer, der Name des Absenders (belegt das Formular mit
  * dem Konto vor) und was nur der Server setzt (wie SERVER_SCHLUESSEL in pb_hooks/formular-regeln.js).
  */
-const VERWALTUNG = ['einsatz_nr', 'unterschrift', 'protokoll_version', 'absender', 'frist', 'abgesendet', 'eingang_sha256', 'aenderungen', 'sanitaetsdienst']
+export const VERWALTUNG = ['einsatz_nr', 'unterschrift', 'protokoll_version', 'absender', 'frist', 'abgesendet', 'eingang_sha256', 'aenderungen', 'sanitaetsdienst']
 
-function leer(v: unknown): boolean {
+export function leererWert(v: unknown): boolean {
   if (v === null || v === undefined || v === false) return true
   if (typeof v === 'string') return einzeilig(v) === ''
-  if (Array.isArray(v)) return v.every(leer)
-  if (typeof v === 'object') return Object.keys(v).every(k => leer((v as Record<string, unknown>)[k]))
+  if (Array.isArray(v)) return v.every(leererWert)
+  if (typeof v === 'object') return Object.keys(v).every(k => leererWert((v as Record<string, unknown>)[k]))
   return false
 }
 
@@ -59,7 +59,7 @@ export function dokuLeer(werte: unknown, vorbelegt: FormularWerte = {}): boolean
   if (typeof o !== 'object' || Array.isArray(o)) return false
   for (const k of Object.keys(o)) {
     const v = (o as FormularWerte)[k]
-    if (VERWALTUNG.indexOf(k) >= 0 || leer(v)) continue
+    if (VERWALTUNG.indexOf(k) >= 0 || leererWert(v)) continue
     if (Object.prototype.hasOwnProperty.call(vorbelegt, k) && txt(v) !== '' && txt(v) === txt(vorbelegt[k])) continue
     return false
   }

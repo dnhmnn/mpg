@@ -52,6 +52,15 @@ export const GRENZEN = {
   BEREICHE_MAX: 12,
   ALTER_JAHRE_MAX: 130,
   ALTER_MONATE_MAX: 36,
+  /** Code zum Koppeln eines Bildschirms */
+  CODE_MIN: 10,
+  BILDSCHIRME_MAX: 6,
+  PIN_VERSUCHE: 5,
+  PIN_SPERRE_MIN: 15,
+  /** Zeichen im JSON; zusammen unter 1 MB, der Grenze eines JSON-Felds in PocketBase */
+  DOKU_ZEICHEN: 300000,
+  SIGNATUR_ZEICHEN: 200000,
+  VERLAUF_ZEICHEN: 200000,
 } as const
 
 export const LAENGEN = {
@@ -198,6 +207,7 @@ export interface SanFall {
   storno_grund?: string
   /** Protokoll in patients angelegt */
   ueberfuehrt_am?: string
+  protokoll_id?: string
 }
 
 export interface Zeiten {

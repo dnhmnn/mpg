@@ -17,6 +17,9 @@ export * from './fall'
 export * from './aehnlich'
 export * from './vorbelegung'
 export * from './aufbewahrung'
+export * from './ansicht'
+export * from './bildschirm'
+export * from './protokoll'
 
 /** Fassung dieser Rechnung (der Hook meldet sie, damit App und Server erkennbar zusammenpassen) */
 export const FASSUNG = 1

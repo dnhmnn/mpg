@@ -734,6 +734,71 @@ describe('Aufbewahrung', () => {
   })
 })
 
+describe('Ansicht, Bildschirm, Protokoll (Server-Teil)', () => {
+  const f = fall({ name: 'Mustermann', vorname: 'Erika', initialen: 'E. M.', alter_wert: '34', alter_einheit: 'jahre', stufe: 'gelb', beschwerde: 'Sturz', kennzeichen: 'A-17' })
+  it('die Ansicht eines Falls nennt nie den Namen, nur dass es einen gibt', () => {
+    const a = S.fallAnsicht(f, PLAETZE, [f], W, JETZT)
+    expect(JSON.stringify(a)).not.toMatch(/Mustermann|Erika/)
+    expect([a.hat_name, a.kurz, a.alter_wert, a.stelle_id]).toEqual([true, 'E. M.', '34', STELLE])
+    expect(S.fallAnsicht(fall(), PLAETZE, [], W, JETZT).hat_name).toBe(false)
+  })
+  it('der Bildschirm sieht keine offenen Protokolle von Leuten, die weg sind', () => {
+    const weg = fall({ stand: 'beendet', beendet_am: pb(JETZT) })
+    const t = S.tafel(stelle(), [f, weg], W, JETZT)
+    expect([t.protokollOffen.length, S.tafelFuerBildschirm(t).protokollOffen.length, S.tafelFuerBildschirm(t).wartebereich.length]).toEqual([1, 0, 1])
+  })
+  it('Code und PIN', () => {
+    expect([S.codeSauber(' abcd-efgh '), S.codeSauber('ABCD-EFG'), S.codeSauber('ABCD-EFG0'), S.codeSauber(null), S.codeText('ABCDEFGH')]).toEqual(['ABCDEFGH', '', '', '', 'ABCD-EFGH'])
+    expect(['1234', '12345678', '123', '12a4', 1234].map(S.pinSauber)).toEqual(['1234', '12345678', '', '', '1234'])
+    const b = { id: id('bild'), organization_id: ORG, einsatz_id: EINSATZ, stelle_id: STELLE, name: 'Zelt', status: 'wartet' as const, code_bis: pb(JETZT) }
+    expect([S.codeGilt(b, JETZT), S.codeGilt(b, JETZT + 1), S.codeGilt({ ...b, status: 'gekoppelt' }, JETZT), S.codeGilt({ ...b, code_bis: '' }, JETZT), S.codeGilt(null, JETZT)]).toEqual([true, false, false, false, false])
+  })
+  it('der Bildschirm gilt genau so lange wie der Dienst seiner Stelle', () => {
+    const b = { id: id('bild'), organization_id: ORG, einsatz_id: EINSATZ, stelle_id: STELLE, name: 'Zelt', status: 'gekoppelt' as const }
+    const g = (x: Partial<Parameters<typeof S.bildschirmGilt>[0]> = {}) => grund(S.bildschirmGilt({ bildschirm: b, stelle: stelle(), einsatz, modul: true, faelle: [], jetzt: JETZT, ...x }))
+    expect(g()).toBe('ok')
+    expect([g({ bildschirm: { ...b, status: 'getrennt' } }), g({ modul: false }), g({ stelle: stelle({ id: id('andere') }) }), g({ stelle: stelle({ organization_id: ANDERE }) }), g({ einsatz: { ...einsatz, herkunft: 'probe' } }), g({ stelle: null })]).toEqual(Array(6).fill('getrennt'))
+    expect([g({ stelle: stelle({ status: 'beendet' }) }), g({ einsatz: { ...einsatz, status: 'abgeschlossen' } }), g({ jetzt: BIS + 61 * MINUTE }), g({ jetzt: BIS + 61 * MINUTE, faelle: [f] }), g({ jetzt: BIS + 13 * STUNDE, faelle: [f] })]).toEqual(['beendet', 'beendet', 'beendet', 'ok', 'beendet'])
+  })
+  it('Notiz: nur Verlauf, nie am Fall; leer und zu lang abgelehnt', () => {
+    const n = S.notieren(f, { text: ' ruhiger\r\nschläft ' }, LENA, JETZT)
+    expect(n.ok && n.setzen).toEqual({ fall: {}, verlauf: { art: 'notiz', am: pb(JETZT), person_id: LENA.id, person_name: 'Lena Berger', text: 'ruhiger\nschläft' } })
+    expect([grund(S.notieren(f, { text: ' ' }, LENA, JETZT)), grund(S.notieren(f, { text: 'x'.repeat(501) }, LENA, JETZT)), grund(S.notieren({ ...f, ueberfuehrt_am: pb(JETZT) }, { text: 'x' }, LENA, JETZT))]).toEqual(['text', 'text', 'abgeschlossen'])
+  })
+  it('Zwischenstand der Doku: ohne Nummer, Unterschrift und Server-Schlüssel', () => {
+    const r = S.dokuWertePruefen(JSON.parse('{"hf":"80","einsatz_nr":"fremd","unterschrift":"x","signature":"y","absender":{"status":"bestaetigt"},"sanitaetsdienst":{},"frist":"z","__proto__":{"a":1}}'))
+    expect(r.ok && r.setzen).toEqual({ hf: '80' })
+    expect([grund(S.dokuWertePruefen([])), grund(S.dokuWertePruefen('x')), grund(S.dokuWertePruefen({ a: 'x'.repeat(300001) }))]).toEqual(['werte', 'werte', 'zu_gross'])
+  })
+  it('ergänzt nur, was leer blieb, und mischt nie Name oder Alter aus zwei Quellen', () => {
+    const v = S.vorbelegungAus(f, { nummer: 'S 1' })
+    expect(S.werteErgaenzen({}, v)).toMatchObject({ name: 'Mustermann', vorname: 'Erika', alter_wert: '34', einsatz_datum: T })
+    expect(S.werteErgaenzen({ name: 'Muster', gebdatum: '1990-01-01' }, v)).toEqual({ name: 'Muster', gebdatum: '1990-01-01', einsatz_datum: T, zeit_ankunft_patient: '14:30' })
+  })
+  it('Inhalt des Protokolls: Nummer vom Einsatz, Fassung, Unterschrift nur aus dem Abschluss', () => {
+    const w = S.protokollWerte({ werte: { hf: '80', einsatz_nr: 'fremd', signature: 'alt', absender: 1 }, vorbelegt: {}, einsatzNummer: ' S  2027-14 ' })
+    expect(w).toEqual({ hf: '80', einsatz_nr: 'S 2027-14', protokoll_version: 2 })
+    expect(S.protokollWerte({ werte: {}, vorbelegt: {}, einsatzNummer: '1', signature: 'data:image/png;base64,AA' }).signature).toBe('data:image/png;base64,AA')
+    expect([grund(S.signaturPruefen('')), grund(S.signaturPruefen('data:image/png;base64,AA')), grund(S.signaturPruefen('javascript:1')), grund(S.signaturPruefen('data:text/html,x'))]).toEqual(['ok', 'ok', 'signatur', 'signatur'])
+    expect([S.protokollTitel({ vorname: 'Erika', name: 'Mustermann' }, 4), S.protokollTitel({ einsatz_nr: 'S 1' }, 4), S.protokollTitel({}, 4)]).toEqual(['Patientendoku: Erika Mustermann', 'Patientendoku: Einsatz S 1, Nr. 4', 'Patientendoku: Nr. 4'])
+  })
+  it('Server-Schlüssel: Verlauf, Schreibende, Verbleib; nie der Name des Patienten; zu lang wird vorn gekürzt', () => {
+    const verlauf = [{ art: 'aufnahme', am: pb(VON), person_id: LENA.id, person_name: LENA.name, nach: 'Dringend · gelb' }, { art: 'notiz', am: pb(JETZT), person_id: KIM.id, person_name: KIM.name, text: 'ruhig' }]
+    const geschrieben = S.geschriebenDazu(S.geschriebenDazu('[]', LENA, pb(VON)), KIM, pb(JETZT))
+    const x = S.sanitaetSchluessel({ fall: { ...f, stand: 'beendet', verbleib: 'entlassen' }, stelle: stelle(), verlauf, geschrieben, abschluss: { art: 'person', am: pb(JETZT) } })
+    expect(x).toMatchObject({ einsatz_id: EINSATZ, stelle: 'UHS Marktplatz', stufe_text: 'Dringend · gelb', verbleib: 'Entlassen', abschluss: 'person', geschrieben: [{ name: 'Lena Berger' }, { name: 'Kim Muster' }] })
+    expect((x.verlauf as unknown[])[1]).toEqual({ art: 'notiz', am: pb(JETZT), wer: 'Kim Muster', text: 'ruhig' })
+    expect(JSON.stringify(x)).not.toMatch(/Mustermann|Erika/)
+    const lang = S.sanitaetSchluessel({ fall: f, stelle: stelle(), verlauf: Array.from({ length: 600 }, () => ({ ...verlauf[1], text: 'x'.repeat(500) })), geschrieben: [], abschluss: { art: 'server', am: '', ohneVerbleib: true } })
+    expect(JSON.stringify(lang).length).toBeLessThan(210000)
+    expect((lang.verlauf as unknown[]).length + (lang.verlauf_gekuerzt as number)).toBe(600)
+    expect(lang.ohne_verbleib).toBe(true)
+  })
+  it('wer zweimal schreibt, steht einmal da, mit dem letzten Mal', () => {
+    expect(S.geschriebenDazu(S.geschriebenDazu(S.geschriebenDazu(null, LENA, 'a'), KIM, 'b'), LENA, 'c')).toEqual([{ id: KIM.id, name: 'Kim Muster', am: 'b' }, { id: LENA.id, name: 'Lena Berger', am: 'c' }])
+  })
+})
+
 describe('Grundsätze in den Quellen', () => {
   const ordner = new URL('../sanitaet/', import.meta.url)
   const quellen = readdirSync(ordner).filter(n => n.endsWith('.ts')).map(n => [n, readFileSync(new URL(n, ordner), 'utf8')] as const)

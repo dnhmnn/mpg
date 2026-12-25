@@ -43,6 +43,8 @@ var server_exports = {};
 __export(server_exports, {
   ANWESEND: () => ANWESEND,
   BESTAETIGT_ALS: () => BESTAETIGT_ALS,
+  CODE_LAENGE: () => CODE_LAENGE,
+  CODE_ZEICHEN: () => CODE_ZEICHEN,
   FASSUNG: () => FASSUNG,
   FELDER: () => FELDER,
   GRENZEN: () => GRENZEN,
@@ -51,6 +53,7 @@ __export(server_exports, {
   LISTEN_STATUS: () => LISTEN_STATUS,
   MODUL_BRAUCHT: () => MODUL_BRAUCHT,
   MODUL_ID: () => MODUL_ID,
+  NICHT_ABGESCHLOSSEN: () => NICHT_ABGESCHLOSSEN,
   OHNE_STUFE: () => OHNE_STUFE,
   PLATZ_ARTEN: () => PLATZ_ARTEN,
   ROLLEN: () => ROLLEN,
@@ -59,6 +62,7 @@ __export(server_exports, {
   STUFEN: () => STUFEN,
   STUFEN_IDS: () => STUFEN_IDS,
   VERBLEIB: () => VERBLEIB,
+  VERWALTUNG: () => VERWALTUNG,
   ablehnen: () => ablehnen,
   abschlussPruefen: () => abschlussPruefen,
   abschlussUebernehmen: () => abschlussUebernehmen,
@@ -79,12 +83,18 @@ __export(server_exports, {
   belegung: () => belegung,
   bestaetigt: () => bestaetigt,
   bestaetigtAls: () => bestaetigtAls,
+  bildschirmGilt: () => bildschirmGilt,
+  bildschirmName: () => bildschirmName,
+  codeGilt: () => codeGilt,
+  codeSauber: () => codeSauber,
+  codeText: () => codeText,
   darfAbschliessen: () => darfAbschliessen,
   darfFall: () => darfFall,
   darfStandorte: () => darfStandorte,
   darfZiele: () => darfZiele,
   dauerText: () => dauerText,
   dokuLeer: () => dokuLeer,
+  dokuWertePruefen: () => dokuWertePruefen,
   einschaetzen: () => einschaetzen,
   einstellungenLesen: () => einstellungenLesen,
   einstellungenSpeichern: () => einstellungenSpeichern,
@@ -94,11 +104,14 @@ __export(server_exports, {
   endeHinweis: () => endeHinweis,
   erinnerung: () => erinnerung,
   faelligTexte: () => faelligTexte,
+  fallAnsicht: () => fallAnsicht,
   fehlend: () => fehlend,
+  geschriebenDazu: () => geschriebenDazu,
   initialenAus: () => initialenAus,
   initialenSauber: () => initialenSauber,
   istAnwesend: () => istAnwesend,
   leereWerte: () => leereWerte,
+  leererWert: () => leererWert,
   minderjaehrig: () => minderjaehrig,
   modulGebucht: () => modulGebucht,
   nachgesehen: () => nachgesehen,
@@ -106,17 +119,23 @@ __export(server_exports, {
   nachweisLoeschbar: () => nachweisLoeschbar,
   naechsteNummer: () => naechsteNummer,
   nameFuerBildschirm: () => nameFuerBildschirm,
+  notieren: () => notieren,
   offeneZugeordnete: () => offeneZugeordnete,
   ohneEinschaetzung: () => ohneEinschaetzung,
   personAus: () => personAus,
+  pinSauber: () => pinSauber,
   plaetzeAendern: () => plaetzeAendern,
   plaetzeKopieren: () => plaetzeKopieren,
   plaetzeLesen: () => plaetzeLesen,
   plaetzePruefen: () => plaetzePruefen,
   platzArtName: () => platzArtName,
   platzPruefen: () => platzPruefen,
+  protokollTitel: () => protokollTitel,
+  protokollWerte: () => protokollWerte,
   rolleAendern: () => rolleAendern,
   rolleVon: () => rolleVon,
+  sanitaetSchluessel: () => sanitaetSchluessel,
+  signaturPruefen: () => signaturPruefen,
   standAendern: () => standAendern,
   standName: () => standName,
   stelleBeenden: () => stelleBeenden,
@@ -130,14 +149,17 @@ __export(server_exports, {
   stufeText: () => stufeText,
   stufeWort: () => stufeWort,
   tafel: () => tafel,
+  tafelFuerBildschirm: () => tafelFuerBildschirm,
   tafelZeile: () => tafelZeile,
   verbleibInfo: () => verbleibInfo,
   verbleibPruefen: () => verbleibPruefen,
+  verlaufKurz: () => verlaufKurz,
   verlegen: () => verlegen,
   vieleZugleich: () => vieleZugleich,
   vorbelegungAus: () => vorbelegungAus,
   wartendeSortiert: () => wartendeSortiert,
   wartezeit: () => wartezeit,
+  werteErgaenzen: () => werteErgaenzen,
   wertePruefen: () => wertePruefen,
   zielStand: () => zielStand,
   zuUeberfuehren: () => zuUeberfuehren,
@@ -191,7 +213,16 @@ var GRENZEN = {
   PLAETZE_MAX: 80,
   BEREICHE_MAX: 12,
   ALTER_JAHRE_MAX: 130,
-  ALTER_MONATE_MAX: 36
+  ALTER_MONATE_MAX: 36,
+  /** Code zum Koppeln eines Bildschirms */
+  CODE_MIN: 10,
+  BILDSCHIRME_MAX: 6,
+  PIN_VERSUCHE: 5,
+  PIN_SPERRE_MIN: 15,
+  /** Zeichen im JSON; zusammen unter 1 MB, der Grenze eines JSON-Felds in PocketBase */
+  DOKU_ZEICHEN: 3e5,
+  SIGNATUR_ZEICHEN: 2e5,
+  VERLAUF_ZEICHEN: 2e5
 };
 var LAENGEN = {
   STELLE: 80,
@@ -226,6 +257,45 @@ var ROLLEN = ["helfer", "leitung"];
 var LISTEN_STATUS = ["angefragt", "aktiv", "abgelehnt", "ausgetragen", "entzogen"];
 var BESTAETIGT_ALS = ["fuehrung", "admin", "leitung"];
 
+// src/lib/einsatzdoku/typen.ts
+var LAENGEN2 = {
+  NUMMER: 60,
+  STICHWORT: 60,
+  BEMERKUNG: 300,
+  PRUEF_GRUND: 300,
+  PERSON_NAME: 200,
+  ZWECK: 120,
+  FAHRT_BEMERKUNG: 500,
+  KM_HINWEIS: 200,
+  KORREKTUR_GRUND: 200,
+  FAHRZEUG_NAME: 40,
+  FUNKRUFNAME: 60,
+  KENNZEICHEN: 15,
+  STANDORT: 120,
+  FAHRZEUG_BEMERKUNG: 300,
+  MANGEL_MIN: 3,
+  MANGEL_MAX: 1e3,
+  MANGEL_NOTIZ: 1e3,
+  STRASSE: 120,
+  HAUSNUMMER: 15,
+  PLZ: 10,
+  ORT: 80,
+  ORTSTEIL: 80,
+  OBJEKT: 120,
+  ORT_ZUSATZ: 200,
+  ADRESSE_ALT: 500,
+  LAGE: 4e3,
+  MASSNAHMEN: 4e3,
+  /** Name eines Standorts der Standortprüfung */
+  GEO_NAME: 60,
+  /** Stichwort aus FE2 am Einsatz */
+  ALARM_STICHWORT: 200,
+  /** Ein Fahrzeug aus FE2 als Text */
+  ALARM_FAHRZEUG: 60,
+  /** Schlüssel des FE2-Eingangs (Zeichen) */
+  SCHLUESSEL: 32
+};
+
 // src/lib/einsatzdoku/text.ts
 var LEERRAUM = /[ \t\n\r\f\v\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+/g;
 function txt(x) {
@@ -242,6 +312,9 @@ function mehrzeilig(x) {
 }
 function wahr(x) {
   return x === true || x === "true";
+}
+function nummerSauber(roh) {
+  return einzeilig(roh).slice(0, LAENGEN2.NUMMER).trim();
 }
 function kennungOk(x, leerErlaubt = false) {
   const s = txt(x);
@@ -488,8 +561,8 @@ function einstellungenSpeichern(bisher, body, wer, jetzt) {
   const w = wertePruefen(hat(o, "werte") ? o.werte : null);
   if (w.ok === false) return w;
   if (o.bestaetigen !== true) return { ok: true, setzen: { gueltig: bisher.gueltig, entwurf: w.setzen } };
-  const leer2 = fehlend(w.setzen);
-  if (leer2.length) return { ok: false, grund: "unvollstaendig", fehler: `Zum Bestätigen fehlt noch: ${leer2.join(", ")}.` };
+  const leer = fehlend(w.setzen);
+  if (leer.length) return { ok: false, grund: "unvollstaendig", fehler: `Zum Bestätigen fehlt noch: ${leer.join(", ")}.` };
   return {
     ok: true,
     setzen: { gueltig: { werte: w.setzen, bestaetigt_von: wer.id, bestaetigt_name: einzeilig(wer.name).slice(0, LAENGEN.PERSON_NAME), bestaetigt_am: pbZeit(jetzt) }, entwurf: null }
@@ -1436,6 +1509,16 @@ function ankunftGrenze(f, jetzt) {
   const an2 = ankunftMs(f);
   return an2 !== null && an2 < grenze ? an2 : grenze;
 }
+function notieren(f, body, wer, jetzt) {
+  const zu = offen(f);
+  if (zu) return zu;
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const text = mehrzeilig(body.text);
+  if (!text) return nein3("text", "Bitte etwas eintragen.");
+  if (text.length > LAENGEN.NOTIZ) return nein3("text", `Eine Notiz hat höchstens ${LAENGEN.NOTIZ} Zeichen.`);
+  return { ok: true, setzen: { fall: {}, verlauf: eintrag("notiz", a.setzen.am, wer, __spreadValues({ text }, a.setzen.nachgetragen ? { nachgetragen: true } : {})) } };
+}
 function beenden(f, body, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
@@ -1517,11 +1600,11 @@ function vorbelegungAus(f, einsatz) {
   return w;
 }
 var VERWALTUNG = ["einsatz_nr", "unterschrift", "protokoll_version", "absender", "frist", "abgesendet", "eingang_sha256", "aenderungen", "sanitaetsdienst"];
-function leer(v) {
+function leererWert(v) {
   if (v === null || v === void 0 || v === false) return true;
   if (typeof v === "string") return einzeilig(v) === "";
-  if (Array.isArray(v)) return v.every(leer);
-  if (typeof v === "object") return Object.keys(v).every((k) => leer(v[k]));
+  if (Array.isArray(v)) return v.every(leererWert);
+  if (typeof v === "object") return Object.keys(v).every((k) => leererWert(v[k]));
   return false;
 }
 function dokuLeer(werte, vorbelegt = {}) {
@@ -1538,7 +1621,7 @@ function dokuLeer(werte, vorbelegt = {}) {
   if (typeof o !== "object" || Array.isArray(o)) return false;
   for (const k of Object.keys(o)) {
     const v = o[k];
-    if (VERWALTUNG.indexOf(k) >= 0 || leer(v)) continue;
+    if (VERWALTUNG.indexOf(k) >= 0 || leererWert(v)) continue;
     if (Object.prototype.hasOwnProperty.call(vorbelegt, k) && txt(v) !== "" && txt(v) === txt(vorbelegt[k])) continue;
     return false;
   }
@@ -1572,6 +1655,178 @@ function zugriffSchreiben(art, letzter, jetzt) {
   const t = zeitMs(letzter);
   return t === null || t > jetzt || jetzt - t >= GRENZEN.ZUGRIFF_FENSTER_MIN * MINUTE;
 }
+
+// src/lib/sanitaet/ansicht.ts
+function fallAnsicht(f, plaetze, alle, w, jetzt) {
+  return __spreadProps(__spreadValues({}, tafelZeile(f, plaetze, alle, w, jetzt)), {
+    stelle_id: f.stelle_id,
+    hat_name: einzeilig(f.name) !== "" || einzeilig(f.vorname) !== "",
+    unbekannt: f.unbekannt === true,
+    alter_wert: txt(f.alter_wert),
+    alter_einheit: f.alter_einheit || "",
+    alter_geschaetzt: f.alter_geschaetzt === true,
+    platz_id: txt(f.platz_id),
+    erfasst_am: txt(f.erfasst_am),
+    ankunft_angegeben: txt(f.ankunft_angegeben),
+    eingeschaetzt_am: txt(f.eingeschaetzt_am),
+    letzte_sichtung_am: txt(f.letzte_sichtung_am),
+    letzte_sichtung_von: txt(f.letzte_sichtung_von),
+    behandlung_ab: txt(f.behandlung_ab),
+    zustaendig_id: txt(f.zustaendig),
+    abschluss_durch: txt(f.abschluss_durch),
+    beendet_am: txt(f.beendet_am),
+    verbleib: txt(f.verbleib),
+    verbleib_an: txt(f.verbleib_an),
+    verbleib_text: txt(f.verbleib_text),
+    storniert_am: txt(f.storniert_am),
+    storno_grund: txt(f.storno_grund),
+    ueberfuehrt_am: txt(f.ueberfuehrt_am)
+  });
+}
+function tafelFuerBildschirm(t) {
+  return __spreadProps(__spreadValues({}, t), { protokollOffen: [] });
+}
+function verlaufKurz(v) {
+  const aus = { art: txt(v.art), am: txt(v.am), wer: txt(v.person_name) };
+  if (txt(v.von) !== "") aus.von = txt(v.von);
+  if (txt(v.nach) !== "") aus.nach = txt(v.nach);
+  if (txt(v.text) !== "") aus.text = txt(v.text);
+  if (v.nachgetragen === true) aus.nachgetragen = true;
+  return aus;
+}
+
+// src/lib/sanitaet/bildschirm.ts
+var CODE_ZEICHEN = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+var CODE_LAENGE = 8;
+function codeSauber(x) {
+  const s = txt(x).toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  if (s.length !== CODE_LAENGE) return "";
+  for (let i = 0; i < s.length; i++) if (CODE_ZEICHEN.indexOf(s.charAt(i)) < 0) return "";
+  return s;
+}
+function codeText(code) {
+  return code.slice(0, 4) + "-" + code.slice(4);
+}
+function pinSauber(x) {
+  const s = einzeilig(x);
+  return /^[0-9]{4,8}$/.test(s) ? s : "";
+}
+function bildschirmName(x) {
+  return einzeilig(x).slice(0, LAENGEN.STELLE) || "Bildschirm";
+}
+function bildschirmGilt(o) {
+  const { bildschirm: b, stelle: s, einsatz: e } = o;
+  const nein4 = (grund, fehler) => ({ ok: false, grund, fehler });
+  if (!b || b.status !== "gekoppelt") return nein4("getrennt", "Dieser Bildschirm ist nicht gekoppelt.");
+  if (!o.modul || !s || !e || s.id !== b.stelle_id || s.einsatz_id !== e.id || s.organization_id !== b.organization_id || e.organization_id !== b.organization_id || istProbe(e)) {
+    return nein4("getrennt", "Dieser Bildschirm ist nicht gekoppelt.");
+  }
+  if (e.status !== "aktiv" || !stelleOffen(s, o.faelle, o.jetzt)) return nein4("beendet", "Der Dienst ist beendet.");
+  return { ok: true, setzen: {} };
+}
+function codeGilt(b, jetzt) {
+  const bis = b ? zeitMs(b.code_bis) : null;
+  return !!b && b.status === "wartet" && bis !== null && jetzt <= bis;
+}
+
+// src/lib/protokoll.ts
+var NEUE_FASSUNG = 2;
+
+// src/lib/sanitaet/protokoll.ts
+var GESPERRT = [...VERWALTUNG, "signature"];
+function dokuWertePruefen(roh) {
+  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return { ok: false, grund: "werte", fehler: "Die Angaben sind nicht lesbar." };
+  const w = {};
+  for (const k of Object.keys(roh)) {
+    if (k === "__proto__" || GESPERRT.indexOf(k) >= 0) continue;
+    w[k] = roh[k];
+  }
+  if (JSON.stringify(w).length > GRENZEN.DOKU_ZEICHEN) return { ok: false, grund: "zu_gross", fehler: "Das Protokoll ist zu groß zum Speichern." };
+  return { ok: true, setzen: w };
+}
+function signaturPruefen(roh) {
+  const s = txt(roh);
+  if (s === "") return { ok: true, setzen: { signature: "" } };
+  if (!/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(s) || s.length > GRENZEN.SIGNATUR_ZEICHEN) return { ok: false, grund: "signatur", fehler: "Die Unterschrift ist nicht lesbar. Bitte noch einmal unterschreiben." };
+  return { ok: true, setzen: { signature: s } };
+}
+var ZUSAMMEN = [["name", "vorname"], ["gebdatum", "gebdatum_geschaetzt", "alter_wert", "alter_einheit", "alter_geschaetzt"], ["einsatz_datum"], ["zeit_ankunft_patient"]];
+function werteErgaenzen(werte, vorbelegt) {
+  const aus = __spreadValues({}, werte);
+  for (const gruppe of ZUSAMMEN) {
+    if (gruppe.some((k) => !leererWert(werte[k]))) continue;
+    for (const k of gruppe) if (!leererWert(vorbelegt[k])) aus[k] = vorbelegt[k];
+  }
+  return aus;
+}
+function protokollTitel(w, nummer) {
+  const name = [einzeilig(w.vorname), einzeilig(w.name)].filter(Boolean).join(" ");
+  if (name) return `Patientendoku: ${name}`;
+  const nr2 = einzeilig(w.einsatz_nr);
+  return `Patientendoku: ${nr2 ? "Einsatz " + nr2 + ", " : ""}Nr. ${nummer}`;
+}
+function geschriebenDazu(bisher, wer, am) {
+  let l = bisher;
+  if (typeof l === "string") {
+    try {
+      l = JSON.parse(l);
+    } catch (e) {
+      l = [];
+    }
+  }
+  const aus = [];
+  for (const x of Array.isArray(l) ? l : []) {
+    if (x && typeof x === "object" && txt(x.id) !== "" && txt(x.id) !== wer.id) aus.push({ id: txt(x.id), name: txt(x.name), am: txt(x.am) });
+  }
+  return [...aus, { id: wer.id, name: einzeilig(wer.name), am }];
+}
+function sanitaetSchluessel(o) {
+  const { fall: f } = o;
+  const v = verbleibInfo(f.verbleib);
+  const verlauf = [];
+  let zeichen = 0;
+  for (let i = o.verlauf.length - 1; i >= 0; i--) {
+    const x = verlaufKurz(o.verlauf[i]);
+    zeichen += JSON.stringify(x).length;
+    if (zeichen > GRENZEN.VERLAUF_ZEICHEN) break;
+    verlauf.unshift(x);
+  }
+  const aus = {
+    fall_id: f.id,
+    einsatz_id: f.einsatz_id,
+    stelle_id: o.stelle.id,
+    stelle: o.stelle.name,
+    nummer: f.nummer,
+    kennzeichen: txt(f.kennzeichen),
+    alter: alterText(f),
+    beschwerde: txt(f.beschwerde),
+    stufe: stufeLesen(f.stufe),
+    stufe_text: stufeText(f.stufe),
+    erfasst_am: txt(f.erfasst_am),
+    ankunft_angegeben: txt(f.ankunft_angegeben),
+    behandlung_ab: txt(f.behandlung_ab),
+    beendet_am: txt(f.beendet_am),
+    verbleib: v ? v.name : "",
+    verbleib_an: txt(f.verbleib_an),
+    verbleib_text: txt(f.verbleib_text),
+    abschluss: o.abschluss.art,
+    abschluss_am: o.abschluss.am,
+    geschrieben: o.geschrieben.map((g) => ({ name: g.name, am: g.am })),
+    verlauf
+  };
+  if (o.abschluss.ohneVerbleib) aus.ohne_verbleib = true;
+  if (verlauf.length < o.verlauf.length) aus.verlauf_gekuerzt = o.verlauf.length - verlauf.length;
+  return aus;
+}
+function protokollWerte(o) {
+  const aus = werteErgaenzen(o.werte, o.vorbelegt);
+  for (const k of GESPERRT) delete aus[k];
+  aus.einsatz_nr = nummerSauber(o.einsatzNummer);
+  aus.protokoll_version = NEUE_FASSUNG;
+  if (txt(o.signature) !== "") aus.signature = txt(o.signature);
+  return aus;
+}
+var NICHT_ABGESCHLOSSEN = "Nicht abgeschlossen. 24 Stunden nach dem Ende des Dienstes vom Server übernommen.";
 
 // src/lib/sanitaet/server.ts
 var FASSUNG = 1;

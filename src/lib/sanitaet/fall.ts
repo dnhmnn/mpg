@@ -7,7 +7,7 @@
 // Ohne Netz (P8) schickt die App Aufnahme, Einschätzung und Nachsehen später nach, mit `am` = wann es war. Ein
 // nachgetragenes Ereignis kommt immer in den Verlauf, ändert aber nie einen neueren Stand.
 
-import { einzeilig, hat, txt, wahr } from '../einsatzdoku/text'
+import { einzeilig, hat, mehrzeilig, txt, wahr } from '../einsatzdoku/text'
 import type { Setzen } from '../einsatzdoku/typen'
 import { MINUTE, pbZeit, STUNDE, zeitMs } from '../einsatzdoku/zeit'
 import { initialenAus, initialenSauber, standName } from './anzeige'
@@ -261,6 +261,18 @@ function ankunftGrenze(f: SanFall, jetzt: number): number {
   const grenze = (zeitMs(f.erfasst_am) ?? jetzt) - GRENZEN.ANKUNFT_RUECK_H * STUNDE
   const an = ankunftMs(f)
   return an !== null && an < grenze ? an : grenze
+}
+
+/** Notiz im Verlauf (Beobachtung, Absprache), auch nach dem Beenden. Sie lässt sich nicht ändern, nur ergänzen. */
+export function notieren(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
+  const zu = offen(f)
+  if (zu) return zu
+  const a = amLesen(body.am, jetzt)
+  if (a.ok === false) return a
+  const text = mehrzeilig(body.text)
+  if (!text) return nein('text', 'Bitte etwas eintragen.')
+  if (text.length > LAENGEN.NOTIZ) return nein('text', `Eine Notiz hat höchstens ${LAENGEN.NOTIZ} Zeichen.`)
+  return { ok: true, setzen: { fall: {}, verlauf: eintrag('notiz', a.setzen.am, wer, { text, ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }) } }
 }
 
 /** Beenden mit Verbleib. Der Platz ist danach frei. */
