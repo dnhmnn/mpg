@@ -1,0 +1,305 @@
+// Prüflauf des Sanitätsdienst-Hooks gegen ein echtes PocketBase, nur mit erfundenen Daten.
+// Aufruf: node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pfad/zu/pocketbase> <port>
+// Legt immer ein neues Verzeichnis im Temp-Ordner an, startet dort PocketBase mit einer Kopie von pb_hooks, richtet die
+// Sammlungen mit scripts/sanitaet-einrichten.py ein und geht einen ganzen Dienst durch. Zeit vergeht, indem Zeitpunkte
+// direkt in der Datenbank zurückgesetzt werden. Nie gegen den echten Server.
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, copyFileSync, readdirSync, readFileSync, openSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const [bin, port] = process.argv.slice(2)
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
+const D = mkdtempSync(join(tmpdir(), `sanitaet-${port}-`)), B = `http://127.0.0.1:${port}`
+mkdirSync(join(D, 'mig')); mkdirSync(join(D, 'hooks'))
+for (const f of readdirSync(join(REPO, 'pb_hooks'))) if (f.endsWith('.js')) copyFileSync(join(REPO, 'pb_hooks', f), join(D, 'hooks', f))
+execFileSync(bin, ['superuser', 'upsert', 'probe@example.org', 'probe-passwort-123', '--dir', join(D, 'data')], { stdio: 'ignore' })
+const log = openSync(join(D, 'log'), 'w')
+const pb = spawn(bin, ['serve', '--dev=false', '--http', `127.0.0.1:${port}`, '--dir', join(D, 'data'), '--hooksDir', join(D, 'hooks'), '--hooksWatch=false', '--migrationsDir', join(D, 'mig'), '--automigrate=false'], { stdio: ['ignore', log, log], env: { ...process.env, RESPONDA_PUSH_URL: 'http://127.0.0.1:9', RESPONDA_PUSH_GEHEIMNIS: 'g'.repeat(40), RESPONDA_PUSH_SCHLUESSEL: 'B' + 'A'.repeat(86) } })
+process.on('exit', () => pb.kill())
+for (let i = 0; i < 200; i++) { try { if ((await fetch(B + '/api/health')).ok) break } catch { /* startet */ } await new Promise((r) => setTimeout(r, 100)) }
+
+const j = async (m, u, b, t) => {
+  const r = await fetch(B + u, { method: m, headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: t } : {}) }, body: b ? JSON.stringify(b) : undefined })
+  const x = await r.text(); let d; try { d = JSON.parse(x) } catch { d = x }
+  return { s: r.status, d, g: d && d.grund, x }
+}
+let gut = 0; const schlecht = []
+const T = (name, ok, r) => { if (ok) gut++; else { schlecht.push(name); console.log('FEHLT', name, r ? `${r.s} ${String(r.x).slice(0, 260)}` : '') } }
+const S = '/api/responda/sanitaet/'
+const db = () => new DatabaseSync(join(D, 'data', 'data.db'))
+const sql = (q, ...p) => { const d = db(); try { d.exec('PRAGMA busy_timeout=5000'); return d.prepare(q).run(...p) } finally { d.close() } }
+const lesen = (q, ...p) => { const d = db(); try { return d.prepare(q).all(...p) } finally { d.close() } }
+const zeit = (min) => new Date(Date.now() + min * 60000).toISOString().replace('T', ' ')
+const V = () => Array.from({ length: 15 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('')
+
+const su = (await j('POST', '/api/collections/_superusers/auth-with-password', { identity: 'probe@example.org', password: 'probe-passwort-123' })).d.token
+const txt = (n) => ({ name: n, type: 'text', max: 5000 }), js = (n) => ({ name: n, type: 'json', maxSize: 2000000 }), dt = (n) => ({ name: n, type: 'date' }), bo = (n) => ({ name: n, type: 'bool' })
+const AUTO = [{ name: 'created', type: 'autodate', onCreate: true }, { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true }]
+const sammlung = async (name, fields) => { const r = await j('POST', '/api/collections', { name, type: 'base', fields: [...fields, ...AUTO], listRule: '@request.auth.id != ""', viewRule: '@request.auth.id != ""', createRule: '@request.auth.id != ""', updateRule: '@request.auth.id != ""', deleteRule: '@request.auth.id != ""' }, su); if (r.s !== 200) console.log('Sammlung', name, r.s, r.x) }
+const u = (await j('GET', '/api/collections/users', null, su)).d
+await j('PATCH', '/api/collections/users', { fields: [...u.fields.filter((f) => f.name !== 'name'), txt('name'), txt('organization_id'), txt('role'), bo('supervisor'), bo('disabled'), dt('expires_at'), js('permissions'), js('temp_permissions'), js('zusatzrollen'), js('push_einstellungen')] }, su)
+await sammlung('organizations', [txt('org_name'), txt('org_code'), js('freigeschaltet'), js('form_config'), bo('is_active'), js('push_anlaesse')])
+await sammlung('push_geraete', ['user_id', 'organization_id', 'endpoint', 'endpoint_hash', 'p256dh', 'auth', 'geraet'].map(txt).concat(dt('gemeldet_am')))
+await sammlung('push_warteschlange', ['user_id', 'organization_id', 'anlass', 'schluessel', 'grund', 'lauf', 'buendel'].map(txt).concat(js('kontext'), dt('faellig_am'), { name: 'versuche', type: 'number' }))
+await sammlung('push_merker', ['schluessel', 'art', 'organization_id'].map(txt).concat(js('wert'), dt('bis')))
+await j('PATCH', '/api/collections/push_merker', { indexes: ['CREATE UNIQUE INDEX idx_pm ON push_merker (schluessel)'] }, su)
+await sammlung('einsaetze', [txt('unit'), txt('keyword'), txt('adresse'), txt('datum'), txt('status'), txt('organization_id'), txt('alamos_id'), txt('herkunft'), dt('alarm_am'), dt('ende_am'), js('verknuepfungen'), js('organisationen')])
+await sammlung('patients', [txt('organization_id'), txt('title'), txt('status'), js('payload'), txt('absender_status')])
+await sammlung('einsatz_personen', [txt('einsatz_id'), txt('user_id'), txt('rolle'), txt('organization_id'), txt('user_name')])
+
+const org = async (name, frei) => (await j('POST', '/api/collections/organizations/records', { org_name: name, org_code: V().slice(0, 6), freigeschaltet: frei, is_active: true }, su)).d.id
+const A = await org('Feuerwehr Musterstadt', ['sanitaetsdienst', 'einsaetze', 'patienten']), Bo = await org('Feuerwehr Beispielhausen', ['sanitaetsdienst', 'einsaetze', 'patienten']), C = await org('Ohne Modul', ['einsaetze', 'patienten'])
+const P = {}
+const person = async (k, name, o, rest) => {
+  const mail = `${k}@example.org`
+  const r = await j('POST', '/api/collections/users/records', { email: mail, password: 'geheim-12345', passwordConfirm: 'geheim-12345', name, organization_id: o, role: 'benutzer', permissions: { dashboard: true }, verified: true, ...rest }, su)
+  const a = await j('POST', '/api/collections/users/auth-with-password', { identity: mail, password: 'geheim-12345' })
+  P[k] = { id: r.d.id, t: a.d.token, name }
+}
+await Promise.all([
+  person('admin', 'Lena Berger', A, { role: 'admin' }), person('fuehrung', 'Jonas Weber', A, { permissions: { dashboard: true, einsaetze: true } }),
+  person('arzt', 'Kim Muster', A, { permissions: { dashboard: true, patienten: true } }), person('h1', 'Anna Beispiel', A), person('h2', 'Ben Beispiel', A), person('h3', 'Cem Beispiel', A), person('h4', 'Dana Beispiel', A),
+  person('leitstelle', 'Emil Beispiel', A), person('teil', 'Tom Teilnehmer', A, { role: 'teilnehmer' }), person('aus', 'Alt Konto', A, { disabled: true }),
+  person('fremd', 'Fritz Fremd', Bo, { role: 'admin' }), person('ohne', 'Olga Ohne', C, { role: 'admin' }), person('sup', 'Sven Super', A, { supervisor: true }), person('supb', 'Sina Super', Bo, { supervisor: true }),
+])
+// Zwei Geräte, der Push-Dienst antwortet nicht: Jede Nachricht landet einmal je Person in der Warteschlange
+for (const k of ['arzt', 'admin']) await j('POST', '/api/collections/push_geraete/records', { user_id: P[k].id, organization_id: A, endpoint: `https://web.push.apple.com/${k}`, endpoint_hash: k, p256dh: 'B' + 'A'.repeat(86), auth: 'A'.repeat(22), geraet: 'Probe' }, su)
+const schlange = (k) => lesen("SELECT count(*) n FROM push_warteschlange WHERE anlass='protokoll_neu' AND user_id=?", P[k].id)[0].n
+const einsatz = async (o, unit, rest) => (await j('POST', '/api/collections/einsaetze/records', { unit, keyword: 'Stadtfest Musterstadt', status: 'aktiv', organization_id: o, herkunft: 'hand', datum: '2026-12-20', alarm_am: zeit(-300), ...rest }, su)).d.id
+const E1 = await einsatz(A, 'SAN-26-0001'), E2 = await einsatz(A, 'SAN-26-0002'), EP = await einsatz(A, 'PROBE-1', { herkunft: 'probe' }), EB = await einsatz(Bo, 'B-1')
+const g = (p, wer) => j('GET', S + p, null, wer && P[wer].t), p = (pf, b, wer) => j('POST', S + pf, b || {}, wer && P[wer].t)
+
+// ── Vor dem Einrichten ──
+let r = await g('stand'); T('Stand ohne Anmeldung 401', r.s === 401 && r.g === 'nicht_angemeldet', r)
+r = await g('stand', 'admin'); T('Stand als Mitglied 403', r.s === 403, r)
+r = await g('uebersicht', 'h1'); T('Nicht eingerichtet 503', r.s === 503 && r.g === 'nicht_eingerichtet', r)
+const skript = (...a) => { try { return execFileSync('python3', [join(REPO, 'scripts/sanitaet-einrichten.py'), ...a], { input: 'probe@example.org\nprobe-passwort-123\n', env: { ...process.env, RESPONDA_API: B, no_proxy: '*', PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['pipe', 'pipe', 'ignore'], detached: true }).toString() } catch (e) { return String(e.stdout || e) } }
+let s = skript(); T('Skript nur ansehen ändert nichts', /würde angelegt/.test(s) && !/GEÄNDERT/.test(s)); r = await j('GET', '/api/collections/sanitaet_faelle', null, su); T('… wirklich nichts', r.s === 404, r)
+s = skript('anwenden'); T('Skript legt neun an', (s.match(/angelegt \(gesperrt\)/g) || []).length === 9 && !/ACHTUNG/.test(s)); if (/ACHTUNG/.test(s)) console.log(s)
+s = skript('anwenden'); T('Skript zweimal: nichts zu tun', !/GEÄNDERT/.test(s) && /Fertig\./.test(s)); if (/GEÄNDERT|ACHTUNG/.test(s)) console.log(s)
+
+// ── Wer überhaupt ──
+r = await g('uebersicht'); T('Übersicht ohne Anmeldung', r.s === 401, r)
+for (const [k, grund] of [['teil', 'konto'], ['ohne', 'modul']]) { r = await g('uebersicht', k); T('Übersicht ' + k, r.s === 403 && r.g === grund, r) }
+r = await g('uebersicht', 'h1'); T('Übersicht Helfer leer', r.s === 200 && r.d.dienste.length === 0 && r.d.person.darf_ziele === false, r)
+r = await g('uebersicht', 'fuehrung'); T('Übersicht Führung sieht Einsätze ohne Probe', r.s === 200 && r.d.dienste.length === 2, r)
+
+// ── Einstellungen ──
+r = await p('stellen', { einsatz_id: E1, name: 'UHS Marktplatz', bis: zeit(300), plaetze: [] }, 'fuehrung'); T('Stelle ohne bestätigte Ziele', r.s >= 400 && r.s < 500, r); const ohneZiele = r.g
+const zahlen = { ziel: { rot: 0, orange: 10, gelb: 30, gruen: 90, blau: 120 }, takt: { rot: 5, orange: 10, gelb: 30, gruen: 60, blau: 120 }, erst: 10, behandlung: 30, beobachtung: 15, manv: 3, manv_text: 'Leitung rufen' }
+r = await p('einstellungen', { werte: zahlen, bestaetigen: true, version: 0 }, 'h1'); T('Einstellungen Helfer', r.s === 403, r)
+r = await p('einstellungen', { werte: { ...zahlen, erst: '' }, bestaetigen: true, version: 0 }, 'arzt'); T('Einstellungen unvollständig', r.s === 400 && r.g === 'unvollstaendig', r)
+r = await p('einstellungen', { werte: zahlen, bestaetigen: true, version: 0 }, 'arzt'); T('Einstellungen bestätigt', r.s === 200 && r.d.gueltig.bestaetigt_name === 'Kim Muster' && r.d.version === 1, r)
+r = await p('einstellungen', { werte: zahlen, bestaetigen: false, version: 0 }, 'admin'); T('Einstellungen alte Fassung 409', r.s === 409 && r.g === 'version' && r.d.version === 1, r)
+r = await p('einstellungen/pin', { pin: '12' }, 'admin'); T('PIN zu kurz', r.s === 400, r)
+r = await p('einstellungen/pin', { pin: '2580' }, 'admin'); T('PIN gesetzt', r.s === 200 && r.d.pin === true, r)
+r = await g('einstellungen', 'admin'); T('Einstellungen ohne PIN-Werte', r.s === 200 && r.d.pin === true && !/hash|salz|2580/.test(r.x), r)
+
+// ── Standorte ──
+const PL = [1, 2, 3].map((n) => ({ name: 'Liege ' + n, bereich: 'Zelt 1', art: 'liege' }))
+r = await p('standorte', { name: 'Marktplatz', plaetze: PL }, 'h1'); T('Standort Helfer', r.s === 403, r)
+r = await p('standorte', { name: 'Marktplatz', plaetze: PL }, 'fuehrung'); const SO = r.d.standort; T('Standort angelegt', r.s === 200 && SO.plaetze.length === 3, r)
+r = await p('standorte', { name: 'marktplatz', plaetze: PL }, 'fuehrung'); T('Standort doppelt', r.g === 'name_doppelt', r)
+r = await p('standorte', { id: SO.id, name: 'Marktplatz', plaetze: PL, version: 9 }, 'fuehrung'); T('Standort alte Fassung', r.s === 409, r)
+r = await p('standorte', { id: SO.id, name: 'X', plaetze: PL, version: 1 }, 'fremd'); T('Standort fremd 404', r.s === 404, r)
+
+// ── Stelle eröffnen ──
+const st = { einsatz_id: E1, name: 'UHS Marktplatz', bis: zeit(300), standort_id: SO.id }
+r = await p('stellen', st, 'h1'); T('Stelle Helfer', r.s === 403, r)
+r = await p('stellen', st, 'fremd'); T('Stelle fremder Einsatz 404', r.s === 404 && r.g === 'einsatz', r)
+r = await p('stellen', { ...st, einsatz_id: EP }, 'fuehrung'); T('Stelle Probealarm', r.s >= 400 && r.g === 'probe', r)
+const SID = V()
+r = await p('stellen', { ...st, id: SID }, 'fuehrung'); T('Stelle eröffnet, Plätze kopiert', r.s === 200 && r.d.stelle.id === SID && r.d.stelle.plaetze.length === 3 && r.d.stelle.plaetze[0].id !== SO.plaetze[0].id, r); const ST = r.d.stelle
+r = await p('stellen', { ...st, id: SID }, 'fuehrung'); T('Stelle Wiederholung', r.s === 200 && r.d.bereits === true, r)
+
+// ── Dienstliste ──
+r = await p(`stellen/${SID}/faelle`, {}, 'h1'); T('Aufnehmen ohne Eintrag', r.s === 403 && r.g === 'nicht_eingetragen', r)
+r = await p('dienstliste/anfragen', { einsatz_id: E1 }, 'h1'); T('Anfrage', r.s === 200 && r.d.eintrag.status === 'angefragt', r); const A1 = r.d.eintrag.id
+r = await p(`stellen/${SID}/faelle`, {}, 'h1'); T('Aufnehmen angefragt', r.g === 'angefragt', r)
+r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P.h1.id }, 'h1'); T('Sich selbst bestätigen', r.s === 403, r)
+r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P.h1.id }, 'fuehrung'); T('Bestätigt', r.s === 200 && r.d.eintrag.id === A1 && r.d.eintrag.status === 'aktiv', r)
+r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P.h2.id, rolle: 'leitung' }, 'fuehrung'); T('Leitung der Stelle', r.s === 200 && r.d.eintrag.rolle === 'leitung', r); const A2 = r.d.eintrag.id
+r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P.h3.id }, 'h2'); T('Leitung der Stelle trägt Helfer ein', r.s === 200, r); const A3 = r.d.eintrag.id
+r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P.h4.id, rolle: 'leitung' }, 'h2'); T('… ernennt keine Leitung', r.s === 403, r)
+r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P.h4.id, wirksam_ab: zeit(120) }, 'h2'); T('Erst später', r.s === 200, r)
+r = await p(`stellen/${SID}/faelle`, {}, 'h4'); T('Noch nicht wirksam', r.g === 'noch_nicht', r)
+for (const [k, n] of [['fremd', 'fremde Person'], ['teil', 'Teilnehmende'], ['aus', 'gesperrtes Konto']]) { r = await p('dienstliste/eintragen', { einsatz_id: E1, user_id: P[k].id }, 'fuehrung'); T('Eintragen: ' + n, r.s >= 400 && r.s < 500, r) }
+r = await p('dienstliste/anfragen', { einsatz_id: E1 }, 'leitstelle'); r = await p('dienstliste/ablehnen', { id: r.d.eintrag.id }, 'h2'); T('Abgelehnt', r.s === 200 && r.d.eintrag.status === 'abgelehnt', r)
+r = await g(`stellen/${SID}/tafel`, 'leitstelle'); T('Abgelehnt sieht nichts', r.s === 403 && r.g === 'abgelehnt', r)
+r = await g(`einsatz/${E1}/personen`, 'h1'); T('Personen nur für Bestätigende', r.s === 403, r)
+r = await g(`einsatz/${E1}/personen`, 'h2'); T('Personen ohne Teilnehmende, Gesperrte, E-Mail', r.s === 200 && !/Teilnehmer|Alt Konto|Fremd|@/.test(r.x), r)
+r = await g(`einsatz/${E1}`, 'h1'); T('Helfer sieht nur Aktive', r.s === 200 && r.d.dienstliste.every((e) => e.status === 'aktiv') && !('bestaetigt_von' in r.d.dienstliste[0]), r)
+r = await p('dienstliste/anfragen', { einsatz_id: EB }, 'h1'); T('Anfrage fremder Einsatz', r.s === 404, r)
+
+// ── Fälle ──
+const fall = async (b, wer = 'h1') => { const x = await p(`stellen/${SID}/faelle`, { id: V(), ...b }, wer); return x }
+const F1 = V(), pat = { name: 'Mustermann', vorname: 'Erika', alter_wert: '34', alter_einheit: 'jahre', beschwerde: 'Umgeknickt' }
+r = await p(`stellen/${SID}/faelle`, { id: F1, ...pat }, 'h1'); T('Fall Nr. 1 ohne Stufe', r.s === 200 && r.d.fall.nummer === 1 && r.d.fall.stufe === '' && !/Mustermann/.test(r.x), r)
+r = await p(`stellen/${SID}/faelle`, { id: F1, ...pat }, 'h1'); T('Fall Wiederholung', r.d.bereits === true && lesen('SELECT count(*) n FROM sanitaet_faelle')[0].n === 1, r)
+r = await p(`stellen/${SID}/faelle`, { id: F1 }, 'h3'); T('Fremde Kennung', r.s === 409 && r.g === 'kennung' && !/Mustermann/.test(r.x), r)
+const viele = await Promise.all(Array.from({ length: 8 }, () => fall({}, 'h3'))); T('Acht gleichzeitig: Nummern 2 bis 9', viele.every((x) => x.s === 200) && viele.map((x) => x.d.fall.nummer).sort((a, b) => a - b).join() === '2,3,4,5,6,7,8,9', viele.find((x) => x.s !== 200))
+T('Viele zugleich einmal im Verlauf', lesen("SELECT count(*) n FROM sanitaet_verlauf WHERE art='viele_zugleich'")[0].n === 1)
+r = await p(`stellen/${SID}/aehnlich`, pat, 'h1'); T('Ähnlicher Fall ohne Namen', r.s === 200 && r.d.aehnlich.length === 1 && !/Mustermann|Erika/.test(r.x), r)
+const F = viele.map((x) => x.d.fall.id)
+const sch = (f, a, b, wer = 'h1') => p(`faelle/${f}/${a}`, b, wer)
+r = await sch(F1, 'einschaetzen', { stufe: 'gelb' }); T('Einschätzen ohne Fassung 409', r.s === 409 && r.g === 'version' && r.d.fall.version === 1, r)
+const vg = V()
+r = await sch(F1, 'einschaetzen', { stufe: 'gelb', version: 1, vorgang: vg }); T('Einschätzen', r.s === 200 && r.d.fall.stufe === 'gelb' && r.d.fall.version === 2, r)
+r = await sch(F1, 'einschaetzen', { stufe: 'gelb', version: 1, vorgang: vg }); T('Einschätzen Wiederholung', r.s === 200 && r.d.bereits === true && r.d.fall.version === 2, r)
+r = await sch(F1, 'einschaetzen', { stufe: 'gelb', version: 2, vorgang: vg }, 'h3'); T('Fremder Vorgang', r.s === 409 && r.g === 'vorgang', r)
+r = await sch(F1, 'einschaetzen', { stufe: 'lila', version: 2 }); T('Unbekannte Stufe', r.s === 400, r)
+r = await sch(F1, 'quatsch', {}); T('Unbekannter Schritt 404', r.s === 404, r)
+const [L1, L2] = ST.plaetze
+const beide = await Promise.all([sch(F1, 'platz', { platz_id: L1.id, version: 2 }), sch(F[0], 'platz', { platz_id: L1.id, version: 1 }, 'h3')]); T('Zwei auf einen Platz: einer gewinnt', beide.map((x) => x.s).sort().join() === '200,409' && beide.find((x) => x.s === 409).g === 'platz_belegt', beide.find((x) => x.s >= 400))
+if (beide[0].s !== 200) { await sch(F[0], 'platz', { platz_id: '', version: 2 }, 'h3'); r = await sch(F1, 'platz', { platz_id: L1.id, version: 2 }) }
+r = await p(`stellen/${SID}/plaetze`, { plaetze: ST.plaetze.slice(1), version: 1 }, 'h2'); T('Belegter Platz bleibt', r.g === 'platz_belegt', r)
+r = await p(`stellen/${SID}/plaetze`, { plaetze: ST.plaetze, version: 1 }, 'h1'); T('Plätze ändert kein Helfer', r.s === 403, r)
+r = await p(`stellen/${SID}/plaetze`, { plaetze: [...ST.plaetze, { name: 'Stuhl', bereich: 'Zelt 1', art: 'stuhl' }], version: 1 }, 'h2'); T('Platz dazu', r.s === 200 && r.d.stelle.plaetze.length === 4 && r.d.stelle.plaetze[0].id === L1.id, r)
+r = await sch(F1, 'zustaendig', { user_id: P.leitstelle.id, version: 3 }); T('Zuständig nur im Dienst', r.s === 400 && r.g === 'ziel', r)
+r = await sch(F1, 'zustaendig', { user_id: P.h1.id, version: 3 }); T('Zuständig', r.s === 200, r)
+r = await sch(F1, 'stand', { stand: 'behandlung', version: 4 }); T('In Behandlung', r.s === 200 && r.d.fall.stand === 'behandlung', r)
+r = await sch(F1, 'nachgesehen', {}, 'h3'); T('Nachgesehen ohne Fassung', r.s === 200 && r.d.fall.version === 5, r)
+r = await sch(F1, 'nachgesehen-zurueck', {}, 'h3'); T('Nachgesehen zurück', r.s === 200, r)
+r = await sch(F1, 'notiz', { text: 'Kühlpack' }); T('Notiz', r.s === 200, r)
+r = await sch(F1, 'notiz', { text: 'x'.repeat(501) }); T('Notiz zu lang', r.s === 400, r)
+r = await sch(F1, 'angaben', { beschwerde: 'Sprunggelenk', version: 5 }); T('Angaben', r.s === 200 && r.d.fall.version === 6, r)
+
+// ── Tafel, Name, Zugriffe ──
+r = await g(`stellen/${SID}/tafel`, 'h1'); T('Tafel ohne Namen', r.s === 200 && !/Mustermann|Erika/.test(r.x) && /E\.?\s?M/.test(r.x), r)
+r = await g(`stellen/${SID}/tafel`, 'fremd'); T('Tafel fremd 404', r.s === 404, r)
+r = await g(`stellen/${SID}/tafel`, 'arzt'); T('Ärztliche Leitung ohne Eintrag', [200, 403].includes(r.s), r); console.log('  Hinweis: Tafel für ärztliche Leitung ohne Eintrag:', r.s, r.g)
+r = await g(`stellen/${SID}/tafel`, 'fuehrung'); console.log('  Hinweis: Tafel für Führung ohne Eintrag:', r.s, r.g)
+r = await g(`faelle/${F1}`, 'fuehrung'); T('Führung öffnet keinen Fall', r.s === 403 && !/Sprunggelenk/.test(r.x), r)
+r = await g(`faelle/${F1}`, 'fremd'); T('Fall fremd 404', r.s === 404 && r.g === 'nicht_gefunden', r); const fremdText = r.x
+r = await g(`faelle/${V()}`, 'fremd'); T('Unbekannt klingt wie fremd', r.s === 404 && r.d.message === JSON.parse(fremdText).message && r.g === 'nicht_gefunden', r)
+r = await g(`faelle/${F1}`, 'h1'); T('Fall ohne Namen', r.s === 200 && r.d.fall.hat_name === true && !/Mustermann/.test(r.x) && r.d.darf.abschliessen === true && r.d.verlauf.length >= 8, r)
+r = await p(`faelle/${F1}/name`, {}, 'h3'); T('Name aufdecken', r.s === 200 && r.d.name === 'Mustermann', r)
+r = await p(`faelle/${F1}/name`, {}, 'fuehrung'); T('Name nicht für Führung', r.s === 403, r)
+r = await g(`faelle/${F1}/zugriffe`, 'h1'); T('Zugriffe nicht für Helfer', r.s === 403, r)
+r = await g(`faelle/${F1}/zugriffe`, 'admin'); T('Zugriffe für die Leitung', r.s === 200 && r.d.zugriffe.some((z) => z.art === 'name' && z.wer === 'Cem Beispiel') && r.d.zugriffe.some((z) => z.art === 'fall'), r)
+
+// ── Doku ──
+r = await g(`faelle/${F1}/doku`, 'h1'); T('Doku vorbelegt', r.s === 200 && r.d.version === 0 && r.d.werte.einsatz_nr === 'SAN-26-0001', r); const W = r.d.werte
+r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'Distorsion', absender: { id: 'x' }, sanitaetsdienst: { einsatz_id: 'y' }, signature: 'data:image/png;base64,AAAA' }, version: 0 }, 'h1'); T('Doku gespeichert', r.s === 200 && r.d.version === 1, r)
+T('… ohne Server-Schlüssel und Unterschrift', !/absender|sanitaetsdienst|signature/.test(lesen('SELECT werte FROM sanitaet_dokus')[0].werte))
+r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'Distorsion' }, version: 0 }, 'h1'); T('Doku gleich: bereits', r.s === 200 && r.d.bereits === true, r)
+r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'anders' }, version: 0 }, 'h3'); T('Doku alte Fassung 409 mit Stand', r.s === 409 && r.d.version === 1 && r.d.werte.diagnose === 'Distorsion', r)
+r = await p(`faelle/${F1}/doku`, { werte: { ...W, diagnose: 'Distorsion', therapie: 'gekühlt' }, version: 1 }, 'h3'); T('Doku von zweiter Person', r.s === 200 && r.d.version === 2 && r.d.geschrieben.length === 2, r)
+r = await p(`faelle/${F1}/doku`, { werte: { x: 'x'.repeat(310000) }, version: 2 }, 'h1'); T('Doku zu groß 413', r.s === 413, r)
+r = await p(`faelle/${F1}/doku`, { werte: W, version: 2 }, 'fuehrung'); T('Doku Führung', r.s === 403, r)
+
+// ── Bildschirm ──
+r = await p(`stellen/${SID}/bildschirm`, { name: 'Zelt 1' }, 'h1'); T('Bildschirm Helfer', r.s === 403, r)
+r = await p(`stellen/${SID}/bildschirm`, { name: 'Zelt 1' }, 'h2'); T('Bildschirm Code', r.s === 200 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(r.d.code), r); const code = r.d.code, BS = r.d.bildschirm.id
+T('Code nur als Hash', !JSON.stringify(lesen('SELECT * FROM sanitaet_bildschirme')).includes(code.replace('-', '')))
+r = await p('bildschirm/koppeln', { code: 'AAAA-AAAA' }); T('Falscher Code', r.s === 400 && r.g === 'code', r)
+r = await p('bildschirm/koppeln', { code: code.toLowerCase() }); T('Gekoppelt', r.s === 200 && r.d.token.length === 64, r); const tok = r.d.token
+r = await p('bildschirm/koppeln', { code }); T('Code nur einmal', r.s === 400, r)
+r = await p('bildschirm/tafel', { token: tok }); T('Bildschirm sieht Tafel ohne Namen', r.s === 200 && r.d.pin === true && !/Mustermann|Erika/.test(r.x), r)
+r = await p('bildschirm/tafel', { token: 'x'.repeat(64) }); T('Falscher Schlüssel', r.s === 403 && r.g === 'getrennt', r)
+r = await p('bildschirm/name', { token: tok, fall_id: F1 }); T('Name ohne PIN', r.g === 'pin_noetig', r)
+r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '2580' }); T('Name mit PIN', r.s === 200 && /Mustermann/.test(r.x), r)
+for (let i = 0; i < 5; i++) r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '1111' }); T('PIN falsch', r.g === 'pin_falsch', r)
+r = await p('bildschirm/name', { token: tok, fall_id: F1, pin: '2580' }); T('PIN gesperrt', r.s === 429 && r.g === 'pin_gesperrt', r)
+for (const [m, w] of [['GET', `faelle/${F1}`], ['GET', `stellen/${SID}/tafel`], ['POST', `faelle/${F1}/name`]]) { r = await j(m, S + w, m === 'POST' ? { token: tok } : null, tok); T('Bildschirm-Schlüssel öffnet nichts: ' + w.split('/')[0] + m, r.s === 401, r) }
+r = await p(`stellen/${SID}/bildschirm/trennen`, { bildschirm_id: BS }, 'h2'); r = await p('bildschirm/tafel', { token: tok }); T('Getrennt', r.s === 403 && r.g === 'getrennt', r)
+
+// ── Beenden und Abschließen ──
+const zeile = (id) => lesen('SELECT * FROM sanitaet_faelle WHERE id=?', id)[0]
+r = await p(`faelle/${F1}/abschliessen`, { version: 2 }, 'h1'); T('Abschluss vor Verbleib', r.g === 'verbleib', r)
+r = await sch(F1, 'beenden', { verbleib: 'quatsch', version: zeile(F1).version }); T('Verbleib unbekannt', r.s >= 400, r)
+r = await sch(F1, 'beenden', { verbleib: 'entlassen', version: zeile(F1).version }); T('Beendet', r.s === 200 && r.d.fall.stand === 'beendet', r)
+r = await sch(F1, 'beenden-zurueck', { version: zeile(F1).version }); T('Beenden zurück', r.s === 200 && r.d.fall.stand === 'behandlung', r)
+r = await sch(F1, 'beenden', { verbleib: 'entlassen', version: zeile(F1).version }); T('Wieder beendet', r.s === 200, r)
+r = await p(`faelle/${F1}/abschliessen`, { version: 2 }, 'sup'); T('Supervisor schließt nicht ab', r.s === 403, r)
+r = await p(`faelle/${F1}/abschliessen`, { version: 1 }, 'h1'); T('Abschluss alte Fassung', r.s === 409, r)
+const av = V(), sig = 'data:image/png;base64,iVBORw0KGgo='
+const ab = await Promise.all([1, 2, 3].map(() => p(`faelle/${F1}/abschliessen`, { version: 2, signature: sig, vorgang: av }, 'h1'))); T('Dreimal abgeschlossen: ein Protokoll', ab.every((x) => x.s === 200) && new Set(ab.map((x) => x.d.protokoll_id)).size === 1 && lesen('SELECT count(*) n FROM patients')[0].n === 1, ab.find((x) => x.s !== 200))
+r = await j('GET', `/api/collections/patients/records/${ab[0].d.protokoll_id}`, null, su); const PR = r.d
+T('Protokoll: offen, bestätigt, Absender, Einsatz', PR.status === 'offen' && PR.absender_status === 'bestaetigt' && PR.payload.absender.id === P.h1.id && PR.payload.sanitaetsdienst.einsatz_id === E1 && PR.payload.therapie === 'gekühlt' && PR.payload.signature === sig && PR.payload.einsatz_nr === 'SAN-26-0001', r)
+T('Push: eine Nachricht je Person', schlange('arzt') === 1); T('Kein zweiter Einsatz', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
+r = await p(`faelle/${F1}/doku`, { werte: W, version: 2 }, 'h1'); T('Doku nach Abschluss zu', r.s === 409 && r.g === 'abgeschlossen', r)
+r = await sch(F1, 'stand', { stand: 'wartet', version: zeile(F1).version }); T('Schritt nach Abschluss', r.s === 409, r)
+r = await j('PATCH', `/api/collections/patients/records/${PR.id}`, { payload: { ...PR.payload, sanitaetsdienst: { einsatz_id: 'gefaelscht' } } }, P.arzt.t); const nach = (await j('GET', `/api/collections/patients/records/${PR.id}`, null, su)).d; T('Schlüssel sanitaetsdienst nicht überschreibbar', nach.payload.sanitaetsdienst.einsatz_id === E1, r)
+
+// ── Storno, Sperren am Einsatz ──
+r = await sch(F[1], 'stornieren', { grund: 'doppelt', version: zeile(F[1]).version }); T('Storno Helfer', r.s === 403, r)
+r = await sch(F[1], 'stornieren', { grund: 'doppelt', version: zeile(F[1]).version }, 'h2'); T('Storno Leitung der Stelle', r.s === 200, r)
+await p(`faelle/${F[2]}/doku`, { werte: { diagnose: 'Schürfwunde' }, version: 0 }, 'h3')
+r = await sch(F[2], 'stornieren', { grund: 'doppelt', version: zeile(F[2]).version }, 'h2'); T('Storno mit Doku nur Aufsicht', r.s === 403 && r.g === 'doku', r)
+for (const [n, b] of [['Nummer', { unit: 'SAN-26-9' }], ['Status', { status: 'abgeschlossen' }]]) for (const [w, t] of [['Führung', P.fuehrung.t], ['Superuser', su]]) { r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, b, t); T(`Einsatz ${n} gesperrt (${w})`, r.s === 400, r) }
+r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, { keyword: 'Stadtfest' }, P.fuehrung.t); T('Stichwort geht', r.s === 200, r)
+r = await j('DELETE', `/api/collections/einsaetze/records/${E1}`, null, P.fuehrung.t); T('Einsatz löschen gesperrt', r.s >= 400, r)
+r = await j('DELETE', `/api/collections/einsaetze/records/${E1}`, null, su); T('Einsatz löschen gesperrt (Superuser)', r.s >= 400, r)
+
+// ── Sammlungen gesperrt ──
+for (const c of ['sanitaet_faelle', 'sanitaet_dokus', 'sanitaet_verlauf', 'sanitaet_zugriffe', 'sanitaet_dienstliste']) {
+  r = await j('GET', `/api/collections/${c}/records`, null, P.admin.t); T('Liste gesperrt ' + c, r.s === 403 || (r.s === 200 && r.d.items.length === 0), r)
+  const id = lesen(`SELECT id FROM ${c} LIMIT 1`)[0].id
+  r = await j('PATCH', `/api/collections/${c}/records/${id}`, { organization_id: Bo }, su); T('Ändern gesperrt ' + c, r.s >= 400, r)
+  r = await j('DELETE', `/api/collections/${c}/records/${id}`, null, su); T('Löschen gesperrt ' + c, r.s >= 400, r)
+}
+r = await j('PATCH', '/api/collections/sanitaet_faelle', { listRule: '' }, su); T('Regel bleibt null', r.s >= 400, r)
+r = await j('DELETE', '/api/collections/sanitaet_faelle', null, su); T('Sammlung bleibt', r.s >= 400, r)
+r = await j('DELETE', '/api/collections/sanitaet_faelle/truncate', null, su); T('Leeren gesperrt', r.s >= 400 && lesen('SELECT count(*) n FROM sanitaet_faelle')[0].n === 9, r)
+
+// ── Austragen ──
+r = await p('dienstliste/austragen', { id: A2, art: 'normal' }, 'fuehrung'); T('Letzte Leitung bleibt', r.s === 409 && r.g === 'letzte_leitung', r)
+r = await sch(F[3], 'zustaendig', { user_id: P.h3.id, version: zeile(F[3]).version }, 'h3'); T('h3 zuständig', r.s === 200, r)
+r = await p('dienstliste/austragen', { id: A3, art: 'normal' }, 'h3'); T('Mit anwesendem Patienten erst übergeben', r.s === 409 && r.g === 'uebergabe', r)
+r = await p('dienstliste/austragen', { id: A3, art: 'entzogen' }, 'h2'); T('Entziehen nicht durch die Leitung der Stelle', r.s === 403, r)
+r = await p('dienstliste/austragen', { id: A3, art: 'entzogen' }, 'fuehrung'); T('Entzogen: Fall ohne Zuständigen', r.s === 200 && r.d.ohne_zustaendig.length === 1 && zeile(F[3]).zustaendig === '', r)
+r = await g(`faelle/${F[3]}`, 'h3'); T('Entzogen sieht nichts', r.s === 403, r)
+r = await p(`stellen/${SID}/beenden`, {}, 'h2'); T('Beenden mit Anwesenden', r.s === 409 && r.g === 'anwesend', r)
+
+// ── Zeit vergeht: nach dem Ende ──
+await sch(F[3], 'zustaendig', { user_id: P.h1.id, version: zeile(F[3]).version }); await sch(F[4], 'beenden', { verbleib: 'gegangen', version: zeile(F[4]).version })
+r = await sch(F[3], 'beenden', { verbleib: 'gegangen', version: zeile(F[3]).version }); T('F3 beendet', r.s === 200, r)
+sql('UPDATE sanitaet_stellen SET von=?, bis=? WHERE id=?', zeit(-600), zeit(-120), SID)
+sql('UPDATE sanitaet_dienstliste SET wirksam_ab=? WHERE user_id=?', zeit(-6000), P.h1.id)
+r = await g(`stellen/${SID}/tafel`, 'h1'); T('Überziehen mit Anwesenden', r.s === 200, r)
+sql('UPDATE sanitaet_stellen SET von=?, bis=? WHERE id=?', zeit(-1500), zeit(-13 * 60), SID)
+r = await g(`stellen/${SID}/tafel`, 'h1'); T('Nach 12 h Schluss', r.s === 403 && r.g === 'beendet', r)
+r = await g(`faelle/${F[3]}`, 'h1'); T('Nachlauf: eigener Fall', r.s === 200, r)
+r = await g(`faelle/${F[5]}`, 'h1'); T('Nachlauf: fremder Fall nicht', r.s === 403, r)
+r = await g('uebersicht', 'h1'); T('Übersicht nennt Nachlauf', r.s === 200 && r.d.nachlauf.some((n) => n.fall_id === F[3]), r)
+r = await sch(F[4], 'uebernehmen', { version: zeile(F[4]).version }, 'arzt'); T('Ärztliche Leitung übernimmt', r.s === 200, r)
+r = await p(`faelle/${F[4]}/abschliessen`, { version: 0, werte: { diagnose: 'Prellung' }, vorgang: V() }, 'arzt'); T('… und schließt ab', r.s === 200, r)
+r = await j('POST', S + 'takt', {}, su); T('Takt vor 24 h: nichts', r.s === 200 && r.d.ueberfuehrt === 0 && r.d.fehler === 0, r)
+sql('UPDATE sanitaet_stellen SET von=?, bis=? WHERE id=?', zeit(-3600), zeit(-37 * 60), SID)
+const vorPat = lesen('SELECT count(*) n FROM patients')[0].n
+r = await j('POST', S + 'takt', {}, su); T('Takt nach 24 h: übernimmt alle offenen', r.s === 200 && r.d.ueberfuehrt === 6 && r.d.beendet === 1 && r.d.fehler === 0, r)
+T('… jedes genau einmal', lesen('SELECT count(*) n FROM patients')[0].n === vorPat + 6 && lesen("SELECT count(*) n FROM sanitaet_faelle WHERE ueberfuehrt_am='' AND stand!='storniert'")[0].n === 0)
+r = await j('GET', `/api/collections/patients/records/${zeile(F[2]).protokoll_id}`, null, su); T('Server-Protokoll ohne Unterschrift, mit Doku', r.d.absender_status === 'ohne_unterschrift' && r.d.payload.absender.abschluss.name === 'Server' && r.d.payload.diagnose === 'Schürfwunde' && !r.d.payload.signature, r)
+r = await j('POST', S + 'takt', {}, su); T('Takt noch einmal: nichts', r.d.ueberfuehrt === 0 && r.d.beendet === 0, r)
+T('Push: sieben weitere Protokolle, keine weitere Nachricht', schlange('arzt') === 1 && lesen("SELECT count(*) n FROM push_merker WHERE art='protokoll_dienst'")[0].n === 1); T('Kein zweiter Einsatz (Takt)', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
+r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, { unit: 'SAN-26-0100' }, P.fuehrung.t); T('Nummer jetzt änderbar', r.s === 200 && lesen('SELECT einsatz_nummer n FROM sanitaet_stellen')[0].n === 'SAN-26-0100', r)
+r = await j('DELETE', `/api/collections/einsaetze/records/${E1}`, null, P.fuehrung.t); T('Einsatz mit Patienten bleibt', r.s >= 400, r)
+
+// ── Löschfristen ──
+sql('UPDATE sanitaet_faelle SET ueberfuehrt_am=? WHERE id=?', zeit(-29 * 1440), F1); r = await j('POST', S + 'takt', {}, su); T('Nach 29 Tagen noch da', r.d.geloescht === 0 && !!zeile(F1), r)
+sql('UPDATE sanitaet_faelle SET ueberfuehrt_am=? WHERE id=?', zeit(-31 * 1440), F1); sql('UPDATE sanitaet_faelle SET storniert_am=? WHERE id=?', zeit(-31 * 1440), F[1])
+r = await j('POST', S + 'takt', {}, su); T('Nach 31 Tagen fort, samt Doku und Verlauf', r.d.geloescht === 2 && !zeile(F1) && !zeile(F[1]) && lesen('SELECT count(*) n FROM sanitaet_verlauf WHERE fall_id=?', F1)[0].n === 0 && lesen('SELECT count(*) n FROM sanitaet_dokus WHERE fall_id=?', F1)[0].n === 0, r)
+T('Zugriffe bleiben ein Jahr', lesen('SELECT count(*) n FROM sanitaet_zugriffe WHERE fall_id=?', F1)[0].n > 0 && (await j('GET', `/api/collections/patients/records/${PR.id}`, null, su)).s === 200)
+sql('UPDATE sanitaet_zugriffe SET am=?', zeit(-366 * 1440)); r = await j('POST', S + 'takt', {}, su); T('… dann fort', lesen('SELECT count(*) n FROM sanitaet_zugriffe')[0].n === 0, r)
+
+// ── Organisation aus, Rücknahme bei Fehlern, Log ──
+r = await p('stellen', { einsatz_id: E2, name: 'UHS Nord', bis: zeit(300), plaetze: PL }, 'fuehrung'); const S2 = r.d.stelle.id
+await p('dienstliste/eintragen', { einsatz_id: E2, user_id: P.h1.id }, 'fuehrung')
+sql("CREATE TRIGGER kaputt BEFORE INSERT ON sanitaet_verlauf WHEN NEW.art='aufnahme' BEGIN SELECT RAISE(ABORT,'Geheimname'); END")
+const n0 = lesen('SELECT count(*) n FROM sanitaet_faelle')[0].n
+r = await p(`stellen/${S2}/faelle`, pat, 'h1'); T('Fehler nimmt alles zurück', r.s === 500 && r.g === 'server' && !/Geheim/.test(r.x) && lesen('SELECT count(*) n FROM sanitaet_faelle')[0].n === n0, r); sql('DROP TRIGGER kaputt')
+r = await p(`stellen/${S2}/faelle`, pat, 'h1'); T('Danach geht es wieder', r.s === 200, r); const F9 = r.d.fall.id
+r = await p('dienstliste/austragen', { id: lesen('SELECT id FROM sanitaet_dienstliste WHERE einsatz_id=? AND user_id=?', E2, P.h1.id)[0].id, art: 'normal' }, 'h1'); T('Selbst austragen ohne eigene Fälle', r.s === 200, r)
+r = await g(`faelle/${F9}`, 'h1'); T('Ausgetragen sieht fremden Fall nicht', r.s === 403, r)
+await j('PATCH', `/api/collections/organizations/records/${A}`, { is_active: false }, su); r = await g(`stellen/${S2}/tafel`, 'admin'); T('Organisation aus', r.s === 403 && r.g === 'modul', r)
+r = await g('uebersicht', 'supb'); T('Supervisor anderer Organisation sieht nichts', r.s === 200 && r.d.dienste.every((d) => d.einsatz.id === EB), r)
+await new Promise((x) => setTimeout(x, 3500))
+const logs = new DatabaseSync(join(D, 'data', 'auxiliary.db')).prepare('SELECT message, data FROM _logs').all().map((l) => l.message + l.data).join('\n') + readFileSync(join(D, 'log'), 'utf8')
+T('Log ohne Namen, Doku, PIN, Code', !/Mustermann|Erika|Sprunggelenk|Distorsion|2580|Umgeknickt/.test(logs) && !logs.includes(code) && !logs.includes(tok))
+const san = logs.split('\n').filter((l) => /\[sanitaet\]|gescheitert/.test(l)); console.log('  Log-Einträge des Hooks:', san.length, san.filter((l) => !/Takt/.test(l)).slice(0, 5).join(' | ').slice(0, 600))
+console.log(`${gut} bestanden, ${schlecht.length} nicht (${ohneZiele}); Daten in ${D}`)
+process.exit(schlecht.length ? 1 : 0)

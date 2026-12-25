@@ -1214,10 +1214,13 @@ function dienstStelle(rec) {
  * Protokolle aus dem Sanitätsdienst kommen in Schüben (Dienstende, Übernahme durch den Server): je Stelle und Stunde
  * höchstens eine Nachricht. Lässt sich der Merker nicht anlegen, gibt es ihn schon: keine weitere.
  */
-function dienstBeanspruchen(U, rec, orgId) {
+function protokollNeuMelden(U, R, rec, orgId, absender) {
   const stelle = dienstStelle(rec)
-  if (!stelle) return true
-  return beanspruchen(U, "dienst:" + stelle + ":" + Math.floor(U.jetztMs / 3600000), "protokoll_dienst", orgId, U.jetztMs + 2 * 3600000, null)
+  const merker = stelle ? "dienst:" + stelle + ":" + Math.floor(U.jetztMs / 3600000) : ""
+  if (merker && !beanspruchen(U, merker, "protokoll_dienst", orgId, U.jetztMs + 2 * 3600000, null)) return
+  const z = zustellen(U, R, { anlass: "protokoll_neu", orgId: orgId, kontext: { q: "patients", id: rec.id }, ereignisKennung: rec.id, ausloeser: absender })
+  // Niemand außer dem Absender selbst hätte sie bekommen: Das nächste Protokoll darf sich noch melden
+  if (merker && !z.empfaenger) merkerLoeschen(U, merker)
 }
 
 /** Gerät gesperrt: Ereignis und Rückfall desselben Geräts ergeben eine Nachricht (Store 120 s, atomar). */
@@ -1311,7 +1314,7 @@ function ausloesen(U, R, art, rec, alt) {
       if (art !== "anlegen") return
       const ab = absenderId(rec)
       teil("unterschrift", () => unterschriftAusloesen(U, R, rec, "patients", "patienten", ab))
-      if (rec.getString("status") === "offen") teil("protokoll_neu", () => { if (dienstBeanspruchen(U, rec, org)) zustellen(U, R, { anlass: "protokoll_neu", orgId: org, kontext: { q: "patients", id: rec.id }, ereignisKennung: rec.id, ausloeser: ab }) })
+      if (rec.getString("status") === "offen") teil("protokoll_neu", () => protokollNeuMelden(U, R, rec, org, ab))
       return
     }
     case "product_outputs": {

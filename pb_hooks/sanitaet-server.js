@@ -207,7 +207,8 @@ function lageZumFall(x, fallId) {
 /** Warum die Person das nicht darf, in ihren Worten (Dienstliste, Ende des Dienstes) */
 function keinRecht(x, l, text) {
   const g = l.zugang.grund
-  return g ? fehler(g, x.R.GRUND_TEXTE[g]) : fehler("recht", text || "Dafür fehlt dir der Zugang.")
+  // Immer 403, auch „beendet“: Es geht um den Zugang der Person, nicht um einen veralteten Stand (409)
+  return g ? { status: 403, grund: g, fehler: x.R.GRUND_TEXTE[g], extra: null } : fehler("recht", text || "Dafür fehlt dir der Zugang.")
 }
 function zugangKurz(x, l) {
   const y = l.zugang
@@ -1059,7 +1060,7 @@ function stelleLaden(x, app, stelleId) {
 function vomServer(x, stelleId, fallId) {
   return imTx(x, function (y) {
     const l = stelleLaden(y, y.app, stelleId)
-    l.fall = l ? l.faelle.find(function (f) { return f.id === fallId }) : null
+    if (l) l.fall = l.faelle.find(function (f) { return f.id === fallId }) || null
     const auftrag = l ? x.R.zuUeberfuehren(l.stelle, l.faelle, x.jetzt).find(function (a) { return a.id === fallId }) : null
     if (!auftrag) return gut(y, { uebersprungen: true })
     y.k = Object.assign({}, x.k, { person: { id: "", organization_id: l.einsatz.organization_id } })
