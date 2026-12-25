@@ -219,6 +219,11 @@ r = await p(`faelle/${F1}/abschliessen`, { version: 1 }, 'h1'); T('Abschluss alt
 const av = V(), sig = 'data:image/png;base64,iVBORw0KGgo='
 const ab = await Promise.all([1, 2, 3].map(() => p(`faelle/${F1}/abschliessen`, { version: 2, signature: sig, vorgang: av }, 'h1'))); T('Dreimal abgeschlossen: ein Protokoll', ab.every((x) => x.s === 200) && new Set(ab.map((x) => x.d.protokoll_id)).size === 1 && lesen('SELECT count(*) n FROM patients')[0].n === 1, ab.find((x) => x.s !== 200))
 r = await j('GET', `/api/collections/patients/records/${ab[0].d.protokoll_id}`, null, su); const PR = r.d
+// Mit den Regeln aus docs/pocketbase-regeln.md („Regeln (Punkt 2)“): Protokolle lesen nur Verfasser, Mannschaft, Berechtigte
+const regel = (n) => new RegExp('\\*\\*patients\\.' + n + '[^\\n]*\\*\\*\\n```\\n([^\\n]+)\\n').exec(readFileSync(join(REPO, 'docs/pocketbase-regeln.md'), 'utf8'))[1]
+r = await j('PATCH', '/api/collections/patients', { listRule: regel('listRule'), viewRule: regel('listRule'), updateRule: regel('updateRule'), deleteRule: regel('deleteRule') }, su); T('Regeln von patients gesetzt', r.s === 200, r)
+const leser = async (id) => (await Promise.all(['h1', 'h2', 'fuehrung', 'arzt', 'admin', 'sup', 'fremd', 'teil'].map(async (k) => (await j('GET', `/api/collections/patients/records/${id}`, null, P[k].t)).s === 200 ? k : ''))).filter(Boolean).join(' ')
+r = await leser(PR.id); T('Protokoll lesen: wer abgeschlossen hat und Berechtigte', r === 'h1 arzt admin sup', { s: 0, x: r })
 T('Protokoll: offen, bestätigt, Absender, Einsatz', PR.status === 'offen' && PR.absender_status === 'bestaetigt' && PR.payload.absender.id === P.h1.id && PR.payload.sanitaetsdienst.einsatz_id === E1 && PR.payload.therapie === 'gekühlt' && PR.payload.signature === sig && PR.payload.einsatz_nr === 'SAN-26-0001', r)
 T('Push: eine Nachricht je Person', schlange('arzt') === 1); T('Kein zweiter Einsatz', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
 r = await p(`faelle/${F1}/doku`, { werte: W, version: 2 }, 'h1'); T('Doku nach Abschluss zu', r.s === 409 && r.g === 'abgeschlossen', r)
@@ -281,6 +286,7 @@ const vorPat = lesen('SELECT count(*) n FROM patients')[0].n
 r = await j('POST', S + 'takt', {}, su); T('Takt nach 24 h: übernimmt alle offenen', r.s === 200 && r.d.ueberfuehrt === 5 && r.d.beendet === 1 && r.d.fehler === 0, r)
 T('… jedes genau einmal', lesen('SELECT count(*) n FROM patients')[0].n === vorPat + 5 && lesen("SELECT count(*) n FROM sanitaet_faelle WHERE ueberfuehrt_am='' AND stand!='storniert'")[0].n === 0)
 r = await j('GET', `/api/collections/patients/records/${zeile(F[2]).protokoll_id}`, null, su); T('Server-Protokoll ohne Unterschrift, mit Doku', r.d.absender_status === 'ohne_unterschrift' && r.d.payload.absender.abschluss.name === 'Server' && r.d.payload.diagnose === 'Schürfwunde' && !r.d.payload.signature, r)
+r = await leser(zeile(F[2]).protokoll_id); T('Server-Protokoll lesen nur Berechtigte', r === 'arzt admin sup', { s: 0, x: r })
 r = await j('POST', S + 'takt', {}, su); T('Takt noch einmal: nichts', r.d.ueberfuehrt === 0 && r.d.beendet === 0, r)
 T('Push: sieben weitere Protokolle, keine weitere Nachricht', schlange('arzt') === 1 && lesen("SELECT count(*) n FROM push_merker WHERE art='protokoll_dienst'")[0].n === 1); T('Kein zweiter Einsatz (Takt)', lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3)
 r = await j('PATCH', `/api/collections/einsaetze/records/${E1}`, { unit: 'SAN-26-0100' }, P.fuehrung.t); T('Nummer jetzt änderbar', r.s === 200 && lesen('SELECT einsatz_nummer n FROM sanitaet_stellen')[0].n === 'SAN-26-0100', r)

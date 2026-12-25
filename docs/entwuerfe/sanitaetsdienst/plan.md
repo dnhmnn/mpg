@@ -257,9 +257,10 @@ Kurzfassung. F9 Punkt 2 vor P4. F10 Kleine Hilfeleistung ja. F11 ersetzt (Ampel 
 F13 keine vorbelegten Zielzeiten (vorbelegte 0/10/30/90/120 entsprächen einem lizenzierten System). F14 Modul nur bei
 ausdrücklicher Buchung, setzt Einsätze und Patienten voraus.
 
-Offen (aus P1, 19.12.2026): Jedes aktive Mitglied liest heute alle Protokolle der eigenen Organisation mit vollem
-payload (Unitas lädt alle). Empfehlung vor P4: Lesen nur Leitung, Recht `patienten` (auch befristet), Supervisor;
-andere nur, wo der Server sie eingetragen hat. Entscheidung des Owners steht aus.
+Entschieden (Owner, 25.12.2026): Protokolle lesen nur Verfasser, eingetragene Mannschaft und Berechtigte in Patienten
+(`docs/pocketbase-regeln.md`, „Regeln (Punkt 2)“). Aus einem Dienst ist Verfasser, wer den Fall abschließt; übernimmt der
+Server nach 24 h, lesen nur Berechtigte. Offen für P5: Sollen auch die übrigen Helfer, die mitdokumentiert haben
+(`payload.sanitaetsdienst.geschrieben`), das fertige Protokoll lesen? Bis dahin nicht.
 
 ## 9. Verworfen
 
