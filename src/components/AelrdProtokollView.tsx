@@ -8,6 +8,7 @@
 // Hier wird jeder Abschnitt des Bogens durchlaufen. Ein neues Feld im
 // Katalog erscheint damit von selbst, ohne dass jemand daran denken muss.
 
+import { medikationZeilen } from '../lib/medikation'
 import { AELRD_ABSCHNITTE, aelrdFeld, type AelrdFeld } from '../katalog/aelrd'
 import { PubSection, PubWrap, lbl, inp } from '../pages/public/pubStyles'
 
@@ -79,7 +80,7 @@ function Wert({ feld, payload, cf, tf }: { feld: AelrdFeld; payload: Record<stri
 }
 
 function Medikation({ payload }: { payload: Record<string, unknown> }) {
-  const zeilen = Array.isArray(payload.medikation) ? (payload.medikation as Record<string, unknown>[]) : []
+  const zeilen = medikationZeilen(payload.medikation)
   if (zeilen.length === 0) return <div style={{ color: 'var(--text-secondary)' }}>Keine Medikation dokumentiert.</div>
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>

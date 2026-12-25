@@ -4,6 +4,7 @@
 // findet hier dieselben Blöcke in derselben Reihenfolge. Sie schreibt die
 // Feldnamen des Bogens — dieselben, die der Ausdruck liest.
 
+import { medikationZeilen } from '../../lib/medikation'
 import { istSpiegelFeld, istSpiegelOption } from '../../katalog/aelrdSpiegel'
 import {
   AELRD_ABSCHNITTE,
@@ -177,7 +178,8 @@ const MED_SPALTEN = [
 function MedikationTabelle({ werte, setzen, gesperrt }: {
   werte: Werte; setzen: (id: string, w: unknown) => void; gesperrt?: boolean
 }) {
-  const zeilen = Array.isArray(werte.medikation) ? (werte.medikation as Werte[]) : []
+  // Auch was als Text eingetragen wurde: sonst überschriebe „Medikament ergänzen“ es
+  const zeilen = medikationZeilen(werte.medikation) as Werte[]
   return (
     <div style={{ marginBottom: 8 }}>
       <Beschriftung text="Medikation" />
