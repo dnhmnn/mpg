@@ -1,7 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
 import { useParams } from 'react-router-dom'
 import { pb } from '../../lib/pocketbase'
-import { parsePayload } from '../patienten/types'
 import type { PatientPayload } from '../patienten/types'
 import { PubWrap } from './pubStyles'
 import ProtokollView from '../../components/ProtokollView'
@@ -23,21 +22,13 @@ const pik = (ch: React.ReactNode, sz = 18) => (
 )
 
 // Seit 29.11.2026 prüft der Server Code, Geburtsdatum, Fehlversuche und Ablauf (pb_hooks/patientenzugang.pb.js)
-// und gibt das Protokoll erst danach heraus. Kennt er die Route noch nicht, liest die Seite wie bisher selbst
-// (alter Weg); dann gelten die Fehlversuche nur in diesem Browser.
+// und gibt das Protokoll erst danach heraus. Seit Punkt 2 (19.12.2026) gibt es keinen eigenen Weg der Seite mehr:
+// keine Suche in patients, keine Zählung im Browser, kein Eintrag in access_logs (das schreibt der Server). Kennt
+// der Server die Route nicht (404 ohne „grund“), steht „Keine Verbindung“ da, mit „Erneut versuchen“.
 
-// ─── Rate limiting (nur alter Weg) ────────────────────────────────────────────
 type Status = 'loading' | 'auth' | 'valid' | 'expired' | 'notfound' | 'error' | 'locked' | 'zuviele'
+/** Fehlversuche bis zur Sperre (nur für den Text; zählen tut der Server, pb_hooks/patientenzugang-regeln.js MAX_FEHL) */
 const MAX_ATTEMPTS = 5
-const attemptsKey = (c: string) => `dob_attempts_${c}`
-function getAttempts(c: string) { try { return parseInt(localStorage.getItem(attemptsKey(c)) || '0', 10) } catch { return 0 } }
-function bumpAttempts(c: string) { const n = getAttempts(c) + 1; try { localStorage.setItem(attemptsKey(c), String(n)) } catch {}; return n }
-function clearAttempts(c: string) { try { localStorage.removeItem(attemptsKey(c)) } catch {} }
-function normDob(d: string) {
-  const s = d.trim()
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) { const [y, m, day] = s.split('-'); return `${day}.${m}.${y}` }
-  return s
-}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function PatientView() {
@@ -46,7 +37,6 @@ export default function PatientView() {
   const [p, setP] = useState<PatientPayload | null>(null)
   const [expiry, setExpiry] = useState<Date | null>(null)
   const [recId, setRecId] = useState('')
-  const [orgId, setOrgId] = useState('')
   /** Die Organisation des Protokolls — die Maske zeigt ihren Namen im Kopf. */
   const [org, setOrg] = useState<Organization | null>(null)
   const [dobInput, setDobInput] = useState('')
@@ -55,8 +45,6 @@ export default function PatientView() {
   const [attemptsLeft, setAttemptsLeft] = useState<number | null>(null)
   /** Der geöffnete Satz vom Server (die Maske lädt ihn dann nicht noch einmal ohne Anmeldung) */
   const [datensatz, setDatensatz] = useState<ZugangDatensatz | null>(null)
-  /** Server ohne die Route: wie bisher selbst lesen */
-  const [alterWeg, setAlterWeg] = useState(false)
   const [pruefe, setPruefe] = useState(false)
 
   useEffect(() => {
@@ -76,11 +64,8 @@ export default function PatientView() {
     if (ausFormular && r.art === 'zu_viele') { setDobError('Zu viele Anfragen. Bitte in einigen Minuten erneut versuchen.'); return }
     if (ausFormular && (r.art === 'fehler' || r.art === 'alter_server')) { setDobError('Keine Verbindung zum Server. Bitte erneut versuchen.'); return }
     switch (r.art) {
-      case 'alter_server':
-        setAlterWeg(true)
-        if (code && getAttempts(code) >= MAX_ATTEMPTS) { setStatus('locked'); return }
-        if (code) loadByCode(code)
-        return
+      // Server ohne die Route: kein eigener Weg mehr, nur erneut versuchen
+      case 'alter_server': setStatus('error'); return
       case 'geburtsdatum':
         setStatus('auth'); return
       case 'falsch':
@@ -90,7 +75,7 @@ export default function PatientView() {
       case 'ok': {
         const d = r.datensatz
         const payload = (gepruefterPayload(d as unknown as Record<string, unknown>) ?? d.payload) as PatientPayload
-        setDatensatz(d); setP(payload); setRecId(d.id); setOrgId(d.organization_id)
+        setDatensatz(d); setP(payload); setRecId(d.id)
         setExpiry(r.gueltigBis ? new Date(r.gueltigBis) : null)
         const ersatz = { id: d.organization_id || '', org_code: '', org_name: '' } as Organization
         if (d.organization_id) pb.collection('organizations').getOne<Organization>(d.organization_id).then(setOrg).catch(() => setOrg(ersatz))
@@ -105,57 +90,10 @@ export default function PatientView() {
     }
   }
 
-  async function logAccess(event: string, payload?: PatientPayload, rid?: string, oid?: string) {
-    try {
-      const name = payload ? [payload.vorname, payload.name].filter(Boolean).join(' ') : ''
-      await pb.collection('access_logs').create({ access_code: code, patient_id: rid || recId, patient_name: name, organization_id: oid || orgId, event, user_agent: navigator.userAgent })
-    } catch {}
-  }
-
-  async function loadByCode(c: string) {
-    // Zugangscodes sind Ziffern. Alles andere fragt gar nicht erst: Anführungszeichen
-    // oder % aus der Adresse könnten die Suche sonst auf fremde Protokolle ausweiten.
-    if (!/^\d{4,12}$/.test(c)) { setStatus('notfound'); return }
-    try {
-      const records = await pb.collection('patients').getList(1, 200, { filter: pb.filter('payload ~ {:muster}', { muster: `"access_code":"${c}"` }) })
-      const rec = records.items[0]
-      if (!rec) { setStatus('notfound'); return }
-      const payload = parsePayload(rec.payload)
-      if (!payload.access_code || payload.access_code !== c) { setStatus('notfound'); return }
-      if (!payload.access_code_created) { setStatus('expired'); return }
-      const created = new Date(payload.access_code_created)
-      const expires = new Date(created.getTime() + 24 * 60 * 60 * 1000)
-      if (new Date() > expires) { await logAccess('expired', payload, rec.id, rec.organization_id); setStatus('expired'); return }
-      setP(payload); setExpiry(expires); setRecId(rec.id); setOrgId(rec.organization_id || '')
-      // Ohne Anmeldung, wie die öffentliche Maske es auch tut. Schlägt es
-      // fehl, fehlt nur der Name im Kopf — der Zugang bleibt offen.
-      const ersatz = { id: rec.organization_id || '', org_code: '', org_name: '' } as Organization
-      if (rec.organization_id) {
-        pb.collection('organizations').getOne<Organization>(rec.organization_id)
-          .then(setOrg).catch(() => setOrg(ersatz))
-      } else {
-        // Ohne Organisation am Datensatz fehlt nur der Name im Kopf. Darauf
-        // zu warten hieße, den Zugang nie zu öffnen.
-        setOrg(ersatz)
-      }
-      if (!payload.gebdatum) { await logAccess('granted', payload, rec.id, rec.organization_id); setStatus('valid') }
-      else { setAttemptsLeft(MAX_ATTEMPTS - getAttempts(c)); setStatus('auth') }
-    } catch (e: any) {
-      setStatus(e?.status === 403 || e?.status === 401 ? 'error' : 'notfound')
-    }
-  }
-
   async function verifyDob() {
     if (!code || !dobInput || pruefe) return
-    if (!alterWeg) { setPruefe(true); setDobError(''); verarbeiten(await zugangAnfragen(code, dobInput), true); return }
-    if (!p) return
-    if (normDob(p.gebdatum || '') === normDob(dobInput)) {
-      clearAttempts(code); await logAccess('granted'); setStatus('valid')
-    } else {
-      const n = bumpAttempts(code); const left = MAX_ATTEMPTS - n
-      if (left <= 0) { await logAccess('locked'); setStatus('locked') }
-      else { await logAccess('dob_failed'); setDobError(`Falsches Geburtsdatum. Noch ${left} Versuch${left === 1 ? '' : 'e'}.`); setAttemptsLeft(left) }
-    }
+    setPruefe(true); setDobError('')
+    verarbeiten(await zugangAnfragen(code, dobInput), true)
   }
 
   const centerCard = (children: React.ReactNode) => (

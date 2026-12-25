@@ -1686,8 +1686,10 @@ Jetzt fragt die Seite `POST /api/responda/patientenzugang` `{ code, geburtsdatum
 - Antworten mit `Cache-Control: no-store`, nur JSON (kein Formular-Post).
 - Die Maske (ÄLRD-Bogen) lädt das Protokoll nicht noch einmal ohne Anmeldung, sie bekommt den Satz vom Server.
 
-Kennt der Server die Route nicht (404 ohne `grund`), liest die Seite wie bisher selbst. Ältere App-Stände
-auf den Geräten tun das bis zum Aktualisieren ohnehin.
+Kennt der Server die Route nicht (404 ohne `grund`), zeigt die Seite seit Punkt 2 „Keine Verbindung“ mit „Erneut
+versuchen“; einen eigenen Weg über die API (Suche in `patients`, Zählung im Browser, Eintrag in `access_logs`) gibt
+es nicht mehr. Ältere App-Stände nehmen den alten Weg nur, wenn die Route fehlt; nach Punkt 2 kämen sie darüber
+nicht mehr an die Protokolle.
 
 ### Einrichten
 
@@ -1699,13 +1701,183 @@ python3 scripts/patienten-pruefen.py   # liest nur: läuft die Route, Regeln von
 `formular-regeln.js` muss in `/opt/pb_hooks` liegen (Bremse und Lesen des Bodys); es liegt dort seit den
 öffentlichen Formularen.
 
-### Danach (Punkt 2, noch nicht)
+### Regeln (Punkt 2)
 
-Das anonyme Lesen schließt diese Route noch nicht: Solange List/View von `patients` ohne Anmeldung greifen,
-kann man die API weiter direkt fragen. Schließen, sobald die Route läuft und die Ausgabe von
-`scripts/patienten-pruefen.py` vorliegt, zusammen mit dem Anlegen in `access_logs` ohne Anmeldung (sonst ließen
-sich fremde Codes mit erfundenen Fehlversuchen sperren). Der Bearbeiten-Link mit `?id=` braucht dafür
-ebenfalls einen eigenen Weg (siehe unten).
+Seit 19.12.2026 (Paket P1 des Sanitätsdienstes, Voraussetzung für P4). Gesetzt mit `scripts/patienten-regeln.py`
+(mit Sicherung), geprüft mit `scripts/patienten-pruefen.py` (liest nur).
+
+**Stand vorher** (Ausgabe von `scripts/patienten-pruefen.py` am 15.12.2026; 12 Protokolle, keins mit Zugangscode):
+
+```
+patients.listRule, viewRule, updateRule: @request.auth.organization_id = organization_id
+patients.createRule:                     "" (öffentlich)
+patients.deleteRule:                     @request.auth.supervisor = true || @request.auth.role = "mpg"
+access_logs.createRule:                  @request.body.organization_id != "" && @request.body.access_code != "" && (@request.body.event = "granted" || @request.body.event = "dob_failed" || @request.body.event = "locked" || @request.body.event = "expired")
+```
+
+| Regel | Folge |
+|---|---|
+| `patients` List, View, Update | Ohne Anmeldung lesbar und änderbar, sobald ein Protokoll keine Organisation hat (`"" = ""`); deaktivierte und abgelaufene Konten und Teilnehmende lesen und ändern alles ihrer Organisation; Ändern kann die Organisation wechseln |
+| `patients` Create | bleibt öffentlich bis nach dem 31.01.2027 (alte App-Stände legen direkt an) |
+| `patients` Delete | ohne Organisationsprüfung: Supervisor und Rolle `mpg` löschen Protokolle **jeder** Organisation |
+| `access_logs` Create | ohne Anmeldung: Jeder konnte fremde Codes mit erfundenen Fehlversuchen sperren |
+| `access_logs` List, View | bleibt (aktiv, keine Teilnehmenden, eigene Organisation, Supervisor, Leitung oder Recht `patienten`, auch befristet) |
+
+**Ziel-Regeln** (wörtlich in `scripts/patienten-regeln.py`; Bausteine wie bei `access_logs`):
+
+**patients.listRule / patients.viewRule**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id
+```
+
+**patients.updateRule**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && @request.body.organization_id:isset = false
+```
+
+**patients.deleteRule**
+```
+@request.auth.id != "" && @request.auth.disabled != true && (@request.auth.expires_at = "" || @request.auth.expires_at > @now) && @request.auth.role != "teilnehmer" && @request.auth.organization_id != "" && organization_id = @request.auth.organization_id && @request.auth.supervisor = true
+```
+
+**patients.createRule**: unverändert leer (öffentlich), siehe „Öffentliche Formulare: später schließen“.
+
+**access_logs.createRule**: gesperrt (null). Das Zugangsprotokoll schreibt nur noch der Server
+(`pb_hooks/patientenzugang.pb.js`, als Superuser, ohne Regel). Das Skript schließt es nur, wenn `POST
+/api/responda/patientenzugang` mit einem ungültigen Code 404 **mit** `grund` antwortet; sonst (auch bei 429) bleibt
+genau diese Regel stehen.
+
+Das Skript ändert eine Regel nur, wenn sie (bis auf Leerzeichen außerhalb von Anführungszeichen) genau den Stand
+aus Produktion hat; sonst ACHTUNG, und sie bleibt stehen. Vorher prüft es, dass `users` die Felder
+`organization_id`, `role`, `supervisor`, `disabled` und `expires_at` hat (sonst ändert es nichts).
+
+**Wer liest und ändert** (nach Punkt 2):
+
+| Wer | Lesen (List, View) | Ändern | Löschen |
+|---|---|---|---|
+| Aktives Konto der eigenen Organisation (nicht deaktiviert, nicht abgelaufen, Organisation nicht leer), keine Teilnehmenden | alle Protokolle der Organisation (siehe „Offen (Owner)“) | ja, ohne die Organisation zu wechseln | nein |
+| Supervisor | in der eigenen Organisation wie oben | wie oben | ja, nur in der eigenen Organisation |
+| Rolle `mpg` | wie ein Mitglied | wie ein Mitglied | nein (bisher ja, in jeder Organisation) |
+| Teilnehmende, deaktivierte oder abgelaufene Konten, Konten ohne Organisation | nein | nein | nein |
+| Ohne Anmeldung | nein (auch nicht Protokolle ohne Organisation) | nein | nein |
+| Superuser | alles | alles | alles |
+
+Protokolle ohne Organisation sieht danach nur der Superuser (Zahl in `scripts/patienten-pruefen.py`; in PocketBase
+zuordnen). In der Verwaltung (`src/pages/patienten/Patienten.tsx`) steht „Löschen“ nur beim Supervisor; „gelöscht“
+kommt ins Zugriffsprotokoll erst, wenn der Server gelöscht hat, und beim Löschen nach Aufbewahrungsfrist zählt und
+meldet die Seite, was nicht gelöscht wurde.
+
+**Wege ohne Anmeldung** an Patientendaten danach: nur `POST /api/responda/patientenzugang` (Code, Geburtsdatum,
+Sperre, Bremse; siehe oben) und das Anlegen eines Protokolls (`patients` Create, öffentlich bis nach dem 31.01.2027,
+und die Routen der öffentlichen Formulare). Die Seite `/p/:code` (`src/pages/public/PatientView.tsx`) liest nichts
+mehr selbst und schreibt kein Zugangsprotokoll. `organizations` bleibt öffentlich lesbar; Filter über Verweise
+darüber sperrt der Hook (nächster Abschnitt).
+
+**Owner-Befehle in Reihenfolge** (auf dem Server, nach dem Zusammenführen nach `main`):
+```
+cd /opt/responda-quelle && git pull
+cp pb_hooks/patientenzugang.pb.js pb_hooks/patientenzugang-regeln.js /opt/pb_hooks/ && systemctl restart pocketbase
+python3 scripts/patienten-pruefen.py              # liest nur: Route, Sperre der Verweise, Regeln, Aufbau, Zahlen
+python3 scripts/patienten-regeln.py               # zeigt alt → neu (wörtlich), ändert nichts
+python3 scripts/patienten-regeln.py anwenden      # Sicherung ~/patienten-regeln-vorher-<Zeit>.json, dann setzen
+python3 scripts/patienten-pruefen.py              # erneut prüfen: „ok … nur mit Anmeldung“, „Regeln wie in … (Punkt 2)“
+```
+`formular-regeln.js` muss in `/opt/pb_hooks` liegen (liegt dort seit den öffentlichen Formularen).
+
+**Rücknahme**:
+```
+python3 scripts/patienten-regeln.py zurueck ~/patienten-regeln-vorher-<Zeit>.json
+```
+Stellt nur zurück, was heute noch so steht, wie das Skript es gesetzt hat; was seitdem jemand anders geändert hat,
+bleibt (ACHTUNG). Die Sperre der Verweise im Hook bleibt davon unberührt; sie zurückzunehmen hieße, die Fassung vor
+Punkt 2 aus git nach `/opt/pb_hooks` zu kopieren (`git log --oneline -- pb_hooks/patientenzugang.pb.js`) und
+PocketBase neu zu starten — nicht empfohlen, solange `organizations` öffentlich ist.
+
+**Geprüft** (19.12.2026) gegen ein lokales PocketBase 0.23.4 mit `organizations` (öffentlich), `users` (Felder wie in
+Produktion), `patients` und `access_logs` mit **genau** den Produktionsregeln, `organization_id` in `patients` einmal
+als Relation und einmal als Text, Hook geladen, nur erfundene Testdaten:
+- Vorher (alter Hook, Relation): ohne Anmeldung verriet `organizations?filter=patients_via_organization_id.payload
+  ?~ "Erika"` bzw. `?~ "1980-02"`, welche Organisation ein solches Protokoll hat; ein angemeldetes Konto einer
+  fremden Organisation ebenso über `patients_via_organization_id.id != ""`. Mit Produktionsregeln lasen ohne Anmeldung
+  das Protokoll ohne Organisation (List, View, Update), Teilnehmende, deaktivierte und abgelaufene Konten alles ihrer
+  Organisation, ein Mitglied konnte die Organisation eines Protokolls wechseln, und `access_logs` ließ sich ohne
+  Anmeldung anlegen.
+- Skript: anzeigen, `anwenden` (Sicherung, dann PATCH), `zurueck` (eine inzwischen von Hand geänderte Regel blieb
+  stehen), erneut `anwenden`; eine Regel mit anderen Leerzeichen zählt als Produktionsstand.
+- Nachher mit echten Anmeldungen: ohne Anmeldung nichts (List, View, Update, Delete, auch das Protokoll ohne
+  Organisation; `access_logs` anlegen 403; Verweis-Filter 400); Teilnehmende, deaktivierte, abgelaufene Konten,
+  Konten ohne Organisation und fremde Organisation nichts von Organisation A; Rolle `mpg` und Mitglieder löschen nicht
+  (404); ein Mitglied liest und ändert wie bisher, die Organisation wechseln kann es nicht (404); der Supervisor löscht
+  (204). Die Route schreibt `access_logs` selbst (`dob_failed`, dann `granted`, ohne Namen); ungültiger Code 404 mit
+  `grund`.
+- Kurz auch gegen 0.40.5 (Relation): derselbe Durchlauf, alle Fälle wie erwartet.
+- `node scripts/hooks-rauchprobe.mjs` auf 0.23.4 und 0.40.5 (Fall 9: Verweis-Filter → 400 `patientenpfad`).
+
+### Filter über Verweise
+
+Ist `organization_id` in `patients` eine Relation, hat jede Organisation den Rückverweis
+`patients_via_organization_id`. PocketBase 0.23.4 prüft bei Filtern, Sortierung und `expand` über Rückverweise,
+Relationen mit Punkt und `@collection` die Regeln der Zielsammlung nicht. Über die öffentliche Sammlung
+`organizations` ließ sich so ein Protokoll ohne Anmeldung Zeichen für Zeichen erraten (`?~` trifft, sobald eins
+passt); die Regeln von `patients` helfen dagegen nicht.
+
+`pb_hooks/patientenzugang.pb.js` lehnt solche Wege für alle außer dem Superuser ab (400, `grund: "patientenpfad"`),
+Rechnung mit Prüffällen in `pb_hooks/patientenzugang-regeln.js` (`src/lib/__tests__/patientenPfad.test.ts`):
+- als `routerUse`-Middleware **vor** der Abfrage, für alle Anfragen unter `/api/collections/…` (Listen, Einzelabruf,
+  Anlegen und Ändern mit `expand`, Anmeldung) und die Teile eines `POST /api/batch`. `onRecordsListRequest` läuft auf
+  0.23.4 erst nach der Abfrage; schon die Dauer verriete dort einen Treffer. Es bleibt als Netz.
+- `onRealtimeSubscribeRequest`: die Optionen jedes Themas (`query.filter`, `query.expand`, …). Nicht sauber lesbare
+  Themen lehnt der Hook ab (anderes als sichtbares ASCII, kaputtes `%`, ungültiges UTF-8, Optionen kein JSON-Objekt,
+  zu tief, länger als 4096 Zeichen): Go nimmt ungültiges UTF-8 an und liest `\u005f` als `_`; darüber ging ein Filter
+  durch, der im rohen Text nicht zu sehen war. Geprüft werden alle Schlüssel und Werte aller Optionen (Go liest
+  `query` ohne Rücksicht auf Groß und Klein). Die Optionen müssen außerdem genau so geschrieben sein, wie
+  `JSON.stringify` sie schreibt (so macht es das SDK): Bei doppelten Schlüsseln (`{"query":{"filter":…},"query":{}}`)
+  liest JavaScript nur den letzten, Go legt beide zusammen; damit ging am 25.12.2026 noch ein Filter durch.
+- Einsatzdoku- und Einladungs-Hook lesen Realtime-Themen seit dem 25.12.2026 ebenso (`themaText`: Prozent-Zeichen Byte
+  für Byte, `\uXXXX` aufgelöst) und lösen die Kennung der Sammlung in den Namen auf. Vorher ließen sich über
+  `einsatz\u005fid.adresse` oder `pbc_…/*` Adressen, Lernkonzepte und Fahrer erfragen (sechs Lücken, nachgestellt).
+- Batch: Adressen der Teile in jeder Schreibweise der Schlüssel (`REQUESTS`, `Url`, `requests.0.url`). Scheitert die
+  genaue Prüfung, sperrt eine grobe nach dem Text weiter Rückverweise und `@collection` (`grobGesperrt`).
+- Erkannt: Rückverweise auf eine geschützte Sammlung (auch über die Kennung der Sammlung, Groß/Klein egal, auch wie
+  Go „ſ“ als „s“ liest, mit `:length`), `@collection.<geschützt>` (auch mit Alias), Relationen mit Punkt in eine
+  geschützte Sammlung (über mehrere Stufen, ab `@request.auth` und `@request.body`), jedes Segment in `expand`.
+  Geschützt sind `patients`, `access_logs`, `patient_docs_nacherfassung`, `audit_logs`, alle `sanitaet_*` und jede
+  Sicht, deren Abfrage eine davon nennt (auch über andere Sichten). Der Aufbau der Sammlungen wird je JS-Umgebung
+  30 Sekunden gehalten und nur gelesen, wenn ein Wert einen Punkt, einen Rückverweis oder `expand` enthält.
+- Die App darf weiter: Filter auf `payload.einsatz_nr`, Zeitpunkte, eigene Felder, Relationen ohne Patientendaten
+  (`expand=user_id` in `einsatz_personen`), `fields`, Realtime wie das SDK (`sammlung/*?options={"query":{}}`, auch mit
+  `requestKey`).
+- Auf 0.23.4 kommt ein Fehler der Abfrage hinter `e.next()` als Ausnahme zurück: `e.next()` steht im Hook nie in
+  `try` (sonst sperrte er bei einem ungültigen Filter den Superuser; Probe 19.12.2026).
+- Die Einsatz-Ansicht (`src/pages/einsaetze/detail.tsx`) lädt Protokolle nur mit `fields`
+  (`protokollFelder` in `src/pages/einsaetze/logik.ts`: id, status, created, `payload.einsatz_nr`, `payload.unit`,
+  `payload.mannschaft`, `payload.mannschaft_tf`/`_1`/`_2`/`_3`; Vor- und Nachname nur mit `darfPatientennamen`). Ein
+  payload, der als Text gespeichert ist (doppelt kodiert), kommt trotz `fields` ganz an (PocketBase wählt nur in
+  Objekten aus); die Seite kürzt ihn sofort, `scripts/patienten-pruefen.py` zählt solche Protokolle.
+
+### Weitere Sammlungen mit Patientendaten
+
+- `patient_docs_nacherfassung` (Nacherfassungen) und `audit_logs` (Zugriffe der Verwaltung; `record_title` trägt
+  den Namen des Patienten): Regeln in Produktion noch unbekannt. `scripts/patienten-pruefen.py` zeigt sie samt
+  Warnungen (ohne Anmeldung, ohne Organisationsprüfung, ohne `disabled`/`expires_at`/Teilnehmende, leere
+  Organisation) und Zahlen; daraus entsteht das Härten wie bei `patients`. Bis dahin nicht angefasst.
+- `access_logs`: alte Einträge des früheren Wegs der Seite `/p/:code` tragen `patient_name`; der Server schreibt nie
+  einen Namen. Zahl in `scripts/patienten-pruefen.py`; sie bleiben bis zur Löschfrist (Owner).
+- `sanitaet_*` (Sanitätsdienst, ab P4): alle API-Regeln gesperrt, nur über Routen; Verweise darauf sperrt der Hook
+  schon jetzt.
+- Sichten (view), deren Abfrage eine dieser Sammlungen nennt: zeigt `scripts/patienten-pruefen.py` mit ihren Regeln.
+- Relationen von und zu diesen Sammlungen und der Typ von `organization_id` je Sammlung: ebenfalls im Prüfskript
+  (Abschnitt 3).
+
+### Offen (Owner)
+
+- **Jedes aktive Mitglied liest heute alle Protokolle der eigenen Organisation mit vollem payload** (Unitas lädt
+  alle). Punkt 2 schränkt das bewusst **nicht** ein; das entscheidet der Owner. Empfehlung vor P4: Lesen nur Leitung,
+  Recht `patienten` (auch befristet) und Supervisor; andere nur, wo der Server sie eingetragen hat.
+- Regeln von `patient_docs_nacherfassung` und `audit_logs` nach der Ausgabe von `scripts/patienten-pruefen.py`.
+- Protokolle mit payload als Text (doppelt kodiert) als Objekt speichern; Protokolle ohne Organisation zuordnen.
+- Alte Einträge in `access_logs` mit Namen: bis zur Löschfrist lassen oder leeren.
+- `patients.createRule` schließen nach dem 31.01.2027 (siehe nächsten Abschnitt).
 
 ## Öffentliche Formulare: später schließen
 
@@ -1716,8 +1888,7 @@ direkten Anlagen mehr auftauchen:
 1. Create-Regel von `patients`, `product_outputs`, `mpg_defect_reports` und `form_submissions`
    auf **gesperrt** (Schloss, null). Dann legt nur noch der Server über die Routen an. Vorher die
    bisherigen Werte notieren.
-2. Danach erst, mit eigenen Routen: anonymes Update, View und List von `patients` (Bearbeiten mit
-   `?id=`, Patientenzugang `/p/:code`), List/View von `inventory_items` und
+2. Danach erst, mit eigenen Routen: List/View von `inventory_items` und
    `inventory_locations` (Artikelliste der Produktausgabe), List/View von `mpg_devices`
    (Geräteliste der Defektmeldung).
 

@@ -686,6 +686,21 @@ describe('Felder nur für die Verwaltung', () => {
     const ok = E.realtimeThema('ausbildungen_termine/abc123')
     expect(E.nenntVerborgenesFeld(ok.sammlung, ok.text)).toBe(false)
   })
+  it('realtimeThema: versteckte Schreibweisen und Kennung statt Name (25.12.2026)', () => {
+    const roh = (o: string) => 'ausbildungen_termine/*?options=' + encodeURIComponent(o)
+    for (const thema of [
+      roh('{"query":{"filter":"lern\\u006bonzept ~ \\"a\\""}}'),
+      roh('{"query":{"filter":"lern\\u006Bonzept ~ \\"a\\""},"query":{}}'),
+      'ausbildungen_termine/*?options=%7B%22x%22%3A%22%C3%28%22%2C%22query%22%3A%7B%22filter%22%3A%22lern%6Bonzept%20~%20%5C%22a%5C%22%22%7D%7D', // ungültiges UTF-8
+    ]) {
+      const t = E.realtimeThema(thema)
+      expect(E.nenntVerborgenesFeld(t.sammlung, t.text), thema).toBe(true)
+    }
+    const k = E.realtimeThema('pbc_123/*?options=' + encodeURIComponent('{"query":{"filter":"lernkonzept ~ 1"}}'), (x: string) => (x === 'pbc_123' ? 'ausbildungen_termine' : ''))
+    expect(k.sammlung).toBe('ausbildungen_termine')
+    expect(E.nenntVerborgenesFeld(k.sammlung, k.text)).toBe(true)
+    expect(E.realtimeThema('chat_messages/*', () => '').sammlung).toBe('chat_messages')
+  })
   it('GET /einladung/fassung meldet den Schutz und das Feld status_am', () => {
     const u = aufbau()
     const { e, res } = anfrage(null)

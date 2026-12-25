@@ -712,15 +712,31 @@ function listParameter(e) {
   return [{ sammlung: sammlung, text: wert("filter") }, { sammlung: sammlung, text: wert("sort") }]
 }
 
-/** Realtime-Themen als { sammlung, text } („einsatz_personen/*?options=…“, entschlüsselt). */
-function realtimeThemen(e) {
+/**
+ * Text eines Realtime-Themas, wie PocketBase ihn liest: Prozent-Zeichen Byte für Byte entschlüsselt (Go nimmt auch
+ * ungültiges UTF-8, decodeURIComponent wirft dann) und \uXXXX aufgelöst. Sonst stand „einsatz\u005fid“ statt
+ * „einsatz_id“ im geprüften Text, und der Filter ging durch (nachgestellt am 25.12.2026).
+ */
+function themaText(thema) {
+  const t = String(thema || "")
+  let x = t
+  try { x = decodeURIComponent(t) } catch (err) {
+    x = t.replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+  }
+  return x.replace(/\\u([0-9a-f]{4})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+}
+
+/**
+ * Realtime-Themen als { sammlung, text } („einsatz_personen/*?options=…“, entschlüsselt). PocketBase nimmt statt des
+ * Namens auch die Kennung der Sammlung („pbc_…/*“); nameVon(kennung) löst sie auf (im Hook).
+ */
+function realtimeThemen(e, nameVon) {
   const aus = []
   const themen = e.subscriptions || []
   for (let i = 0; i < themen.length; i++) {
-    const t = String(themen[i] || "")
-    let x = t
-    try { x = decodeURIComponent(t) } catch (err) { x = t }
-    aus.push({ sammlung: t.split(/[/?]/)[0], text: x })
+    let sammlung = String(themen[i] || "").split(/[/?]/)[0]
+    if (typeof nameVon === "function") sammlung = nameVon(sammlung) || sammlung
+    aus.push({ sammlung: sammlung, text: themaText(themen[i]) })
   }
   return aus
 }
@@ -1531,5 +1547,5 @@ module.exports = {
   routeProbeListe, routeProbeLoeschen,
   bericht, fahrzeug, fahrzeugLoeschen, anwesenheitAnlegen, anwesenheitAendern, anwesenheitLoeschen, besatzungNachfuehren,
   fahrtAnlegen, fahrtAendern, mangelAnlegen, mangelAendern, einsatzLoeschen, kopienNachfuehren, berichtWeg, routeEinsaetze, routeStand,
-  listParameter, realtimeThemen, abfrageGesperrt, kontoFuerFahrt, fahrtEnrich, anwesenheitEnrich,
+  listParameter, themaText, realtimeThemen, abfrageGesperrt, kontoFuerFahrt, fahrtEnrich, anwesenheitEnrich,
 }

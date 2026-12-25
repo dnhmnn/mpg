@@ -593,13 +593,28 @@ function listParameter(e) {
   return { filter: wert("filter"), sort: wert("sort") }
 }
 
-/** Sammlung eines Realtime-Themas („ausbildungen_termine/*?options=…“) und der Text, in dem Filter stehen können */
-function realtimeThema(thema) {
-  const s = String(thema || "")
-  let text = s
-  try { text = decodeURIComponent(s) } catch (err) { text = s }
-  const sammlung = s.split(/[/?]/)[0]
-  return { sammlung: sammlung, text: text }
+/**
+ * Text eines Realtime-Themas, wie PocketBase ihn liest: Prozent-Zeichen Byte für Byte entschlüsselt (Go nimmt auch
+ * ungültiges UTF-8, decodeURIComponent wirft dann) und \uXXXX aufgelöst. Sonst stand „einsatz\u005fid“ statt
+ * „einsatz_id“ im geprüften Text, und der Filter ging durch (nachgestellt am 25.12.2026).
+ */
+function themaText(thema) {
+  const t = String(thema || "")
+  let x = t
+  try { x = decodeURIComponent(t) } catch (err) {
+    x = t.replace(/%([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+  }
+  return x.replace(/\\u([0-9a-f]{4})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+}
+
+/**
+ * Sammlung eines Realtime-Themas („ausbildungen_termine/*?options=…“) und der Text, in dem Filter stehen können.
+ * PocketBase nimmt statt des Namens auch die Kennung der Sammlung; nameVon(kennung) löst sie auf (im Hook).
+ */
+function realtimeThema(thema, nameVon) {
+  let sammlung = String(thema || "").split(/[/?]/)[0]
+  if (typeof nameVon === "function") sammlung = nameVon(sammlung) || sammlung
+  return { sammlung: sammlung, text: themaText(thema) }
 }
 
 module.exports = {
@@ -609,5 +624,5 @@ module.exports = {
   terminAusgabe, antwortAusgabe, pbZeit,
   terminZumToken, antwortZumSchluessel, routeLesen, routeAntworten, routeFassung, selbstMerken,
   statusAmWert, statusGesendet, statusAmSetzen, superuserSetztStatusAm, tokenBelegt, tokenPruefen,
-  NUR_VERWALTUNG, verwaltetWieRegel, kontoAusAuth, verborgenFuer, nenntVerborgenesFeld, listParameter, realtimeThema,
+  NUR_VERWALTUNG, verwaltetWieRegel, kontoAusAuth, verborgenFuer, nenntVerborgenesFeld, listParameter, themaText, realtimeThema,
 }
