@@ -54,7 +54,7 @@ const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + `
 .sdb .sd-ka .be{ font-size: 15px; }
 .sdb .sd-ka .fa, .sdb .sd-ka .fu{ font-size: 14px; }
 .sdb .sd-marke{ font-size: 12px; }
-.sdb .gross .sdb-flaeche{ zoom: 1.28; }
+.sdb-flaeche{ zoom: var(--gross, 1); }
 .sdb .dicht .sd-ka{ gap: 3px; padding-top: 7px; padding-bottom: 7px; }
 .sdb .dicht .sd-ka .wer{ font-size: 17px; }
 .sdb .dicht .sd-ka .be{ font-size: 13.5px; }
@@ -147,11 +147,13 @@ function Schirm({ token, weg }: { token: string; weg: (text: string) => void }) 
   const letzte = useRef(0)
 
   useEffect(() => {
-    let da = true, nr = 0
+    let da = true, nr = 0, gilt = 0
     const holen = async () => {
       const n = ++nr
       const r = await san<SchirmAntwort>('POST', 'bildschirm/tafel', { token })
-      if (!da || n !== nr) return
+      // Langsames Netz: jede Antwort zählt, außer eine neuere ist schon da
+      if (!da || n < gilt) return
+      gilt = n
       if (r.ok === true) { const um = Date.now(); letzte.current = um; setHalt(null); setAlt(false); setStand({ d: r.d, um, versatz: serverZeit(r.d, um) - um }); return }
       if (r.grund === 'netz') { if (!letzte.current) setHalt({ titel: 'Keine Verbindung', text: 'Der Bildschirm versucht es weiter.' }); return }
       // Nichts mehr zeigen, sobald der Server Nein sagt
@@ -212,9 +214,10 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
     if (!r) return
     const passt = () => r.scrollHeight <= r.clientHeight + 1
     const messen = () => {
-      r.classList.remove('dicht', 'gross')
-      if (r.clientWidth >= 1500) r.classList.add('gross')
-      if (!passt()) { r.classList.remove('gross'); if (!passt()) r.classList.add('dicht') }
+      const zoom = (z: number) => r.style.setProperty('--gross', String(z))
+      r.classList.remove('dicht')
+      const stufe = r.clientWidth >= 1500 ? [1.4, 1.3, 1.2, 1.1].find(z => { zoom(z); return passt() }) : undefined
+      if (!stufe) { zoom(1); if (!passt()) r.classList.add('dicht') }
       zaehlen()
     }
     messen()

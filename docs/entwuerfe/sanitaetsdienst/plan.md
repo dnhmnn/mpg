@@ -198,7 +198,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P4 Server | `sanitaet.pb.js`, Routen, Takt, Bildschirm-Kopplung, Einrichtungsskript, Doku |
 | P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte, Kleine Hilfeleistung. Gebaut am 25.12.2026, siehe 7.3 |
 | P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte, Stelle eröffnen, Dienstliste. Gebaut am 25.12.2026, siehe 7.4. Offen: Ampelwerte je Organisation anpassen |
-| P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band |
+| P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band. Gebaut am 25.12.2026, siehe 7.5 |
 | P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen |
 | P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
 
@@ -295,7 +295,32 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
   Teilnehmenden und Organisationen ohne das Modul; gleichzeitiges Ändern, verlorene Antwort, ohne Netz; Telefon (auch 320 px),
   Computer, dunkel.
 - Offen: **Ampelwerte je Organisation anpassen** (Entscheidung oben). Das ändert die Anzeige in allen Patientenformularen,
-  auch im öffentlichen, und wird deshalb ein eigener Schritt. PIN und Kopplung des Bildschirms kommen mit P7.
+  auch im öffentlichen, und wird deshalb ein eigener Schritt.
+
+### 7.5 Tafel, Aufnahme, Patient, Bildschirm (P7), gebaut am 25.12.2026
+
+- Seiten unter `/sanitaetsdienst?seite=`: `tafel&s`, `platz&s&p`, `aufnahme&s(&p)`, `fall&f`, `angaben&f`, `beenden&f`,
+  `bildschirme&s` (`tafel.tsx`, `aufnahme.tsx`, `fall.tsx`, `bildschirme.tsx`, gemeinsame Teile `patientTeile.tsx`). Reine
+  Rechnung in `patient.ts` mit Prüffällen (`sanitaetPatient.test.ts`), die gegen den echten Rechenkern laufen.
+- **Tafel:** Jetzt fällig, Wartebereich (nicht eingeschätzt zuerst, dann gesetzte Stufe und Wartezeit), Plätze je Bereich,
+  Ohne Platz, Protokoll offen; fragt alle 15 s nach, ohne Verbindung steht die Uhrzeit des Stands da. Sortieren und
+  Fälligkeit rechnet der Server. Freier Platz antippen: jemanden hinlegen oder dort aufnehmen. Führung ohne Eintrag sieht
+  die Tafel, öffnet aber niemanden.
+- **Aufnahme:** nichts ist Pflicht, „Nur Nummer“ genügt; die Nummer kommt erst vom Server. Die Stufe ist nie vorgewählt und
+  abwählbar. Hinweis auf ähnliche Fälle. Geht die Antwort verloren, entsteht beim zweiten Versuch kein zweiter Patient.
+  Bei „Viele zugleich“ nur Kennzeichen und Platz, der Rest auf Antippen. Gezählt wird, wer wartet oder noch nicht
+  eingeschätzt ist.
+- **Patient:** nachgesehen (10 min zurücknehmbar), neu einschätzen ohne Vorwahl, Platz, Stand, Übergabe, Notiz, Angaben,
+  Verbleib, stornieren. Jeder Schritt trägt Fassung und eigene Kennung: Bei gleichzeitigem Ändern gewinnt der erste, der
+  zweite sieht den neuen Stand; dieselbe Eingabe zählt nie doppelt. Bei „Angaben“ bleiben eigene Eingaben stehen, der andere
+  Wert steht daneben. Name nur auf Antippen, 30 s, protokolliert; Leitung und ärztliche Leitung sehen „Wer hat hineingesehen“.
+- **Bildschirm** (`/sanitaetsdienst/bildschirm`, `Bildschirm.tsx`): eigenes Gerät ohne Anmeldung, gekoppelt mit einem Code
+  (einmal, 10 min). Feste Seite, Uhr nach dem Server, Stand höchstens 15 s alt; nach rund 50 s ohne Verbindung steht
+  „alter Stand“ da, nach dem Trennen ist sofort nichts mehr zu sehen (spätestens bei der nächsten Abfrage). Name nur nach
+  Antippen, mit PIN, wenn die Organisation eine festgelegt hat („Ziele und Takte“). Schrift am Fernseher so groß wie möglich.
+- Geprüft im Browser gegen PocketBase 0.23.4: zwei Personen am selben Patienten, verlorene Antwort, belegter Platz, ohne
+  Netz, falsch gehende Uhr und andere Zeitzone am Gerät, falsche PIN, Trennen; Telefon (auch 320 px), Tablet, Computer,
+  Fernseher, dunkel. Hook-Prüflauf auf 0.23.4, 0.28.4 und 0.40.5. Am iPhone und an einem echten Fernseher noch anzusehen.
 
 ## 8. Fragen und Antworten
 

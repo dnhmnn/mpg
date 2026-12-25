@@ -445,7 +445,10 @@ npm run test:watch # beim Entwickeln
   (P5): `src/pages/sanitaet/` (`schreiber.ts` speichert, führt zusammen, hält Konflikte), Maske `Doku.tsx` mit `fall`;
   Pflicht im Dienst und „Kleine Hilfeleistung“ (Entwurf bis zur ärztlichen Leitung) in `src/katalog/dienst.ts`. App (P6):
   `/sanitaetsdienst` (`src/pages/Sanitaetsdienst.tsx`, `src/pages/sanitaet/`), Seiten über `?seite=`: Dienst mit
-  Dienstliste, Behandlungsstelle, Standorte, Ziele und Takte; Modul nur ausdrücklich buchbar und nur mit Einsätze und
+  Dienstliste, Behandlungsstelle, Standorte, Ziele und Takte (P7: `tafel`, `platz`, `aufnahme`, `fall`, `angaben`, `beenden`,
+  `bildschirme`; Rechnung `src/pages/sanitaet/patient.ts`); der große Bildschirm `/sanitaetsdienst/bildschirm` ist ein
+  gekoppeltes Gerät ohne Anmeldung mit eigenem Schlüssel; jeder Schritt am Patienten geht über `useSchritt` (Fassung und
+  Kennung); Modul nur ausdrücklich buchbar und nur mit Einsätze und
   Patienten (`nurAusdruecklich`, `braucht` in `src/lib/freigabe.ts`, gleich in `formular-regeln.js` und `push-regeln.js`).
   Daten nur über `san()` (`api.ts`), was jemand darf, sagt der Server. Arbeitsdaten
   gehen 30 Tage nach dem Protokoll, Nachweise nach einem Jahr (`docs/pocketbase-regeln.md`, „Sanitätsdienst“). Die Stufe setzt immer ein Mensch: nichts schlägt sie vor, belegt sie vor oder sortiert nach Messwerten;

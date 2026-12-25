@@ -174,7 +174,7 @@ export const MODULE: { id: string; recht: string; name: string; satz: string }[]
   // Reihenfolge wie die Kacheln im Hub (lib/apps.ts)
   { id: 'einsaetze', recht: 'dashboard', name: 'Einsätze', satz: 'Eintragen, bei welchem Einsatz du dabei warst, und deine Einsatzstunden sehen; wer Einsätze verwaltet, prüft die Einträge.' },
   { id: 'patienten', recht: 'patienten', name: 'Patienten', satz: 'Eingereichte Protokolle prüfen, Rückfragen stellen, gegenzeichnen und archivieren.' },
-  { id: 'sanitaetsdienst', recht: 'dashboard', name: 'Sanitätsdienst', satz: 'Zugang zu einem Dienst anfragen und sehen, wer im Dienst ist; wer Einsätze verwaltet, eröffnet Behandlungsstellen.' },
+  { id: 'sanitaetsdienst', recht: 'dashboard', name: 'Sanitätsdienst', satz: 'Wer im Dienst steht, nimmt Patienten auf, schätzt sie ein und dokumentiert; die Tafel zeigt Wartebereich und Plätze. Wer Einsätze verwaltet, eröffnet Behandlungsstellen.' },
   { id: 'dokumente', recht: 'dokumente', name: 'Vorgänge', satz: 'Festlegen, welche Formulare auf der Seite deiner Organisation stehen, und CIRS-Meldungen bearbeiten.' },
   { id: 'lager', recht: 'lager', name: 'Lager', satz: 'Bestände je Standort ein- und ausbuchen, Ablaufdaten im Blick behalten und nachbestellen.' },
   { id: 'dateien', recht: 'dateien', name: 'Dateien', satz: 'Die gemeinsame Ablage: Ordner anlegen, Dateien hochladen und wiederfinden.' },

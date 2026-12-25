@@ -86,7 +86,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
         </section>
       )}
 
-      <div className="sd-zwoelf"><NameZeile key={f.id} fallId={f.id} hatName={f.hat_name} unbekannt={f.unbekannt} melden={melden} /></div>
+      {(f.hat_name || offen) && <div className="sd-zwoelf"><NameZeile key={f.id} fallId={f.id} hatName={f.hat_name} unbekannt={f.unbekannt} melden={melden} /></div>}
 
       {da && <>
         <AbKopf titel="Platz und Stand" />
