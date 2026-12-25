@@ -196,7 +196,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P2 Rechenkern | `src/lib/sanitaet/` (stufen, einstellungen, fristen, plaetze, zugang, fall, anzeige, aehnlich, vorbelegung, aufbewahrung, manv) + Zwilling `pb_hooks/sanitaet-regeln.js`, Prüffälle mit Gleichlauf. Gebaut am 25.12.2026, siehe 7.1 |
 | P3 Formular-Vorarbeit | Vitalwert-Ampel nach Alter (eine Rechnung für alle Stellen), Kennungen in Listen, Zusammenführen. Gebaut am 25.12.2026: `src/lib/vitalAmpel.ts`, `src/pages/public/doku/zusammenfuehren.ts` (Konflikte zeigt P5) |
 | P4 Server | `sanitaet.pb.js`, Routen, Takt, Bildschirm-Kopplung, Einrichtungsskript, Doku |
-| P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte |
+| P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte, Kleine Hilfeleistung. Gebaut am 25.12.2026, siehe 7.3 |
 | P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte (auch Anpassen der Ampelwerte), Stelle eröffnen, Dienstliste |
 | P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band |
 | P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen |
@@ -247,6 +247,28 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
   Zahlen ohne Personenbezug speichern oder aus `payload.sanitaetsdienst` der Protokolle rechnen.
 - Für P6: Eintrag des Moduls in `src/lib/freigabe.ts`, Buchung in der App. Das Zugriffsprotokoll eines Falls lässt sich in der
   App nur ansehen, solange es den Fall gibt (30 Tage); danach nur noch für den Superuser.
+
+### 7.3 Formular am Fall (P5), gebaut am 25.12.2026
+
+- Seite `/sanitaetsdienst/protokoll/:fallId` (`src/pages/sanitaet/FallProtokoll.tsx`), noch nirgends verlinkt; der Weg
+  dorthin kommt mit P6 und P7. Die Maske ist dieselbe (`Doku.tsx`, Prop `fall`), ohne Entwurf und Absenden des normalen
+  Protokolls.
+- `schreiber.ts` (ohne React, mit Prüffällen) speichert von selbst, führt zusammen, was andere zugleich schreiben, und
+  hält auf dem Gerät nur, was der Server noch nicht hat: verschlüsselt, höchstens 24 h, weg beim Abmelden. Ging eine
+  Antwort verloren, geht zuerst genau derselbe Stand noch einmal hinaus, sonst entstünde ein Konflikt mit sich selbst.
+- Beim Bauen festgelegt (Owner kann es ändern):
+  - Schreiben zwei dasselbe Feld verschieden, bleibt der gespeicherte Wert stehen und die Karte „Verschieden
+    eingetragen“ fragt nach. Offene Fragen halten den Abschluss auf.
+  - Pflicht im Dienst: Auftragsnummer, Alarmzeit, Einsatzart, Ankunft, Transportziel und Übergabeort entfallen; der
+    Übergabe-Befund gilt nur bei Übergabe an Rettungsdienst oder andere Stelle. Im normalen Protokoll ist nichts anders.
+  - Einsatznummer und Unterschrift stehen fest, beides setzt der Server.
+- **Kleine Hilfeleistung** (`src/katalog/dienst.ts`), Entwurf bis zur ärztlichen Leitung: drei Fragen (was passiert, was
+  festgestellt, was getan). Der Satz „Befund nach xABCDE und Vitalwerte nicht erhoben“ steht in den Bemerkungen und auf dem
+  Ausdruck. Sobald ein Messwert, ein Befund, ein Medikament, eine erweiterte Maßnahme oder eine Übergabe dasteht, gilt
+  wieder das volle Protokoll, mit Hinweis.
+- Geprüft im Browser mit zwei Telefonen an einem Fall: gleichzeitig schreiben, Konflikt, Funkloch mit Neuladen, verlorene
+  Antworten (auch beim Abschluss: ein Protokoll), Abmelden in einem anderen Fenster, dazu das normale Protokoll.
+- Für P6/P7: Ziel von „Zurück“ (jetzt die vorige Seite oder der Hub).
 
 ## 8. Fragen und Antworten
 

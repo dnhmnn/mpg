@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { newId } from '../../lib/ids'
+import { pb } from '../../lib/pocketbase'
 import { ENTWURF_FRIST_MS, entwurfNachruecken, tresorBereit } from '../../lib/tresor'
 import { entwurfSchluessel, entwurfSpeicher } from '../public/doku/entwurf'
 import { san } from './api'
@@ -16,8 +17,17 @@ function netzVon(fallId: string): Netz {
   }
 }
 
-/** Der Entwurf je Person und Fall, verschlüsselt wie jeder Entwurf (tresor.ts); verfällt nach einem Tag. */
-export function ablageVon(ort: string): Ablage {
+/**
+ * Ist diese Person hier noch angemeldet? Nach dem Abmelden (auch in einem anderen Fenster) ist das Konto weg; eine nur
+ * abgelaufene Anmeldung zählt noch, sonst ginge der Text beim Ablauf verloren.
+ */
+const nochAngemeldet = (userId: string) => ((pb.authStore.record ?? pb.authStore.model) as { id?: string } | null)?.id === userId
+
+/**
+ * Der Entwurf je Person und Fall, verschlüsselt wie jeder Entwurf (tresor.ts); verfällt nach einem Tag. Nach dem Abmelden
+ * schreibt ein noch offenes Fenster keinen mehr: Das Abmelden hat die Entwürfe gerade gelöscht.
+ */
+export function ablageVon(ort: string, darf: () => boolean = () => true): Ablage {
   const k = entwurfSchluessel(ort)
   const weg = () => { try { entwurfSpeicher().removeItem(k) } catch { /* war nie da */ } }
   return {
@@ -30,7 +40,7 @@ export function ablageVon(ort: string): Ablage {
         return e
       } catch { return null }
     },
-    schreiben(e) { try { entwurfSpeicher().setItem(k, JSON.stringify(e)); return true } catch { return false } },
+    schreiben(e) { if (!darf()) return false; try { entwurfSpeicher().setItem(k, JSON.stringify(e)); return true } catch { return false } },
     weg,
   }
 }
@@ -42,7 +52,7 @@ export function useFallSchreiber(fallId: string, orgCode: string, userId: string
 
   useEffect(() => {
     if (!fallId || !orgCode || !userId) return
-    const s = new FallSchreiber({ netz: netzVon(fallId), ablage: ablageVon(`${orgCode}_u_${userId}_fall_${fallId}`), neueKennung: newId })
+    const s = new FallSchreiber({ netz: netzVon(fallId), ablage: ablageVon(`${orgCode}_u_${userId}_fall_${fallId}`, () => nochAngemeldet(userId)), neueKennung: newId })
     let aus = false
     // Erst den Gerätespeicher öffnen, sonst bliebe ein liegender Entwurf unbemerkt
     void tresorBereit().then(() => { if (!aus) { setSchreiber(s); void s.oeffnen() } })

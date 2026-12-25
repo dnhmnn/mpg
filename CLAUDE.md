@@ -441,7 +441,9 @@ npm run test:watch # beim Entwickeln
   Rechenkern in `src/lib/sanitaet/`. `pb_hooks/sanitaet-regeln.js` entsteht daraus mit `npm run sanitaet-regeln`, nie von
   Hand ändern. Server (P4): `pb_hooks/sanitaet.pb.js` und `sanitaet-server.js`, neun Sammlungen `sanitaet_*` mit gesperrten
   Regeln, nur über `/api/responda/sanitaet/*`; einrichten mit `scripts/sanitaet-einrichten.py`; nach jeder Änderung daran
-  `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` (echtes PocketBase, erfundene Daten). Arbeitsdaten
+  `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` (echtes PocketBase, erfundene Daten). Formular am Fall
+  (P5): `src/pages/sanitaet/` (`schreiber.ts` speichert, führt zusammen, hält Konflikte), Maske `Doku.tsx` mit `fall`;
+  Pflicht im Dienst und „Kleine Hilfeleistung“ (Entwurf bis zur ärztlichen Leitung) in `src/katalog/dienst.ts`. Arbeitsdaten
   gehen 30 Tage nach dem Protokoll, Nachweise nach einem Jahr (`docs/pocketbase-regeln.md`, „Sanitätsdienst“). Die Stufe setzt immer ein Mensch: nichts schlägt sie vor, belegt sie vor oder sortiert nach Messwerten;
   Zielzeiten und Takte gibt Responda nicht vor; auf der Tafel steht nie ein Name.
 - **Neue Rechenlogik bekommt Prüffälle** — besonders alles, woran im Einsatz eine
