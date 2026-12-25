@@ -708,6 +708,9 @@ function textUnterschrift(o) {
 /** Nimmt bewusst nur Zeitpunkt und Kennung: nie Titel oder Inhalt eines Protokolls. */
 function textProtokollNeu(o) {
   const ms = o && Number(o.angelegtMs)
+  if (o && o.dienst === true) {
+    return { titel: "Protokolle aus dem Sanitätsdienst", text: (Number.isFinite(ms) ? "Eingegangen ab " + uhrzeit(ms) + ". " : "") + "Zum Gegenzeichnen unter Patienten.", url: "/patienten", tag: "protokoll_neu:" + kennung(o.id) }
+  }
   const text = Number.isFinite(ms) ? "Eingegangen am " + tagMonat(ms) + " um " + uhrzeit(ms) + ". Zum Gegenzeichnen unter Patienten." : "Zum Gegenzeichnen unter Patienten."
   return { titel: "Neues Patientenprotokoll", text: text, url: "/patienten", tag: "protokoll_neu:" + kennung(o && o.id) }
 }

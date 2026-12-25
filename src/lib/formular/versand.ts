@@ -126,7 +126,7 @@ function kopie<T>(x: T): T {
 }
 
 /** Schlüssel, die nur der Server setzt; im alten Weg nie vom Client übernommen. */
-const SERVER_SCHLUESSEL = ['absender', 'eingang_sha256', 'aenderungen']
+const SERVER_SCHLUESSEL = ['absender', 'eingang_sha256', 'aenderungen', 'sanitaetsdienst']
 
 /** Druckfeld des Absendernamens je Maske: doku → unterschrift, alt und schnell → ausfueller_name. */
 export function druckfeld(maske: Warteeintrag['maske']): 'unterschrift' | 'ausfueller_name' {

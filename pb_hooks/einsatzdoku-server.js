@@ -640,12 +640,44 @@ function wirksameFahrtenZu(app, R, einsatzId) {
 }
 
 /**
+ * Behandlungsstellen des Sanitätsdienstes (sanitaet_*, pb_hooks/sanitaet-server.js): Solange eine offen ist oder ein
+ * Patient dieses Einsatzes dort noch steht (auch bis 30 Tage nach seinem Protokoll), lässt er sich nicht löschen.
+ * Danach gehen Stelle, Dienstliste und Zugriffsprotokoll nach ihrer eigenen Frist. Fehlen die Sammlungen, zählt nichts.
+ */
+function dienstSperre(app, einsatzId) {
+  if (offeneStellen(app, einsatzId)) return fehler(400, "stelle_offen", "An diesem Einsatz ist eine Behandlungsstelle offen. Bitte zuerst im Sanitätsdienst beenden.")
+  if (feldDa(app, "sanitaet_faelle", "einsatz_id") && KENNUNG.test(String(einsatzId || ""))) {
+    if (app.findRecordsByFilter("sanitaet_faelle", "einsatz_id = {:e} && stand != 'storniert'", "", 1, 0, { e: einsatzId }).length) {
+      return fehler(400, "patienten", "Zu diesem Einsatz gibt es Patienten aus dem Sanitätsdienst. Löschen geht frühestens 30 Tage nach dem letzten Protokoll.")
+    }
+  }
+  return null
+}
+function offeneStellen(app, einsatzId) {
+  if (!feldDa(app, "sanitaet_stellen", "einsatz_id") || !KENNUNG.test(String(einsatzId || ""))) return 0
+  return app.findRecordsByFilter("sanitaet_stellen", "einsatz_id = {:e} && status = 'offen'", "", 100, 0, { e: einsatzId }).length
+}
+/**
+ * Ändern mit offener Behandlungsstelle: Nummer, Status und Organisation bleiben, sonst verlören die Helfer mitten im
+ * Dienst den Zugang oder die Protokolle bekämen verschiedene Nummern. Gilt auch für den Superuser.
+ */
+function dienstLaeuft(app, R, r, alt) {
+  if (!alt) return null
+  const nummer = R.nummerSauber(alt.unit) !== R.nummerSauber(s(r, "unit"))
+  if (!nummer && alt.status === s(r, "status") && alt.organization_id === s(r, "organization_id") && alt.herkunft === s(r, "herkunft")) return null
+  if (!offeneStellen(app, r.id)) return null
+  return fehler(400, "stelle_offen", nummer ? "An diesem Einsatz ist eine Behandlungsstelle offen. Die Nummer lässt sich erst danach ändern." : "An diesem Einsatz ist eine Behandlungsstelle offen. Bitte zuerst im Sanitätsdienst beenden.")
+}
+
+/**
  * Ein Einsatz mit Einsatzzeiten oder wirksamen Fahrten (ohne automatische Entwürfe) bleibt als Nachweis. Fehlt eine
  * Sammlung, zählt sie nicht. Ein Probealarm geht samt Einträgen und Fahrten, mit Einträgen oder Fahrten aber nur, wenn
  * darf (Leitung, Supervisor; ohne Angabe: ja, so ruft es einsaetze.pb.js und onRecordDelete auf — die Anfrage prüft
  * einsatzdoku.pb.js vorher mit darfProbeLoeschen).
  */
 function einsatzLoeschen(app, R, einsatzId, darf) {
+  const dienst = dienstSperre(app, einsatzId)
+  if (dienst) return dienst
   const rec = finden(app, "einsaetze", einsatzId)
   const x = R.einsatzLoeschen({
     anwesenheit: zahlMit(app, "einsatz_anwesenheit", "einsatz_id", einsatzId),
@@ -689,6 +721,15 @@ function kopienNachfuehren(app, R, rec) {
       if (s(recs[i], "einsatz_nummer") === nummer && !Object.keys(nach).length) continue
       recs[i].set("einsatz_nummer", nummer)
       setzen(recs[i], nach)
+      app.save(recs[i])
+      n++
+    }
+  }
+  if (feldDa(app, "sanitaet_stellen", "einsatz_nummer")) {
+    const recs = app.findRecordsByFilter("sanitaet_stellen", "einsatz_id = {:e}", "", 200, 0, { e: rec.id })
+    for (let i = 0; i < recs.length; i++) {
+      if (s(recs[i], "einsatz_nummer") === nummer) continue
+      recs[i].set("einsatz_nummer", nummer)
       app.save(recs[i])
       n++
     }
@@ -935,6 +976,8 @@ function einsatzPruefen(e, R, jetzt, neu) {
   const app = e.app
   const r = e.record
   const alt = neu ? null : alsObjekt(r.original(), "einsaetze")
+  const laeuft = dienstLaeuft(app, R, r, alt)
+  if (laeuft) return laeuft
   if (e.hasSuperuserAuth()) {
     if (!neu && R.istProbe(alt) !== (s(r, "herkunft") === "probe")) return fehler(400, "herkunft", "Ein Probealarm bleibt ein Probealarm, ein Einsatz bleibt ein Einsatz.")
     return null

@@ -34,8 +34,8 @@ const STATUSFELD = { patients: "absender_status", product_outputs: "absender_sta
 /** Druckfeld des Absendernamens je Maske. */
 const DRUCKFELD = { doku: "unterschrift", alt: "ausfueller_name", schnell: "ausfueller_name" }
 
-/** Schlüssel im payload, die nur der Server setzt. `mannschaft` baut besatzungAufloesen neu. */
-const SERVER_SCHLUESSEL = ["absender", "frist", "abgesendet", "eingang_sha256", "aenderungen"]
+/** Schlüssel im payload, die nur der Server setzt. `mannschaft` baut besatzungAufloesen neu, `sanitaetsdienst` setzt sanitaet-server.js. */
+const SERVER_SCHLUESSEL = ["absender", "frist", "abgesendet", "eingang_sha256", "aenderungen", "sanitaetsdienst"]
 
 const POSTEN = [
   { pos: "tf", feld: "mannschaft_tf" },

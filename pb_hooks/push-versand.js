@@ -523,7 +523,7 @@ function inhaltBauen(U, R, anlassKey, kontext, jetztMs, orgId, F, opt) {
       case "protokoll_neu": {
         const r = datensatz(U, "patients", k.id, orgId)
         if (!r || r.getString("status") !== "offen") return null
-        return R.textProtokollNeu({ angelegtMs: zeitMs(r.getString("created")), id: r.id })
+        return R.textProtokollNeu({ angelegtMs: zeitMs(r.getString("created")), id: r.id, dienst: dienstStelle(r) !== "" })
       }
       case "mpg_gesperrt": {
         if (k.q === "mpg_frist") {
@@ -1203,6 +1203,23 @@ function absenderId(rec) {
   return istObjekt(p.absender) && typeof p.absender.id === "string" ? p.absender.id : ""
 }
 
+/** Kennung der Behandlungsstelle eines Protokolls aus dem Sanitätsdienst (Schlüssel setzt nur der Server), sonst leer. */
+function dienstStelle(rec) {
+  const d = payloadVon(rec).sanitaetsdienst
+  const id = istObjekt(d) ? String(d.stelle_id || "") : ""
+  return /^[a-z0-9]{15}$/.test(id) ? id : ""
+}
+
+/**
+ * Protokolle aus dem Sanitätsdienst kommen in Schüben (Dienstende, Übernahme durch den Server): je Stelle und Stunde
+ * höchstens eine Nachricht. Lässt sich der Merker nicht anlegen, gibt es ihn schon: keine weitere.
+ */
+function dienstBeanspruchen(U, rec, orgId) {
+  const stelle = dienstStelle(rec)
+  if (!stelle) return true
+  return beanspruchen(U, "dienst:" + stelle + ":" + Math.floor(U.jetztMs / 3600000), "protokoll_dienst", orgId, U.jetztMs + 2 * 3600000, null)
+}
+
 /** Gerät gesperrt: Ereignis und Rückfall desselben Geräts ergeben eine Nachricht (Store 120 s, atomar). */
 function mpgSperreBeanspruchen(U, R, deviceId) {
   let frei = false
@@ -1294,7 +1311,7 @@ function ausloesen(U, R, art, rec, alt) {
       if (art !== "anlegen") return
       const ab = absenderId(rec)
       teil("unterschrift", () => unterschriftAusloesen(U, R, rec, "patients", "patienten", ab))
-      if (rec.getString("status") === "offen") teil("protokoll_neu", () => zustellen(U, R, { anlass: "protokoll_neu", orgId: org, kontext: { q: "patients", id: rec.id }, ereignisKennung: rec.id, ausloeser: ab }))
+      if (rec.getString("status") === "offen") teil("protokoll_neu", () => { if (dienstBeanspruchen(U, rec, org)) zustellen(U, R, { anlass: "protokoll_neu", orgId: org, kontext: { q: "patients", id: rec.id }, ereignisKennung: rec.id, ausloeser: ab }) })
       return
     }
     case "product_outputs": {

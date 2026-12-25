@@ -85,6 +85,8 @@ routerAdd("POST", "/api/responda/patientenzugang", (e) => {
     const rec = satzVon(t.id)
     let absender = ""
     try { absender = rec.getString("absender_status") } catch (err) { absender = "" }
+    // Verlauf und Notizen des Sanitätsdienstes (wer wann was) sind intern und gehen nicht an die Klinik
+    if (t.payload && typeof t.payload === "object") delete t.payload.sanitaetsdienst
     return antwort(200, "ok", {
       gueltig_bis: new Date(t.bis).toISOString(),
       datensatz: { id: rec.id, created: rec.getString("created"), organization_id: rec.getString("organization_id"), absender_status: absender, payload: t.payload },

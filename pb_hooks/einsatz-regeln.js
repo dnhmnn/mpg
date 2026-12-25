@@ -8,6 +8,12 @@
 
 /** Status neuer Einsätze aus der Dokumentation. Die Dokumentation kommt nach dem Einsatz: abgeschlossen. */
 const STATUS_NEU = "abgeschlossen"
+/** Einsatz eines Protokolls aus dem Sanitätsdienst (payload.sanitaetsdienst setzt nur der Server); sonst leer. */
+function ausDienst(payloadRoh) {
+  const d = payloadLesen(payloadRoh).sanitaetsdienst
+  return istObjekt(d) && /^[a-z0-9]{15}$/.test(String(d.einsatz_id || "")) ? String(d.einsatz_id) : ""
+}
+
 /** Wie weit zurück ein Einsatz mit derselben Nummer als derselbe gilt. */
 const GLEICH_TAGE = 60
 const NR_MAX = 60
@@ -139,7 +145,13 @@ function ausDoku(app, rec, anlegen, neuerRecord) {
     for (let i = 0; i < recs.length; i++) kandidaten.push({ id: recs[i].id, unit: recs[i].getString("unit"), herkunft: recs[i].getString("herkunft") })
   }
   let einsatzId = ""
-  const schon = R.vorhanden(kandidaten, daten.nummer)
+  // Protokoll aus dem Sanitätsdienst: Der Einsatz steht fest (Server-Schlüssel), auch wenn seine Nummer inzwischen
+  // anders lautet oder er älter ist. Einen zweiten legt es nie an.
+  const dienst = R.ausDienst(roh)
+  if (dienst) {
+    try { if (app.findRecordById("einsaetze", dienst).getString("organization_id") !== org) return } catch (err) { return }
+  }
+  const schon = dienst ? { id: dienst } : R.vorhanden(kandidaten, daten.nummer)
   if (schon) {
     einsatzId = schon.id
     if (anlegen) app.logger().info("[einsatz] vorhanden", "aus", sammlung, "einsatz", einsatzId)
@@ -193,4 +205,4 @@ function ausDoku(app, rec, anlegen, neuerRecord) {
   if (dazu) app.logger().info("[einsatz] Besatzung", "einsatz", einsatzId, "dazu", dazu)
 }
 
-module.exports = { STATUS_NEU, GLEICH_TAGE, NR_MAX, POSTEN, payloadLesen, nummerSauber, nummerSchluessel, ausDatensatz, datumIso, vorhanden, suchenAb, besatzung, ausDoku }
+module.exports = { STATUS_NEU, GLEICH_TAGE, NR_MAX, POSTEN, payloadLesen, nummerSauber, nummerSchluessel, ausDatensatz, datumIso, vorhanden, suchenAb, besatzung, ausDienst, ausDoku }
