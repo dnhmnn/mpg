@@ -99,7 +99,8 @@ export function KleineHilfe({ werte, setWerte, zettel }: { werte: Werte; setWert
   const [ausgegangen, setAusgegangen] = useState('')
   useEffect(() => {
     if (war.current && !an && hindernisse.length > 0) setAusgegangen(hindernisse.join(', '))
-    if (an) setAusgegangen('')
+    // Wieder leer (Wert gelöscht): Der Hinweis stimmt nicht mehr, die kleine Karte steht wieder zur Wahl
+    if (an || hindernisse.length === 0) setAusgegangen('')
     war.current = an
   }, [an, hindernisse])
   const hier = zettel === 'patient' || zettel === 'abschluss'

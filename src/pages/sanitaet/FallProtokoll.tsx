@@ -11,6 +11,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useOrganisation } from '../../hooks/useOrganisation'
 import Zwischenschirm from '../../components/Zwischenschirm'
 import { OrgKontext } from '../public/OrgPublicLayout'
+import { KLEINE_HILFE_FELD, kleineHilfe } from '../../katalog/dienst'
 import type { Werte } from '../public/doku/DokuFeld'
 import { verlorenText } from './anzeige'
 import { FallAbschluss, KNOPF_LEISE, KNOPF_VOLL, KleineHilfe, Konflikte } from './karten'
@@ -104,6 +105,7 @@ export default function FallProtokoll() {
           fall={{
             werte, setWerte, titel: `Protokoll Nr. ${z.kopf?.nummer}`,
             zeile: stand.warnt ? stand.text : [z.kopf?.stelle, stand.text].filter(Boolean).join(' · '), warnt: stand.warnt,
+            fest: { einsatz_nr: z.kopf?.einsatz_nr ?? '', unterschrift: name, ...(kleineHilfe(werte) ? { [KLEINE_HILFE_FELD]: String(werte[KLEINE_HILFE_FELD]) } : {}) },
             sichertNicht: z.sichertNicht, gesperrt: z.schliesst, onZurueck: zurueck,
             oben: (zettel, springen) => (
               <>

@@ -38,7 +38,11 @@ export function uebergabeImDienst(p: Werte): boolean {
 // ── Kleine Hilfeleistung ────────────────────────────────────────────────────────────────────────
 
 export const KLEINE_HILFE = 'kleine_hilfeleistung'
-/** Erste Zeile unter „Einsatzverlauf, Besonderheiten“ und damit auch auf dem Ausdruck; darunter, was getan wurde. */
+/**
+ * Steht als erste Zeile in den Bemerkungen und damit auch auf dem Ausdruck; darunter, was getan wurde. („Besonderheiten“
+ * ist in der Maske eine Auswahl nach DIVI, dort wäre der Text mit einem Tippen weg.)
+ */
+export const KLEINE_HILFE_FELD = 'bemerkungen'
 export const KLEINE_HILFE_TEXT = 'Kleine Hilfeleistung: Befund nach xABCDE und Vitalwerte nicht erhoben.'
 
 /** Abschnitte des Bogens, die bei einer kleinen Hilfeleistung leer sind, mit dem Wort für den Hinweis. */
@@ -79,24 +83,27 @@ export function kleineHilfeHindernisse(p: Werte): string[] {
   return aus
 }
 
-/** Gilt die kleine Pflichtkarte gerade? Nur im Dienst, nur wenn jemand sie gewählt hat und nichts dagegen spricht. */
+const zeilen = (p: Werte) => String(p[KLEINE_HILFE_FELD] ?? '').split('\n')
+const istSatz = (z: string) => z.trim() === KLEINE_HILFE_TEXT
+
+/** Gilt die kleine Pflichtkarte gerade? Nur im Dienst, nur mit dem Satz im Protokoll und wenn nichts dagegen spricht. */
 export function kleineHilfe(p: Werte): boolean {
-  return p[KLEINE_HILFE] === true && ausDienst(p) !== null && kleineHilfeHindernisse(p).length === 0
+  return p[KLEINE_HILFE] === true && ausDienst(p) !== null && zeilen(p).some(istSatz) && kleineHilfeHindernisse(p).length === 0
 }
 
 /** Was getan wurde: der Text unter dem Satz. Ungekürzt, damit beim Tippen kein Leerzeichen verschwindet. */
 export function kleineHilfeGetan(p: Werte): string {
-  return String(p.besonderheiten ?? '').split('\n').filter((z) => z.trim() !== KLEINE_HILFE_TEXT).join('\n')
+  return zeilen(p).filter((z) => !istSatz(z)).join('\n')
 }
 
 export function kleineHilfeGetanSetzen(p: Werte, text: string): Werte {
-  return { ...p, besonderheiten: text === '' ? KLEINE_HILFE_TEXT : `${KLEINE_HILFE_TEXT}\n${text}` }
+  return { ...p, [KLEINE_HILFE_FELD]: text === '' ? KLEINE_HILFE_TEXT : `${KLEINE_HILFE_TEXT}\n${text}` }
 }
 
 export function kleineHilfeSetzen(p: Werte, an: boolean): Werte {
   const text = kleineHilfeGetan(p)
   if (an) return { ...kleineHilfeGetanSetzen(p, text), [KLEINE_HILFE]: true }
-  const aus: Werte = { ...p, besonderheiten: text }
+  const aus: Werte = { ...p, [KLEINE_HILFE_FELD]: text }
   delete aus[KLEINE_HILFE]
   return aus
 }

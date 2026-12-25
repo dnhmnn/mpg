@@ -24,7 +24,7 @@
 // Übergabe wird nur verlangt, wenn der Patient übergeben wird. Was am Patienten erhoben wird, bleibt gleich, außer bei
 // einer kleinen Hilfeleistung.
 
-import { ausDienst, kleineHilfe, kleineHilfeGetan, uebergabeImDienst } from './dienst'
+import { KLEINE_HILFE_FELD, ausDienst, kleineHilfe, kleineHilfeGetan, uebergabeImDienst } from './dienst'
 
 export type Stufe = 'pflicht' | 'erwartet'
 
@@ -326,7 +326,7 @@ export const REGELN: Regel[] = [
     grund: 'Wann die Einwilligung erfolgte',
   },
   {
-    feld: 'naca_uebergabe', stufe: 'erwartet', wenn: patientVersorgt,
+    feld: 'naca_uebergabe', stufe: 'erwartet', wenn: uebergeben,
     grund: 'Der NACA-Score bei Übergabe',
   },
 ]
@@ -340,7 +340,7 @@ export const KLEINE_REGELN: Regel[] = [
   { feld: 'diagnosetext', stufe: 'pflicht', grund: 'Was festgestellt wurde, zum Beispiel „Blase an der Ferse“' },
   {
     // Der Bogen führt kein Feld für Pflaster und Verband: Es steht unter dem Satz zur kleinen Hilfeleistung
-    feld: 'besonderheiten', stufe: 'pflicht',
+    feld: KLEINE_HILFE_FELD, stufe: 'pflicht',
     erfuellt: (p) => kleineHilfeGetan(p).trim() !== '' || ['lagerung', 'aktive_kuehlung', 'waermeerhalt'].some((f) => gefuellt(p[f])),
     grund: 'Was getan wurde, zum Beispiel „Pflaster“',
   },

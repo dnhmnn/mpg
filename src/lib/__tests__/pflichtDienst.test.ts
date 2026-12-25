@@ -27,7 +27,8 @@ describe('Pflicht im Dienst', () => {
   it('verlangt den Übergabe-Befund nur, wenn jemand weiterbehandelt', () => {
     const mit = VERBLEIB.map((v) => v.id).filter((v) => offen(dienst(v)).includes('ub_atemwege'))
     expect(mit).toEqual(['rettungsdienst', 'andere_stelle'])
-    expect(offen(dienst()).filter((f) => f.startsWith('ub_') || f.includes('uebergabe'))).toEqual([])
+    expect([...offenePflicht(dienst()), ...offeneErwartung(dienst())].map((s) => s.feld).filter((f) => f.startsWith('ub_') || f.includes('uebergabe'))).toEqual([])
+    expect(offeneErwartung({}).map((s) => s.feld)).toContain('naca_uebergabe')
   })
 
   it('nennt jedes Feld höchstens einmal, im Einsatz wie im Dienst', () => {
@@ -47,17 +48,22 @@ describe('Kleine Hilfeleistung', () => {
   const klein = kleineHilfeSetzen(dienst('entlassen', { einsatz_nr: 'SAN-1', einsatz_datum: '2026-12-20' }), true)
 
   it('verlangt was geschah, was festgestellt und was getan wurde, und die Unterschrift', () => {
-    expect(offen(klein)).toEqual(['notfallgeschehen', 'unterschrift', 'diagnosetext', 'besonderheiten'])
+    expect(offen(klein)).toEqual(['notfallgeschehen', 'unterschrift', 'diagnosetext', 'bemerkungen'])
     const fertig = kleineHilfeGetanSetzen({ ...klein, notfallgeschehen: 'Neue Schuhe', diagnosetext: 'Blase an der Ferse', unterschrift: 'Anna Beispiel' }, 'Blasenpflaster')
     expect(offen(fertig)).toEqual([])
-    expect(fertig.besonderheiten).toBe(`${KLEINE_HILFE_TEXT}\nBlasenpflaster`)
-    expect(offen({ ...klein, lagerung: 'Beine hoch' })).not.toContain('besonderheiten')
+    expect(fertig.bemerkungen).toBe(`${KLEINE_HILFE_TEXT}\nBlasenpflaster`)
+    expect(offen({ ...klein, lagerung: 'Beine hoch' })).not.toContain('bemerkungen')
   })
 
   it('der Satz allein gilt nicht als Angabe, was getan wurde; Leerzeichen beim Tippen bleiben', () => {
     expect(kleineHilfeGetan(klein)).toBe('')
     expect(kleineHilfeGetan(kleineHilfeGetanSetzen(klein, 'Pflaster '))).toBe('Pflaster ')
-    expect(offen(kleineHilfeGetanSetzen(klein, '  '))).toContain('besonderheiten')
+    expect(offen(kleineHilfeGetanSetzen(klein, '  '))).toContain('bemerkungen')
+  })
+
+  it('gilt nur, solange der Satz im Protokoll steht', () => {
+    expect(kleineHilfe({ ...klein, bemerkungen: 'Pflaster' })).toBe(false)
+    expect(kleineHilfe({ ...klein, bemerkungen: `Hausarzt Mitte\n${KLEINE_HILFE_TEXT}` })).toBe(true)
   })
 
   it('jeder Messwert, auch im Verlauf und bei der Übergabe, führt zurück zum vollen Protokoll', () => {
@@ -92,9 +98,9 @@ describe('Kleine Hilfeleistung', () => {
     const w = kleineHilfeGetanSetzen(klein, 'Pflaster')
     expect(kleineHilfeNachziehen(w)).toBe(w)
     const n = kleineHilfeNachziehen({ ...w, hf: '80' })
-    expect(n.besonderheiten).toBe('Pflaster')
+    expect(n.bemerkungen).toBe('Pflaster')
     expect('kleine_hilfeleistung' in n).toBe(false)
     expect(offen(n)).toContain('kreislauf')
-    expect(kleineHilfeSetzen(kleineHilfeSetzen({ besonderheiten: 'Text' }, true), false)).toEqual({ besonderheiten: 'Text' })
+    expect(kleineHilfeSetzen(kleineHilfeSetzen({ bemerkungen: 'Text' }, true), false)).toEqual({ bemerkungen: 'Text' })
   })
 })

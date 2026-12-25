@@ -304,18 +304,20 @@ export type FallAnsicht = {
   /** Wird gerade abgeschlossen: nichts mehr ändern */
   gesperrt: boolean
   onZurueck: () => void
+  /** Felder, die feststehen oder an anderer Stelle geschrieben werden, mit ihrem Text */
+  fest: Record<string, string>
   /** Über dem Zettel, zum Beispiel offene Konflikte */
   oben: (zettelId: string, springen: (zettelId: string) => void) => React.ReactNode
   /** Statt „Absenden“ am Ende des letzten Zettels */
   abschluss: (springen: (zettelId: string) => void) => React.ReactNode
 }
 
-/** Eine Angabe, die feststeht: Einsatznummer und Name kommen im Sanitätsdienst vom Server. */
+/** Eine Angabe, die feststeht: Einsatznummer und Name setzt im Sanitätsdienst der Server. */
 function FesteAngabe({ label, wert }: { label: string; wert: string }) {
   return (
     <div style={{ marginBottom: 12 }}>
       <div style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: GRAU, marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: 16, color: TEXT, overflowWrap: 'anywhere' }}>{wert}</div>
+      <div style={{ fontSize: 16, color: TEXT, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{wert || '–'}</div>
     </div>
   )
 }
@@ -1003,10 +1005,6 @@ export default function Doku({
                 zeiten: <Zeitstrahl werte={werte} setWerte={setWerte} setzen={setzen} />,
               }}
               ersatzFeld={{
-                ...(fall ? {
-                  einsatz_nr: <FesteAngabe label="Einsatz Nr." wert={String(werte.einsatz_nr ?? '')} />,
-                  unterschrift: <FesteAngabe label="Unterschrift" wert={String(werte.unterschrift ?? '')} />,
-                } : {}),
                 // Das Schema steht an der Stelle des ersten GCS-Feldes.
                 [gcsSkalen()[0].feld]: <Gcs werte={werte} setWerte={setWerte} />,
                 // Der Pupillenstatus steht an der Stelle des ersten seiner
@@ -1046,6 +1044,7 @@ export default function Doku({
                     onChange={(w) => setWerte((v) => gruppeSetzen(v, w))}
                   />
                 ),
+                ...Object.fromEntries(Object.entries(fall?.fest ?? {}).map(([f, w]) => [f, <FesteAngabe key={f} label={aelrdFeld(f)?.label ?? f} wert={w} />])),
               }}
             />
 

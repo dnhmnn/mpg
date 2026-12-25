@@ -353,7 +353,7 @@ describe('Kleine Hilfeleistung unter mehreren', () => {
     expect(s.werte.kleine_hilfeleistung).toBe(true)
     b.setze1('hf', '110'); await ruhe()
     await Promise.all([a.frisch(), ruhe(3000)])
-    for (const x of [a.zustand.werte, b.zustand.werte, s.werte]) expect([x.kleine_hilfeleistung, x.besonderheiten || '', x.hf]).toEqual([undefined, '', '110'])
+    for (const x of [a.zustand.werte, b.zustand.werte, s.werte]) expect([x.kleine_hilfeleistung, x.bemerkungen || '', x.hf]).toEqual([undefined, '', '110'])
   })
 
   it('ein neuer Verbleib „an den Rettungsdienst“ ebenso', async () => {
