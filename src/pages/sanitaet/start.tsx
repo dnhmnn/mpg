@@ -44,12 +44,14 @@ export function Start(p: SdProps) {
       const st = eigenerStand(haupt.eintrag, jetzt)
       const ansehen: Aktion = { text: 'Öffnen', label: `${dienstTitel(haupt.einsatz)} öffnen`, onClick: () => zumDienst(haupt) }
       const anfragen = st.anfragen && !haupt.zugang.verwalten
+      // Eine Stelle: gleich zur Tafel. Mehrere stehen darunter, jede mit ihrer Tafel.
+      const tafel: Aktion | null = haupt.zugang.tafel && haupt.stellen.length === 1 ? { text: 'Zur Tafel', label: `Tafel ${haupt.stellen[0].name}`, onClick: () => oeffne('tafel', { s: haupt.stellen[0].id }) } : null
       auf = (
         <Aufmacher kicker={stelleZeit(haupt.stellen[0], jetzt)} code="" rest={dienstTitel(haupt.einsatz)} label="Laufender Dienst"
           zusatz={haupt.anfragen ? `${haupt.anfragen} ${haupt.anfragen === 1 ? 'Anfrage' : 'Anfragen'}` : haupt.eintrag || !haupt.zugang.verwalten ? st.marke : undefined}
           zeile={dienstZeile(haupt)}
-          vor={anfragen ? { text: laeuft ? 'Wird gesendet…' : 'Zugang anfragen', onClick: () => { void tun('anfrage', 'dienstliste/anfragen', { einsatz_id: haupt.einsatz.id }, 'Anfrage gesendet.') } } : ansehen}
-          leise={anfragen ? { ...ansehen, text: 'Ansehen' } : undefined} />
+          vor={anfragen ? { text: laeuft ? 'Wird gesendet…' : 'Zugang anfragen', onClick: () => { void tun('anfrage', 'dienstliste/anfragen', { einsatz_id: haupt.einsatz.id }, 'Anfrage gesendet.') } } : tafel ?? ansehen}
+          leise={anfragen ? { ...ansehen, text: 'Ansehen' } : tafel ? { ...ansehen, text: 'Dienst' } : undefined} />
       )
     }
     const ohneZeigen = ohneAlle ? ohne : ohne.slice(0, OHNE_KURZ)
@@ -68,6 +70,9 @@ export function Start(p: SdProps) {
           </section>
         )}
         {auf}
+        {haupt && haupt.zugang.tafel && haupt.stellen.length > 1 && (
+          <div style={{ marginTop: 12 }}><Buendel className="umbruch">{haupt.stellen.map(x => <BuendelZeile key={x.id} vorn={<ZeilenIcon><Sym n="stelle" /></ZeilenIcon>} titel={x.name} unter={stelleZeit(x, jetzt)} wert="Tafel" onClick={() => oeffne('tafel', { s: x.id })} />)}</Buendel></div>
+        )}
         {!haupt && !(einrichten && !d.ziele.gueltig) && (
           <div className="bv-notiz">
             <b>Gerade kein Sanitätsdienst</b>

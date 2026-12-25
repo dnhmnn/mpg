@@ -74,6 +74,8 @@ export interface TafelZeile {
   zustaendig: string
   /** Texte für „Jetzt fällig“, leer: nichts fällig */
   faellig: string[]
+  /** Fassung des Falls, damit ein Schritt von der Tafel aus nie einen neueren Stand überschreibt */
+  version: number
 }
 
 /** Was jetzt fällig ist, als Text: überschrittenes Ziel (solange die Behandlung nicht begonnen hat) und Erinnerung. */
@@ -106,7 +108,7 @@ export function tafelZeile(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>[
     id: f.id, nummer: f.nummer, kennzeichen: txt(f.kennzeichen), kurz: kurzVon(f), gleich: gleich > 1 ? `${gleich} × ${ini}` : '',
     alter: alterText(f), stufe, wort: stufeWort(stufe), beschwerde: txt(f.beschwerde), stand: f.stand, stand_name: standName(f.stand),
     platz: platz ? platz.name : '', seit: an === null ? '' : uhrzeitBerlin(an), wartet: dauerText(zielStand(f, w, jetzt).wartet),
-    zustaendig: txt(f.zustaendig_name), faellig: faelligTexte(f, w, jetzt),
+    zustaendig: txt(f.zustaendig_name), faellig: faelligTexte(f, w, jetzt), version: typeof f.version === 'number' ? f.version : 0,
   }
 }
 

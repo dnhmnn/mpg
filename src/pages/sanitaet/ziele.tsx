@@ -9,6 +9,7 @@ import { Abschnitt, Feld, Hinweis, Leiste, Seite } from '../benutzer/bausteine'
 import { KopfMeta, PlusWeg } from '../einsaetze/tiefe'
 import { zeitText, zieleAbweichung, zieleForm, zieleFuerServer, type EinstellungenAntwort, type Uebersicht, type ZieleForm } from './einrichten'
 import { san } from './api'
+import { PinFeld } from './bildschirme'
 import { Laedt, Stoerung, Sym, useLaden, type SdProps } from './teile'
 
 export function Ziele(p: SdProps) {
@@ -111,6 +112,7 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
       </Feld>
       {andersText('manv_text')}
       {darf && <PlusWeg sym={<Sym n="protokoll" />} text={laeuft === 'entwurf' ? 'Speichert…' : 'Als Entwurf speichern'} unter={g ? 'Die bestätigten Zahlen gelten weiter.' : 'Zum Weiterausfüllen, gilt noch nicht.'} disabled={!!laeuft} onClick={() => { void speichern(false) }} />}
+      <PinFeld an={stand.pin} darf={darf} melden={melden} geaendert={pin => setStand(v => ({ ...v, pin }))} />
     </Seite>
   )
 }

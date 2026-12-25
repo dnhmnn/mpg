@@ -1,6 +1,7 @@
 // Gemeinsames der Seiten des Sanitätsdienstes (P6): Laden mit Wiederholung, Störungen, Symbole, Stile „sd-“.
 // Rahmen und Bausteine wie bei den Einsätzen (Seite, tiefe.tsx, EZA_CSS unter der Klasse .eza).
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { newId } from '../../lib/ids'
 import { Hinweis } from '../benutzer/bausteine'
 import { san, type Antwort, type Fehler } from './api'
 
@@ -72,6 +73,23 @@ export function useTun(melden: SdProps['melden'], danach?: () => void | Promise<
   return { tun, laeuft }
 }
 
+/**
+ * Ein Schritt am Patienten. Jeder trägt eine Kennung: Ging nur die Antwort verloren und jemand tippt noch einmal
+ * dasselbe, zählt es am Server trotzdem einmal.
+ */
+export function useSchritt(melden: SdProps['melden'], danach?: () => void | Promise<void>) {
+  const { tun, laeuft } = useTun(melden, danach)
+  const offen = useRef<{ was: string; vorgang: string } | null>(null)
+  const schritt = useCallback(async <T,>(fallId: string, name: string, body: Record<string, unknown>, ok?: string): Promise<Antwort<T> | null> => {
+    const was = JSON.stringify([fallId, name, { ...body, version: 0 }])
+    if (offen.current?.was !== was) offen.current = { was, vorgang: newId() }
+    const r = await tun<T>(name, `faelle/${encodeURIComponent(fallId)}/${name}`, { ...body, vorgang: offen.current.vorgang }, ok)
+    if (r && (r.ok === true || r.grund !== 'netz')) offen.current = null
+    return r
+  }, [tun])
+  return { schritt, laeuft }
+}
+
 /** Statt des Inhalts: noch nicht eingerichtet, nicht freigeschaltet, kein Zugang, keine Verbindung. */
 export function Stoerung({ f, nochmal }: { f: Fehler; nochmal: () => void }) {
   // Ohne den Hook am Server kennt PocketBase den Weg nicht (404 ohne Grund)
@@ -95,7 +113,7 @@ export function Veraltet({ f }: { f: Fehler | null }) {
 
 export const Laedt = () => <Hinweis oben>Wird geladen …</Hinweis>
 
-export type SymName = 'stelle' | 'ort' | 'uhr' | 'plus' | 'person' | 'liste' | 'protokoll' | 'verlauf' | 'einsatz'
+export type SymName = 'stelle' | 'ort' | 'uhr' | 'plus' | 'person' | 'liste' | 'protokoll' | 'verlauf' | 'einsatz' | 'schirm' | 'auge' | 'liege'
 const SYM: Record<SymName, React.ReactNode> = {
   stelle: <><path d="M3 11l9-7 9 7" /><path d="M5 11v9h14v-9" /><path d="M10 20v-5h4v5" /></>,
   ort: <><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></>,
@@ -105,6 +123,9 @@ const SYM: Record<SymName, React.ReactNode> = {
   liste: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></>,
   protokoll: <><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>,
   verlauf: <><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4v4h4" /><path d="M12 8v4l3 2" /></>,
+  schirm: <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M9 20h6M12 16v4" /></>,
+  auge: <><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" /><circle cx="12" cy="12" r="2.6" /></>,
+  liege: <><path d="M3 6v12M3 15h18v3" /><path d="M21 15v-2a3 3 0 0 0-3-3h-7v5" /><circle cx="7" cy="11" r="1.8" /></>,
   einsatz: <><path d="M8 4h8M9 4v3M15 4v3" /><rect x="5" y="7" width="14" height="13" rx="2" /><path d="M12 10.5v6M9 13.5h6" /></>,
 }
 export function Sym({ n }: { n: SymName }) {

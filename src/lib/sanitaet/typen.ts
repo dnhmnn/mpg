@@ -208,6 +208,8 @@ export interface SanFall {
   /** Protokoll in patients angelegt */
   ueberfuehrt_am?: string
   protokoll_id?: string
+  /** Zählt der Server bei jeder Änderung hoch */
+  version?: number
 }
 
 export interface Zeiten {

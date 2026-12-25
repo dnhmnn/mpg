@@ -6,14 +6,14 @@ import { newId } from '../../lib/ids'
 import { aufFuenfMinuten, eingabeAlsPb, fuerEingabe, pbZeit, STUNDE, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { LAENGEN, type Platz } from '../../lib/sanitaet/typen'
 import { Abschnitt, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
-import { AbKopf, EndeWege, KopfMeta } from '../einsaetze/tiefe'
+import { AbKopf, EndeWege, KopfMeta, PlusWeg } from '../einsaetze/tiefe'
 import {
   dienstTitel, endePlus, plaetzeFuerServer, plaetzeGleich, plaetzeText, stelleZeit, verlaufText, zeitText,
   type EinsatzAntwort, type EinstellungenAntwort, type Standort, type StelleVoll, type VerlaufZeile,
 } from './einrichten'
 import { san } from './api'
 import { PlaetzeFeld } from './plaetze'
-import { Laedt, Stoerung, TAKT_MS, useLaden, useTun, Veraltet, type SdProps } from './teile'
+import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useTun, Veraltet, type SdProps } from './teile'
 
 export function Eroeffnen(p: SdProps & { id: string }) {
   const { id, orgName, zurueck, ersetze, oeffne } = p
@@ -129,6 +129,7 @@ export function StelleSeite(p: SdProps & { id: string; stelleId: string }) {
       reiter={<KopfMeta marken={[offen ? (s.offen ? 'Offen' : 'Ende vorbei') : 'Beendet']} zeit={`${zeitText(s.von, jetzt)} bis ${zeitText(offen ? s.bis : s.beendet_am || s.bis, jetzt)}`} />}>
       <Veraltet f={fehler} />
       {s.hinweis && <p className="sd-veraltet" role="status">{s.hinweis}</p>}
+      {d.zugang.tafel && <PlusWeg sym={<Sym n="liege" />} text="Zur Tafel" unter={offen ? 'Wartebereich, Plätze und Patienten' : 'Beendete Patienten und offene Protokolle'} onClick={() => p.oeffne('tafel', { s: s.id })} />}
       {offen && d.zugang.leiten ? <StelleVerwalten key={s.id} s={s} laden={laden} melden={melden} /> : <>
         <AbKopf titel="Plätze" zahl={s.plaetze.length || undefined} />
         {s.plaetze.length ? <PlaetzeFeld plaetze={s.plaetze} nurLesen /> : <div className="bv-notiz"><p>Ohne feste Plätze.</p></div>}

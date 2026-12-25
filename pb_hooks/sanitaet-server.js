@@ -748,7 +748,7 @@ function fallHolen(x) {
     doku: { version: d.version, leer: x.R.dokuLeer(d.werte, vorbelegt(x, l)), bearbeitet_von: d.von, bearbeitet_am: d.am },
     darf: {
       arbeiten: l.zugang.arbeiten, dokumentieren: l.zugang.arbeiten || x.R.darfAbschliessen(l.zugang, x.k.person.id, l.fall), abschliessen: x.R.darfAbschliessen(l.zugang, x.k.person.id, l.fall),
-      uebernehmen: x.R.abschlussUebernehmen(l.fall, l.zugang, x.k.wer, x.jetzt).ok, stornieren: l.zugang.leiten || l.zugang.aufsicht,
+      uebernehmen: x.R.abschlussUebernehmen(l.fall, l.zugang, x.k.wer, x.jetzt).ok, stornieren: l.zugang.leiten || l.zugang.aufsicht, zugriffe: l.zugang.aufsicht,
     },
     stelle: { id: l.stelle.id, name: l.stelle.name, plaetze: l.stelle.plaetze }, einsatz: { id: l.einsatz.id, nummer: l.einsatz.nummer },
   })

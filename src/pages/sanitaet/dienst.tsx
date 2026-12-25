@@ -72,7 +72,7 @@ export function DienstSeite(p: SdProps & { id: string }) {
         <Buendel className="umbruch">
           {offen.map(s => (
             <BuendelZeile key={s.id} vorn={<ZeilenIcon><Sym n="stelle" /></ZeilenIcon>} titel={s.name} unter={[s.hinweis || stelleZeit(s, jetzt), plaetzeText(s.plaetze)].join(' · ')} akzent={!!s.hinweis}
-              onClick={() => oeffne('stelle', { id, s: s.id })} />
+              wert={zugang.tafel ? 'Tafel' : undefined} onClick={() => (zugang.tafel ? oeffne('tafel', { s: s.id }) : oeffne('stelle', { id, s: s.id }))} />
           ))}
         </Buendel>
       ) : (

@@ -1227,7 +1227,8 @@ function tafelZeile(f, plaetze, alle, w, jetzt) {
     seit: an2 === null ? "" : uhrzeitBerlin(an2),
     wartet: dauerText(zielStand(f, w, jetzt).wartet),
     zustaendig: txt(f.zustaendig_name),
-    faellig: faelligTexte(f, w, jetzt)
+    faellig: faelligTexte(f, w, jetzt),
+    version: typeof f.version === "number" ? f.version : 0
   };
 }
 var nr = (a, b) => a.nummer - b.nummer || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);

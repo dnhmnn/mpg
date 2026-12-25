@@ -39,6 +39,7 @@ const ProtokollMaske = lazy(() => import('./pages/ProtokollMaske'))
 // Sanitätsdienst: Dienste, Stellen, Dienstliste, Einrichten; daneben das Protokoll eines Falls
 const Sanitaetsdienst = seite('/sanitaetsdienst')
 const FallProtokoll = lazy(() => import('./pages/sanitaet/FallProtokoll'))
+const StellenBildschirm = lazy(() => import('./pages/sanitaet/Bildschirm'))
 const Installieren = lazy(() => import('./pages/public/Installieren'))
 const OrgSchnelldoku = lazy(() => import('./pages/public/OrgSchnelldoku'))
 const Chat = seite('/chat')
@@ -205,6 +206,8 @@ function App() {
         <Route path="/protokoll/:patientId" element={<ProtokollMaske />} />
         <Route path="/sanitaetsdienst" element={<Sanitaetsdienst />} />
         <Route path="/sanitaetsdienst/protokoll/:fallId" element={<FallProtokoll />} />
+        {/* Gekoppeltes Gerät an der Behandlungsstelle, ohne Anmeldung (eigener Schlüssel) */}
+        <Route path="/sanitaetsdienst/bildschirm" element={<StellenBildschirm />} />
         <Route path="/protokoll-alt/:patientId" element={<ProtokollBearbeiten />} />
         <Route path="/protokoll-2" element={<Suspense fallback={<Zwischenschirm />}><AelrdProtokoll /></Suspense>} />
         <Route path="/datensatz" element={<Suspense fallback={<Zwischenschirm />}><NaepErfassung /></Suspense>} />

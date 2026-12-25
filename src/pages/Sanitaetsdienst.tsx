@@ -1,11 +1,13 @@
-// Sanitätsdienst (/sanitaetsdienst), Paket P6: Dienste mit Behandlungsstellen und Dienstliste, Einrichten mit
-// Standorten und „Ziele und Takte“ (Plan: docs/entwuerfe/sanitaetsdienst/plan.md). Nur mit dem Modul
+// Sanitätsdienst (/sanitaetsdienst): Dienste mit Behandlungsstellen und Dienstliste, Einrichten mit Standorten und
+// „Ziele und Takte“ (P6), Tafel, Aufnahme und Patient (P7). Plan: docs/entwuerfe/sanitaetsdienst/plan.md. Nur mit dem Modul
 // „Sanitätsdienst“, das ausdrücklich gebucht sein muss (src/lib/freigabe.ts).
 // - Alle Daten kommen über /api/responda/sanitaet/* (sanitaet/api.ts), nie über die Sammlungen. Der Server entscheidet
 //   bei jeder Anfrage selbst, was jemand darf; die Seiten zeigen nur, was er dazu sagt.
 // - Die Stufe setzt immer ein Mensch, Zielzeiten gibt Responda nicht vor, Responda alarmiert nie.
 // Seiten in der Adresse: ?seite=dienst&id=<Einsatz>, eintragen&id, eintrag&id&e=<Eintrag>, eroeffnen&id,
-// stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele. Das Protokoll eines Falls: /sanitaetsdienst/protokoll/:id.
+// stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p),
+// bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f. Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
+// Bildschirm (gekoppeltes Gerät, ohne Anmeldung): /sanitaetsdienst/bildschirm.
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
@@ -14,15 +16,20 @@ import Zwischenschirm from '../components/Zwischenschirm'
 import { Toast } from './benutzer/bausteine'
 import { BV_CSS } from './benutzer/stil'
 import { EZA_CSS } from './einsaetze/stil'
+import { AufnahmeSeite } from './sanitaet/aufnahme'
+import { BildschirmeSeite } from './sanitaet/bildschirme'
 import { DienstSeite, Eintragen, EintragSeite } from './sanitaet/dienst'
+import { AngabenSeite, BeendenSeite, FallSeite } from './sanitaet/fall'
+import { PT_CSS } from './sanitaet/patientTeile'
 import { StandortForm, Standorte, StandortSeite } from './sanitaet/standorte'
 import { Start } from './sanitaet/start'
 import { Eroeffnen, StelleSeite } from './sanitaet/stelle'
+import { PlatzSeite, TafelSeite } from './sanitaet/tafel'
 import { SD_CSS, type SdProps } from './sanitaet/teile'
 import { Ziele } from './sanitaet/ziele'
 
-const STIL = BV_CSS + EZA_CSS + SD_CSS
-const MIT_LEISTE = ['eintragen', 'eroeffnen', 'standort', 'standort-neu', 'ziele']
+const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS
+const MIT_LEISTE = ['eintragen', 'eroeffnen', 'standort', 'standort-neu', 'ziele', 'aufnahme', 'angaben', 'beenden']
 const scrollOben = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0 }
 
 export default function Sanitaetsdienst() {
@@ -31,7 +38,7 @@ export default function Sanitaetsdienst() {
   const navigate = useNavigate()
   const ort = useLocation()
   const [adr] = useSearchParams()
-  const seite = adr.get('seite') || '', id = adr.get('id') || '', e = adr.get('e') || '', s = adr.get('s') || ''
+  const seite = adr.get('seite') || '', id = adr.get('id') || '', e = adr.get('e') || '', s = adr.get('s') || '', f = adr.get('f') || '', platz = adr.get('p') || ''
   const [meldung, setMeldung] = useState<{ text: string; fehler?: boolean; nr: number } | null>(null)
   const melden = useCallback((text: string, fehler?: boolean) => setMeldung(m => ({ text, fehler, nr: (m?.nr ?? 0) + 1 })), [])
   useEffect(() => {
@@ -39,7 +46,7 @@ export default function Sanitaetsdienst() {
     const uhr = setTimeout(() => setMeldung(null), meldung.fehler ? 7000 : 3500)
     return () => clearTimeout(uhr)
   }, [meldung])
-  useLayoutEffect(() => { scrollOben() }, [seite, id, e, s])
+  useLayoutEffect(() => { scrollOben() }, [seite, id, e, s, f, platz])
 
   if (loading || !user) return <><style>{STIL}</style><Zwischenschirm /></>
 
@@ -64,12 +71,19 @@ export default function Sanitaetsdienst() {
     case 'standort': inhalt = <StandortSeite key={id} {...p} id={id} />; break
     case 'standort-neu': inhalt = <StandortForm key="neu" {...p} s={null} />; break
     case 'ziele': inhalt = <Ziele {...p} />; break
+    case 'tafel': inhalt = <TafelSeite key={s} {...p} stelleId={s} />; break
+    case 'platz': inhalt = <PlatzSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
+    case 'aufnahme': inhalt = <AufnahmeSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
+    case 'bildschirme': inhalt = <BildschirmeSeite key={s} {...p} stelleId={s} />; break
+    case 'fall': inhalt = <FallSeite key={f} {...p} fallId={f} />; break
+    case 'angaben': inhalt = <AngabenSeite key={f} {...p} fallId={f} />; break
+    case 'beenden': inhalt = <BeendenSeite key={f} {...p} fallId={f} />; break
     default: inhalt = <Start {...p} />
   }
   return (
     <>
       <style>{STIL}</style>
-      <div className="eza">{inhalt}</div>
+      <div className={seite === 'tafel' ? 'eza sd-breit' : 'eza'}>{inhalt}</div>
       {meldung && <Toast key={meldung.nr} text={meldung.text} fehler={meldung.fehler} hoch={MIT_LEISTE.includes(seite)} onClose={() => setMeldung(null)} />}
     </>
   )
