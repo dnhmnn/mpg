@@ -195,6 +195,26 @@ export function zugangVon(l: Lage): Zugang {
   }
 }
 
+/**
+ * Stand die Person zu diesem Zeitpunkt im Dienst dieser Stelle? Nur für ohne Netz Erfasstes, das erst nach dem Ende ihres
+ * Zugangs ankommt (P8): Sonst ginge ein Patient verloren, weil das Netz erst nach dem Dienst wieder da war. Es gibt
+ * nichts zu lesen, nur nachzutragen. Nach „entzogen“ nie; nach dem Beenden der Stelle nur, was davor war.
+ */
+export function arbeiteteDamals(l: Lage, stelleId: string, am: number): boolean {
+  const p = l.person, e = l.einsatz
+  if (!p || !l.modul || !e || !e.id || e.organization_id !== p.organization_id || istProbe(e) || am > l.jetzt) return false
+  const s = l.stellen.find(x => x.id === stelleId && x.organization_id === p.organization_id && x.einsatz_id === e.id)
+  const ende = s ? stelleEnde(s, l.faelle) : null
+  if (!s || ende === null || am > ende || (s.status !== 'offen' && zeitMs(s.beendet_am) === null)) return false
+  const eigene = l.eintraege.filter(x => x.user_id === p.id && x.organization_id === p.organization_id && x.einsatz_id === e.id)
+  if (eigene.some(x => x.status === 'entzogen')) return false
+  return eigene.some(x => {
+    if (!bestaetigt(x) || !wirksam(x, am)) return false
+    const aus = zeitMs(x.ausgetragen_am)
+    return x.status === 'aktiv' || (x.status === 'ausgetragen' && aus !== null && am <= aus)
+  })
+}
+
 /** Darf die Person diesen einen Fall öffnen (Name, Verlauf, Doku)? */
 export function darfFall(z: Zugang, fallId: string): boolean {
   return z.namen || z.nachlauf.indexOf(fallId) >= 0

@@ -360,6 +360,47 @@ describe('Nachlauf', () => {
   })
 })
 
+describe('Ohne Netz erfasst, erst später angekommen', () => {
+  const damals = (am: number, x: Partial<Lage> = {}) => S.arbeiteteDamals(lage({ jetzt: BIS + 5 * STUNDE, ...x }), STELLE, am)
+  it('zählt, wer zu dem Zeitpunkt im Dienst dieser Stelle war', () => {
+    expect([damals(JETZT), damals(BIS + STUNDE), damals(BIS + STUNDE + 1000), damals(VON - 1000)]).toEqual([true, true, false, false])
+    expect(damals(BIS + 6 * STUNDE)).toBe(false)
+    expect(S.arbeiteteDamals(lage(), id('andere'), JETZT)).toBe(false)
+  })
+  it('ausgetragen: nur bis dahin; entzogen, angefragt oder abgelehnt: nie', () => {
+    const aus = eintrag({ status: 'ausgetragen', ausgetragen_am: pb(JETZT) })
+    expect([damals(JETZT - MINUTE, { eintraege: [aus] }), damals(JETZT + MINUTE, { eintraege: [aus] })]).toEqual([true, false])
+    for (const status of ['entzogen', 'angefragt', 'abgelehnt'] as const) expect(damals(JETZT, { eintraege: [eintrag({ status, bestaetigt_von: status === 'entzogen' ? KIM.id : '' })] })).toBe(false)
+    expect(damals(JETZT, { eintraege: [aus, eintrag({ status: 'entzogen' })] })).toBe(false)
+  })
+  it('beendete Stelle: nur, was davor war; ohne Modul, fremde Organisation, Probe: nie', () => {
+    const zu = [stelle({ status: 'beendet', beendet_am: pb(JETZT) })]
+    expect([damals(JETZT - MINUTE, { stellen: zu }), damals(JETZT + MINUTE, { stellen: zu })]).toEqual([true, false])
+    expect([damals(JETZT, { modul: false }), damals(JETZT, { person: person({ organization_id: ANDERE }) }), damals(JETZT, { einsatz: { ...einsatz, herkunft: 'probe' } }), damals(JETZT, { person: null })]).toEqual([false, false, false, false])
+  })
+  it('beenden mit Uhrzeit: gilt ab dann, nie vor der Ankunft, als nachgetragen erkennbar', () => {
+    const f = fall({ stand: 'behandlung' })
+    const b = (x: object) => { const r = S.beenden(f, { verbleib: 'entlassen', ...x }, LENA, JETZT); if (r.ok === false) throw new Error(r.grund); return [r.setzen.fall.beendet_am, r.setzen.verlauf.am, r.setzen.verlauf.nachgetragen ?? false] }
+    expect(b({})).toEqual([pb(JETZT), pb(JETZT), false])
+    expect(b({ am: pb(JETZT - 12 * MINUTE) })).toEqual([pb(JETZT - 12 * MINUTE), pb(JETZT - 12 * MINUTE), true])
+    expect(b({ am: pb(JETZT - 2 * STUNDE) })).toEqual([pb(JETZT - 30 * MINUTE), pb(JETZT - 30 * MINUTE), true])
+    expect(b({ am: pb(JETZT + MINUTE) })).toEqual([pb(JETZT), pb(JETZT), false])
+    expect([{ am: 'x' }, { am: pb(JETZT + 5 * MINUTE) }, { am: pb(JETZT - 25 * STUNDE) }].map(x => grund(S.beenden(f, { verbleib: 'entlassen', ...x }, LENA, JETZT)))).toEqual(['am', 'am_zukunft', 'am_alt'])
+  })
+  it('der Stand für das Gerät: nie ein Name, aber dieselbe Tafel', () => {
+    const f = [
+      fall({ name: 'Mustermann', vorname: 'Erika', initialen: 'E. M.', stufe: 'gelb', stand: 'behandlung', platz_id: PLAETZE[0].id, eingeschaetzt_am: pb(JETZT - 25 * MINUTE), letzte_sichtung_am: pb(JETZT - 25 * MINUTE), behandlung_ab: pb(JETZT - 24 * MINUTE), version: 3, storno_grund: 'geheim' } as Partial<SanFall>),
+      fall({ stufe: 'gelb', alter_wert: '30', alter_einheit: 'jahre' }), fall({ stand: 'transport' }), fall({ stand: 'beendet', beendet_am: pb(JETZT - MINUTE), verbleib: 'entlassen' }),
+      fall({ stand: 'beendet', beendet_am: pb(JETZT), ueberfuehrt_am: pb(JETZT) }), fall({ stand: 'storniert' }), fall({ stelle_id: id('andere') }),
+    ]
+    const g = S.faelleFuerGeraet(STELLE, f)
+    expect(g).toHaveLength(4)
+    expect(JSON.stringify(g)).not.toMatch(/Mustermann|Erika|geheim/)
+    expect([g[0].hat_name, g[1].hat_name]).toEqual([true, false])
+    for (const d of [0, 7, 61]) expect(S.tafel(stelle(), g as unknown as SanFall[], W, JETZT + d * MINUTE)).toEqual(S.tafel(stelle(), f, W, JETZT + d * MINUTE))
+  })
+})
+
 describe('Stelle', () => {
   const gueltig: S.SanEinstellungen = { gueltig: { werte: W, bestaetigt_von: LENA.id, bestaetigt_name: '', bestaetigt_am: pb(JETZT) }, entwurf: null }
   const chef = person({ permissions: { einsaetze: true } })

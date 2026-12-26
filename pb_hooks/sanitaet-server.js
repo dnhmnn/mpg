@@ -189,6 +189,17 @@ function lage(x, einsatzId) {
 function zugang(x, l) {
   return x.R.zugangVon({ person: x.k.person, modul: true, einsatz: l.einsatz, eintraege: l.dienst.filter(function (d) { return d.user_id === x.k.person.id }), stellen: l.stellen, faelle: l.faelle, jetzt: x.jetzt })
 }
+/**
+ * Ohne Netz erfasst (body.am) und erst nach dem Ende des Zugangs angekommen: War die Person damals im Dienst dieser
+ * Stelle, darf sie es nachtragen. Sie liest damit nichts.
+ */
+function damalsImDienst(x, l, body) {
+  if (x.E.txt(body.am) === "") return false
+  const a = x.R.amLesen(body.am, x.jetzt)
+  return a.ok && x.R.arbeiteteDamals({
+    person: x.k.person, modul: true, einsatz: l.einsatz, eintraege: l.dienst.filter(function (d) { return d.user_id === x.k.person.id }), stellen: l.stellen, faelle: l.faelle, jetzt: x.jetzt,
+  }, l.stelle.id, a.setzen.am)
+}
 function lageZurStelle(x, stelleId) {
   const r = finden(x.app, "sanitaet_stellen", stelleId)
   const l = r ? lage(x, s(r, "einsatz_id")) : null
@@ -514,7 +525,11 @@ function stelleTafel(x) {
   if (!l) return { f: NICHT_GEFUNDEN }
   if (!l.zugang.tafel) return { f: keinRecht(x, l) }
   const werte = einstellungen(x, l.einsatz.organization_id).werte
-  return gut(x, { stelle: stelleAntwort(x, l, l.stelle), tafel: x.R.tafel(l.stelle, l.faelle, werte, x.jetzt), zugang: zugangKurz(x, l), einsatz: { id: l.einsatz.id, nummer: l.einsatz.nummer, stichwort: l.einsatz.stichwort } })
+  return gut(x, {
+    stelle: stelleAntwort(x, l, l.stelle), tafel: x.R.tafel(l.stelle, l.faelle, werte, x.jetzt), zugang: zugangKurz(x, l), einsatz: { id: l.einsatz.id, nummer: l.einsatz.nummer, stichwort: l.einsatz.stichwort },
+    // Damit das Gerät ohne Netz weiterrechnen kann: nur für den Dienst, ohne Namen
+    geraet: l.zugang.arbeiten ? { werte: werte, faelle: x.R.faelleFuerGeraet(l.stelle.id, l.faelle) } : null,
+  })
 }
 function stelleVerlauf(x) {
   const l = lageZurStelle(x, pfad(x, "id"))
@@ -666,7 +681,8 @@ function fallAufnehmen(x) {
   return imTx(x, function (y) {
     const l = lageZurStelle(y, pfad(x, "id"))
     if (!l) return { f: NICHT_GEFUNDEN }
-    if (!l.zugang.arbeiten) return { f: keinRecht(x, l) }
+    const damals = damalsImDienst(x, l, body)
+    if (!l.zugang.arbeiten && !damals) return { f: keinRecht(x, l) }
     const werte = einstellungen(y, l.einsatz.organization_id).werte
     const id = x.E.txt(body.id) || neueId()
     if (!KENNUNG.test(id)) return { f: fehler("id", "Die Kennung ist nicht lesbar.") }
@@ -676,16 +692,20 @@ function fallAufnehmen(x) {
       if (s(schon, "stelle_id") !== l.stelle.id || !selbst) return { f: fehler("kennung", "Diese Kennung ist schon vergeben.") }
       return gut(y, { fall: fallAntwort(y, l, alsObjekt(schon, "sanitaet_faelle"), werte), bereits: true })
     }
-    if (!x.R.stelleOffen(l.stelle, l.faelle, x.jetzt)) return { f: fehler("beendet", "Diese Behandlungsstelle ist beendet.") }
+    const zu = !x.R.stelleOffen(l.stelle, l.faelle, x.jetzt)
+    if (zu && !damals) return { f: fehler("beendet", "Diese Behandlungsstelle ist beendet.") }
     const vorher = faelleDer(l)
     if (vorher.length >= FAELLE_MAX) return { f: fehler("zu_viele", "An dieser Stelle sind schon " + FAELLE_MAX + " Fälle. Bitte eine weitere Stelle eröffnen.") }
     const r = x.R.aufnehmen({ body: body, stelle: l.stelle, faelle: vorher, wer: x.k.wer, jetzt: x.jetzt })
     if (!r.ok) return { f: ausRechnung(r) }
-    const rec = neuerSatz(y, "sanitaet_faelle", id, Object.assign({}, r.setzen.fall, { version: 1 }))
+    // Nach dem Dienst nachgetragen: Wer aufgenommen hat, ist zuständig und kann den Fall im Nachlauf fertigschreiben
+    const spaet = zu || !l.zugang.arbeiten ? { zustaendig: x.k.person.id, zustaendig_name: x.E.einzeilig(x.k.name).slice(0, 200) } : {}
+    const rec = neuerSatz(y, "sanitaet_faelle", id, Object.assign({}, r.setzen.fall, spaet, { version: 1 }))
     verlauf(y, { einsatz_id: l.einsatz.id, stelle_id: l.stelle.id, fall_id: id, v: r.setzen.verlauf })
     const f = alsObjekt(rec, "sanitaet_faelle")
     l.faelle.push(f)
     vieleVermerken(y, l, vorher, vorher.concat([f]), werte)
+    l.zugang = zugang(y, l)
     return gut(y, { fall: fallAntwort(y, l, f, werte), bereits: false })
   })
 }
@@ -771,18 +791,19 @@ function fallZugriffe(x) {
 /**
  * Was an einem Fall geht. wer: arbeiten (im Dienst), auch (dazu, wer ihn abschließen darf: Nachlauf, übernommen),
  * selbst (die Rechnung prüft). frei: ohne Fassung des Falls, weil es keinem anderen etwas überschreibt; ohne Netz
- * Erfasstes (am) ändert nach der Rechnung nie einen neueren Stand und braucht deshalb auch keine.
+ * Erfasstes (am) ändert nach der Rechnung nie einen neueren Stand und braucht deshalb auch keine. spaet: ohne Netz
+ * Erfasstes geht auch nach dem Ende des Zugangs, wenn die Person damals im Dienst war.
  */
 const SCHRITTE = {
-  einschaetzen: { wer: "arbeiten", frei: function (o) { return o.x.E.txt(o.body.am) !== "" }, neu: true, rechne: function (o) { return o.x.R.einschaetzen(o.f, o.body, o.wer, o.x.jetzt) } },
-  nachgesehen: { wer: "arbeiten", frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.nachgesehen(o.f, o.body, o.wer, o.x.jetzt) } },
+  einschaetzen: { wer: "arbeiten", spaet: true, frei: function (o) { return o.x.E.txt(o.body.am) !== "" }, neu: true, rechne: function (o) { return o.x.R.einschaetzen(o.f, o.body, o.wer, o.x.jetzt) } },
+  nachgesehen: { wer: "arbeiten", spaet: true, frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.nachgesehen(o.f, o.body, o.wer, o.x.jetzt) } },
   "nachgesehen-zurueck": { wer: "arbeiten", frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.nachgesehenZurueck(o.f, o.wer, o.x.jetzt) } },
   stand: { wer: "arbeiten", neu: true, rechne: function (o) { return o.x.R.standAendern(o.f, o.body.stand, o.wer, o.x.jetzt) } },
   platz: { wer: "arbeiten", neu: true, rechne: function (o) { return o.x.R.verlegen(o.f, o.body.platz_id, o.l.stelle.plaetze, o.l.faelle, o.wer, o.x.jetzt) } },
   zustaendig: { wer: "arbeiten", neu: true, rechne: zustaendigRechnen },
   angaben: { wer: "auch", neu: true, rechne: function (o) { return o.x.R.angabenAendern(o.f, o.body, o.wer, o.x.jetzt) } },
-  notiz: { wer: "auch", frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.notieren(o.f, o.body, o.wer, o.x.jetzt) } },
-  beenden: { wer: "auch", neu: true, rechne: function (o) { return o.x.R.beenden(o.f, o.body, o.wer, o.x.jetzt) } },
+  notiz: { wer: "auch", spaet: true, frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.notieren(o.f, o.body, o.wer, o.x.jetzt) } },
+  beenden: { wer: "auch", spaet: true, neu: true, rechne: function (o) { return o.x.R.beenden(o.f, o.body, o.wer, o.x.jetzt) } },
   "beenden-zurueck": {
     wer: "arbeiten", neu: true,
     rechne: function (o) {
@@ -815,7 +836,7 @@ function fallSchritt(x) {
     const l = lageZumFall(y, pfad(x, "id"))
     if (!l) return { f: NICHT_GEFUNDEN }
     const f = l.fall, body = x.body
-    if (schritt.wer !== "selbst" && !l.zugang.arbeiten && !(schritt.wer === "auch" && x.R.darfAbschliessen(l.zugang, x.k.person.id, f))) return { f: keinRecht(x, l) }
+    if (schritt.wer !== "selbst" && !l.zugang.arbeiten && !(schritt.wer === "auch" && x.R.darfAbschliessen(l.zugang, x.k.person.id, f)) && !(schritt.spaet && damalsImDienst(x, l, body))) return { f: keinRecht(x, l) }
     if (schritt.wer === "selbst" && !l.zugang.tafel && !x.R.darfFall(l.zugang, f.id)) return { f: keinRecht(x, l) }
     const werte = einstellungen(y, l.einsatz.organization_id).werte
     const v = vorgang(y, body, { fall_id: f.id, stelle_id: f.stelle_id })

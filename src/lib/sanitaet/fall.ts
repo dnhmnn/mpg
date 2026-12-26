@@ -4,8 +4,9 @@
 // Pflicht beim Aufnehmen ist nichts: Nummer und Zeit setzt der Server, der Rest kommt später. Die Stufe kommt nur aus
 // der Eingabe eines Menschen; nichts belegt sie vor, auch nicht die vorige.
 //
-// Ohne Netz (P8) schickt die App Aufnahme, Einschätzung und Nachsehen später nach, mit `am` = wann es war. Ein
-// nachgetragenes Ereignis kommt immer in den Verlauf, ändert aber nie einen neueren Stand.
+// Ohne Netz (P8) schickt die App Aufnahme, Einschätzung, Nachsehen, Notiz und Beenden später nach, mit `am` = wann es
+// war. Ein nachgetragenes Ereignis kommt immer in den Verlauf, ändert aber nie einen neueren Stand; Beenden braucht
+// deshalb auch nachgetragen die Fassung des Falls (hat ihn inzwischen jemand geändert, entscheidet ein Mensch).
 
 import { einzeilig, hat, mehrzeilig, txt, wahr } from '../einsatzdoku/text'
 import type { Setzen } from '../einsatzdoku/typen'
@@ -27,7 +28,7 @@ function eintrag(art: string, am: number, wer: Wer, rest: Partial<VerlaufEintrag
 }
 
 /** Wann es war: leer = jetzt; höchstens 24 h zurück, nie in der Zukunft (die Uhr des Geräts darf 2 min vorgehen). */
-function amLesen(roh: unknown, jetzt: number): Setzen<{ am: number; nachgetragen: boolean }> {
+export function amLesen(roh: unknown, jetzt: number): Setzen<{ am: number; nachgetragen: boolean }> {
   if (txt(roh).trim() === '') return { ok: true, setzen: { am: jetzt, nachgetragen: false } }
   const t = zeitMs(roh)
   if (t === null) return nein('am', 'Die Zeit ist nicht lesbar.')
@@ -275,18 +276,21 @@ export function notieren(f: SanFall, body: Record<string, unknown>, wer: Wer, je
   return { ok: true, setzen: { fall: {}, verlauf: eintrag('notiz', a.setzen.am, wer, { text, ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }) } }
 }
 
-/** Beenden mit Verbleib. Der Platz ist danach frei. */
+/** Beenden mit Verbleib. Der Platz ist danach frei. Ohne Netz erfasst gilt die Zeit am Gerät, nie vor der Ankunft. */
 export function beenden(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
   if (!istAnwesend(f)) return NICHT_DA
   const v = verbleibPruefen(body, f)
   if (v.ok === false) return v
+  const a = amLesen(body.am, jetzt)
+  if (a.ok === false) return a
+  const am = Math.min(jetzt, Math.max(a.setzen.am, ankunftMs(f) ?? a.setzen.am))
   return {
     ok: true,
     setzen: {
-      fall: { stand: 'beendet', stand_davor: f.stand, beendet_am: pbZeit(jetzt), ...v.setzen },
-      verlauf: eintrag('beendet', jetzt, wer, { von: standName(f.stand), nach: verbleibInfo(v.setzen.verbleib).name }),
+      fall: { stand: 'beendet', stand_davor: f.stand, beendet_am: pbZeit(am), ...v.setzen },
+      verlauf: eintrag('beendet', am, wer, { von: standName(f.stand), nach: verbleibInfo(v.setzen.verbleib).name, ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }),
     },
   }
 }

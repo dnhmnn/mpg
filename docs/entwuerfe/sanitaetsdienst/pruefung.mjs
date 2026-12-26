@@ -169,6 +169,8 @@ r = await sch(F1, 'angaben', { beschwerde: 'Sprunggelenk', version: 5 }); T('Ang
 
 // ── Tafel, Name, Zugriffe ──
 r = await g(`stellen/${SID}/tafel`, 'h1'); T('Tafel ohne Namen', r.s === 200 && !/Mustermann|Erika/.test(r.x) && /E\.?\s?M/.test(r.x), r)
+T('Stand für das Gerät: im Dienst, ohne Namen, mit Fassung', r.d.geraet && r.d.geraet.werte.ziel && r.d.geraet.faelle.some((f) => f.id === F1 && f.version > 0 && f.hat_name === true && !('name' in f) && !('vorname' in f)), r)
+r = await g(`stellen/${SID}/tafel`, 'admin'); T('… nicht für die, die nur zusehen', r.s !== 200 || r.d.geraet === null, r)
 r = await g(`stellen/${SID}/tafel`, 'fremd'); T('Tafel fremd 404', r.s === 404, r)
 r = await g(`stellen/${SID}/tafel`, 'arzt'); T('Ärztliche Leitung ohne Eintrag', [200, 403].includes(r.s), r); console.log('  Hinweis: Tafel für ärztliche Leitung ohne Eintrag:', r.s, r.g)
 r = await g(`stellen/${SID}/tafel`, 'fuehrung'); console.log('  Hinweis: Tafel für Führung ohne Eintrag:', r.s, r.g)
@@ -290,6 +292,17 @@ for (const [n, q] of [['@collection', '@collection.sanitaet_faelle.name ~ "Muste
   for (const [w, t] of [['Helfer', P.h1.t], ['ohne Anmeldung', undefined]]) { r = await j('GET', `/api/collections/einsaetze/records?filter=${encodeURIComponent(q)}`, null, t); T(`Suchfilter ${n} (${w})`, r.s === 400 && r.g === 'patientenpfad', r) }
 }
 
+// ── Ohne Netz erfasst, danach angekommen ──
+{
+  const id = V(), am = zeit(-20), B1 = { id, beschwerde: 'Kreislauf', initialen: 'N. N.', stufe: 'gelb', am }
+  r = await p(`stellen/${SID}/faelle`, B1, 'h1'); T('Aufnahme von vorhin', r.s === 200 && r.d.fall.ankunft_angegeben.slice(0, 16) === am.slice(0, 16), r)
+  r = await p(`stellen/${SID}/faelle`, B1, 'h1'); T('… noch einmal: bereits', r.s === 200 && r.d.bereits === true && r.d.fall.version === 1, r)
+  const b = V(); r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: 7, vorgang: b }); T('Beenden mit falscher Fassung bleibt liegen', r.s === 409 && r.g === 'version', r)
+  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: 1, vorgang: b }); T('Beenden von vorhin', r.s === 200 && r.d.fall.stand === 'beendet' && Math.abs(Date.parse(zeile(id).beendet_am.replace(' ', 'T')) - (Date.now() - 5 * 60000)) < 5000, r)
+  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: 1, vorgang: b }); T('… Wiederholung zählt einmal', r.s === 200 && r.d.bereits === true, r)
+  await sch(id, 'uebernehmen', { version: zeile(id).version }, 'h1'); r = await p(`faelle/${id}/abschliessen`, { version: 0, vorgang: V() }, 'h1'); T('… und abgeschlossen', r.s === 200, r)
+}
+
 // ── Austragen ──
 r = await p('dienstliste/austragen', { id: A2, art: 'normal' }, 'fuehrung'); T('Letzte Leitung bleibt', r.s === 409 && r.g === 'letzte_leitung', r)
 r = await sch(F[3], 'zustaendig', { user_id: P.h3.id, version: zeile(F[3]).version }, 'h3'); T('h3 zuständig', r.s === 200, r)
@@ -310,6 +323,20 @@ r = await g(`stellen/${SID}/tafel`, 'h1'); T('Nach 12 h Schluss', r.s === 403 &&
 r = await g(`faelle/${F[3]}`, 'h1'); T('Nachlauf: eigener Fall', r.s === 200, r)
 r = await g(`faelle/${F[5]}`, 'h1'); T('Nachlauf: fremder Fall nicht', r.s === 403, r)
 r = await g('uebersicht', 'h1'); T('Übersicht nennt Nachlauf', r.s === 200 && r.d.nachlauf.some((n) => n.fall_id === F[3]), r)
+// Das Netz kam erst nach dem Dienst wieder: was vorher war, geht noch, was danach war, nicht
+{
+  const id = V(), vorhin = zeit(-14 * 60), B1 = { id, beschwerde: 'Schwindel', initialen: 'S. P.', am: vorhin }
+  r = await p(`stellen/${SID}/faelle`, { ...B1, id: V(), am: '' }, 'h1'); T('Nach dem Dienst keine neue Aufnahme', r.s === 403 && r.g === 'beendet', r)
+  r = await p(`stellen/${SID}/faelle`, { ...B1, id: V(), am: zeit(-30) }, 'h1'); T('… auch nicht mit einer Zeit nach dem Ende', r.s === 403, r)
+  r = await p(`stellen/${SID}/faelle`, B1, 'h3'); T('… nicht nach „entzogen“', r.s === 403, r)
+  r = await p(`stellen/${SID}/faelle`, B1, 'h1'); T('Aufnahme aus dem Dienst, spät angekommen', r.s === 200 && zeile(id).zustaendig === P.h1.id, r)
+  r = await sch(id, 'einschaetzen', { stufe: 'gruen', am: zeit(-14 * 60 + 2) }); T('… samt Einschätzung', r.s === 200 && r.d.fall.stufe === 'gruen', r)
+  r = await sch(id, 'nachgesehen', {}); T('… ohne Uhrzeit nicht', r.s === 403, r)
+  r = await sch(F[5], 'notiz', { text: 'Decke gebracht', am: vorhin }); T('… Notiz am fremden Fall von damals', r.s === 200 && !/verlauf/.test(r.x), r)
+  r = await sch(F[5], 'angaben', { beschwerde: 'x', am: vorhin, version: zeile(F[5]).version }); T('… Angaben nicht', r.s === 403, r)
+  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-13.5 * 60), version: zeile(id).version }); T('… und beendet', r.s === 200, r)
+  r = await p(`faelle/${id}/abschliessen`, { version: 0, vorgang: V() }, 'h1'); T('… und im Nachlauf abgeschlossen', r.s === 200, r)
+}
 r = await sch(F[4], 'uebernehmen', { version: zeile(F[4]).version }, 'arzt'); T('Ärztliche Leitung übernimmt', r.s === 200, r)
 r = await p(`faelle/${F[4]}/abschliessen`, { version: 0, werte: { diagnose: 'Prellung' }, vorgang: V() }, 'arzt'); T('… und schließt ab', r.s === 200, r)
 const nv = V(), n1 = await p(`faelle/${F[3]}/abschliessen`, { version: 0, vorgang: nv }, 'h1'); r = await p(`faelle/${F[3]}/abschliessen`, { version: 0, vorgang: nv }, 'h1'); T('Abschluss im Nachlauf, Wiederholung bekommt dasselbe', n1.s === 200 && r.s === 200 && r.d.bereits === true && r.d.protokoll_id === n1.d.protokoll_id, r)

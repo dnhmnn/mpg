@@ -4,6 +4,7 @@
 
 import { einzeilig, txt } from '../einsatzdoku/text'
 import { tafelZeile, type Tafel, type TafelZeile } from './anzeige'
+import { istAnwesend } from './fristen'
 import type { AlterEinheit, Platz, SanFall, SanWerte, VerlaufEintrag } from './typen'
 
 export interface FallAnsicht extends TafelZeile {
@@ -44,6 +45,23 @@ export function fallAnsicht(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>
     beendet_am: txt(f.beendet_am), verbleib: txt(f.verbleib), verbleib_an: txt(f.verbleib_an), verbleib_text: txt(f.verbleib_text),
     storniert_am: txt(f.storniert_am), storno_grund: txt(f.storno_grund), ueberfuehrt_am: txt(f.ueberfuehrt_am),
   }
+}
+
+/** Was ein Gerät im Dienst von einem Fall behält, um ohne Netz weiterzurechnen: alles für die Tafel, nie den Namen. */
+const FELDER_GERAET = ['id', 'stelle_id', 'nummer', 'version', 'kennzeichen', 'initialen', 'unbekannt', 'alter_wert', 'alter_einheit', 'alter_geschaetzt', 'beschwerde',
+  'stufe', 'stand', 'platz_id', 'erfasst_am', 'ankunft_angegeben', 'eingeschaetzt_am', 'letzte_sichtung_am', 'behandlung_ab', 'zustaendig_name', 'beendet_am', 'verbleib',
+  'verbleib_an'] as const
+export type FallRoh = Pick<SanFall, (typeof FELDER_GERAET)[number]> & { hat_name: boolean }
+
+export function fallFuerGeraet(f: SanFall): FallRoh {
+  const aus: Record<string, unknown> = { hat_name: einzeilig(f.name) !== '' || einzeilig(f.vorname) !== '' }
+  for (const k of FELDER_GERAET) { const v = f[k]; if (v !== undefined && v !== '' && v !== false) aus[k] = v }
+  return aus as unknown as FallRoh
+}
+
+/** Für die Tafel auf dem Gerät: wer da ist, dazu Beendete mit offenem Protokoll */
+export function faelleFuerGeraet(stelleId: string, faelle: SanFall[]): FallRoh[] {
+  return faelle.filter(f => f.stelle_id === stelleId && (istAnwesend(f) || (f.stand === 'beendet' && !txt(f.ueberfuehrt_am)))).map(fallFuerGeraet)
 }
 
 /** Die Tafel für den Bildschirm der Stelle: ohne Patienten, die nicht mehr da sind (offene Protokolle gehen ihn nichts an). */

@@ -70,10 +70,12 @@ __export(server_exports, {
   aehnlicheFaelle: () => aehnlicheFaelle,
   alterPasst: () => alterPasst,
   alterText: () => alterText,
+  amLesen: () => amLesen,
   anWenPflicht: () => anWenPflicht,
   anfragen: () => anfragen,
   angabenAendern: () => angabenAendern,
   ankunftMs: () => ankunftMs,
+  arbeiteteDamals: () => arbeiteteDamals,
   arbeitsdatenLoeschbar: () => arbeitsdatenLoeschbar,
   auffaellig: () => auffaellig,
   aufnehmen: () => aufnehmen,
@@ -104,8 +106,10 @@ __export(server_exports, {
   endeAendern: () => endeAendern,
   endeHinweis: () => endeHinweis,
   erinnerung: () => erinnerung,
+  faelleFuerGeraet: () => faelleFuerGeraet,
   faelligTexte: () => faelligTexte,
   fallAnsicht: () => fallAnsicht,
+  fallFuerGeraet: () => fallFuerGeraet,
   fehlend: () => fehlend,
   geschriebenDazu: () => geschriebenDazu,
   initialenAus: () => initialenAus,
@@ -969,6 +973,20 @@ function zugangVon(l) {
     grund: imDienst ? "" : warum(lage, eigene, offen2)
   });
 }
+function arbeiteteDamals(l, stelleId, am) {
+  const p = l.person, e = l.einsatz;
+  if (!p || !l.modul || !e || !e.id || e.organization_id !== p.organization_id || istProbe(e) || am > l.jetzt) return false;
+  const s = l.stellen.find((x) => x.id === stelleId && x.organization_id === p.organization_id && x.einsatz_id === e.id);
+  const ende = s ? stelleEnde(s, l.faelle) : null;
+  if (!s || ende === null || am > ende || s.status !== "offen" && zeitMs(s.beendet_am) === null) return false;
+  const eigene = l.eintraege.filter((x) => x.user_id === p.id && x.organization_id === p.organization_id && x.einsatz_id === e.id);
+  if (eigene.some((x) => x.status === "entzogen")) return false;
+  return eigene.some((x) => {
+    if (!bestaetigt(x) || !wirksam(x, am)) return false;
+    const aus = zeitMs(x.ausgetragen_am);
+    return x.status === "aktiv" || x.status === "ausgetragen" && aus !== null && am <= aus;
+  });
+}
 function darfFall(z, fallId) {
   return z.namen || z.nachlauf.indexOf(fallId) >= 0;
 }
@@ -1523,16 +1541,20 @@ function notieren(f, body, wer, jetzt) {
   return { ok: true, setzen: { fall: {}, verlauf: eintrag("notiz", a.setzen.am, wer, __spreadValues({ text }, a.setzen.nachgetragen ? { nachgetragen: true } : {})) } };
 }
 function beenden(f, body, wer, jetzt) {
+  var _a;
   const zu = offen(f);
   if (zu) return zu;
   if (!istAnwesend(f)) return NICHT_DA;
   const v = verbleibPruefen(body, f);
   if (v.ok === false) return v;
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const am = Math.min(jetzt, Math.max(a.setzen.am, (_a = ankunftMs(f)) != null ? _a : a.setzen.am));
   return {
     ok: true,
     setzen: {
-      fall: __spreadValues({ stand: "beendet", stand_davor: f.stand, beendet_am: pbZeit(jetzt) }, v.setzen),
-      verlauf: eintrag("beendet", jetzt, wer, { von: standName(f.stand), nach: verbleibInfo(v.setzen.verbleib).name })
+      fall: __spreadValues({ stand: "beendet", stand_davor: f.stand, beendet_am: pbZeit(am) }, v.setzen),
+      verlauf: eintrag("beendet", am, wer, __spreadValues({ von: standName(f.stand), nach: verbleibInfo(v.setzen.verbleib).name }, a.setzen.nachgetragen ? { nachgetragen: true } : {}))
     }
   };
 }
@@ -1685,6 +1707,42 @@ function fallAnsicht(f, plaetze, alle, w, jetzt) {
     storno_grund: txt(f.storno_grund),
     ueberfuehrt_am: txt(f.ueberfuehrt_am)
   });
+}
+var FELDER_GERAET = [
+  "id",
+  "stelle_id",
+  "nummer",
+  "version",
+  "kennzeichen",
+  "initialen",
+  "unbekannt",
+  "alter_wert",
+  "alter_einheit",
+  "alter_geschaetzt",
+  "beschwerde",
+  "stufe",
+  "stand",
+  "platz_id",
+  "erfasst_am",
+  "ankunft_angegeben",
+  "eingeschaetzt_am",
+  "letzte_sichtung_am",
+  "behandlung_ab",
+  "zustaendig_name",
+  "beendet_am",
+  "verbleib",
+  "verbleib_an"
+];
+function fallFuerGeraet(f) {
+  const aus = { hat_name: einzeilig(f.name) !== "" || einzeilig(f.vorname) !== "" };
+  for (const k of FELDER_GERAET) {
+    const v = f[k];
+    if (v !== void 0 && v !== "" && v !== false) aus[k] = v;
+  }
+  return aus;
+}
+function faelleFuerGeraet(stelleId, faelle) {
+  return faelle.filter((f) => f.stelle_id === stelleId && (istAnwesend(f) || f.stand === "beendet" && !txt(f.ueberfuehrt_am))).map(fallFuerGeraet);
 }
 function tafelFuerBildschirm(t) {
   return __spreadProps(__spreadValues({}, t), { protokollOffen: [] });
