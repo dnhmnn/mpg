@@ -7,7 +7,7 @@ import type { TafelPlatz, TafelZeile } from '../../lib/sanitaet/anzeige'
 import type { StufeId } from '../../lib/sanitaet/typen'
 import { Icon } from '../benutzer/bausteine'
 import { san } from './api'
-import { helferKurz, standZeile, stufeMarke, vorlesen, werText, type NameAntwort } from './patient'
+import { helferKurz, standZeile, stufeMarke, vorlesen, wegText, werText, type NameAntwort } from './patient'
 import type { Eintrag } from './ohneNetz'
 import { Sym, type SdProps } from './teile'
 
@@ -24,19 +24,20 @@ export const nb = (t: string) => t.replace(/(\d) (?=(min|h|J\.|Mon\.)( |,|$))/g,
 const kante = (stufe: StufeId | '') => ({ ['--kante' as string]: stufeMarke(stufe)?.farbe ?? 'transparent' }) as React.CSSProperties
 const kantenKlasse = (z: { stufe: StufeId | '' }) => (z.stufe ? '' : ' ohne')
 
-/** Zeile in „Jetzt fällig“, Wartebereich, „Ohne Platz“ und „Protokoll offen“ */
+/** Zeile in „Jetzt fällig“, „Draußen“, Wartebereich, „Ohne Platz“ und „Protokoll offen“ */
 export function FallZeile({ z, onClick, faellig, rechts, disabled }: { z: TafelZeile; onClick?: () => void; faellig?: boolean; rechts?: string; disabled?: boolean }) {
-  const ort = rechts ?? (z.platz || (z.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz'))
+  const ort = rechts ?? (z.weg ? z.weg.ort : z.platz || (z.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz'))
   const inhalt = (
     <>
       <span className="nr">{z.nummer ? <><small>Nr.</small><b>{z.nummer}</b></> : <b className="neu">neu</b>}</span>
       <span className="tx">
         <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}{nb(z.alter)}</> : <i>ohne Angaben</i>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
         {z.beschwerde && <span className="be">{z.beschwerde}</span>}
-        <span className="un"><Marke stufe={z.stufe} />{!faellig && <span>{nb(standZeile(z))}</span>}</span>
+        <span className="un"><Marke stufe={z.stufe} />{!faellig && !z.weg && <span>{nb(standZeile(z))}</span>}</span>
+        {z.weg && <span className="dr-weg">{wegText(z.weg)}</span>}
         {faellig && z.faellig.map(t => <span key={t} className="fa">{nb(t)}</span>)}
       </span>
-      {(ort || z.kennzeichen || z.zustaendig) && <span className="re">{ort}{z.kennzeichen && <small>{z.kennzeichen}</small>}{z.zustaendig && <small>{helferKurz(z.zustaendig)}</small>}</span>}
+      {(ort || z.kennzeichen || z.zustaendig || z.weg?.trupp) && <span className="re">{ort}{z.weg?.trupp && <small>{z.weg.trupp}</small>}{z.kennzeichen && <small>{z.kennzeichen}</small>}{z.zustaendig && <small>{helferKurz(z.zustaendig)}</small>}</span>}
       {onClick && <Icon n="weiter" className="bv-pfeil" />}
     </>
   )
@@ -70,10 +71,11 @@ export function FallKachel({ z, oben, rechts, onClick, children }: { z: TafelZei
 }
 
 export function LeereKachel({ p, onClick }: { p: TafelPlatz; onClick?: () => void }) {
-  const inhalt = <><span className="ob"><span>{p.name}</span></span><i>{p.gesperrt ? 'gesperrt' : 'frei'}</i></>
-  const klasse = `sd-ka leer${p.gesperrt ? ' zu' : ''}`
+  const halt = p.gesperrt ? null : p.halt
+  const inhalt = <><span className="ob"><span>{p.name}</span>{halt && <b>Nr. {halt.nummer}</b>}</span><i>{p.gesperrt ? 'gesperrt' : halt ? 'freigehalten' : 'frei'}</i>{halt && <small>{wegText(halt)}</small>}</>
+  const klasse = `sd-ka leer${p.gesperrt ? ' zu' : ''}${halt ? ' halt' : ''}`
   return onClick && p.frei
-    ? <button type="button" className={klasse} onClick={onClick} aria-label={`${p.name}, frei, belegen`}>{inhalt}</button>
+    ? <button type="button" className={klasse} onClick={onClick} aria-label={halt ? `${p.name}, freigehalten für Nummer ${halt.nummer}, ${wegText(halt)}` : `${p.name}, frei, belegen`}>{inhalt}</button>
     : <div className={klasse}>{inhalt}</div>
 }
 
@@ -194,6 +196,11 @@ export const PT_CSS = `
 .sd-ka.leer i{ font-size: 17px; font-weight: 700; color: var(--eza-papier-text); }
 .eza .bv .sd-ka.zu{ border-style: solid; border-color: rgba(var(--lbf-grau-rgb), 0.3); background: repeating-linear-gradient(135deg, var(--eza-papier-tief) 0 9px, var(--eza-papier-hell) 9px 18px); }
 .sd-ka.zu i{ font-size: 14px; font-style: normal; }
+/* Für jemanden von draußen freigehalten: ein Vermerk, belegen geht trotzdem */
+.eza .bv .sd-ka.leer.halt{ border-color: var(--lbf-akzent); border-width: 1.5px; }
+.sd-ka.leer.halt i{ color: var(--lbf-akzent); font-size: 16px; line-height: 1.2; }
+.sd-ka.leer.halt small{ font-size: 12px; font-style: italic; color: var(--eza-papier-text); }
+.sd-fz .dr-weg{ font-size: 14px; line-height: 1.3; font-weight: 700; color: var(--lbf-text); }
 
 /* Stufe wählen */
 .sd-stufen{ display: grid; gap: 8px; }
@@ -247,6 +254,7 @@ export const PT_CSS = `
 .sd-paar > .bv-segmente{ flex: 1.6; grid-template-columns: 1fr 1fr; }
 .sd-aehnlich{ margin-top: 14px; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.4; background: var(--eza-papier); box-shadow: inset 0 0 0 0.5px rgba(var(--lbf-rot-rgb), 0.12); }
 .sd-aehnlich ul{ list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.sd-verlauf li.k{ padding: 16px 0 4px; border-bottom: 0; font-size: 10px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lbf-akzent); }
 .sd-nummer{ display: block; margin-top: 10px; font-size: 64px; line-height: 1; font-weight: 800; font-style: italic; color: var(--lbf-akzent); }
 .sd-code{ display: block; margin: 10px 0 0; font-size: clamp(34px, 10vw, 52px); line-height: 1.1; font-weight: 800; letter-spacing: 0.06em; color: var(--lbf-akzent); }
 `

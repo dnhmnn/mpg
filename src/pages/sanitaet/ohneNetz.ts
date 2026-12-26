@@ -3,20 +3,24 @@
 //
 // - Ohne Netz gehen nur Schritte, die niemandem etwas wegnehmen: aufnehmen, einschätzen, nachsehen, notieren, beenden und
 //   Angaben. Platz, Stand, Übergabe und Abschluss brauchen Netz: Zwei Geräte würden sonst denselben Platz vergeben.
+// - Notfall draußen: Beginnen, alle vier Zeiten, Ort und Trupp gehen ohne Netz, denn draußen ist es oft am schlechtesten.
+//   Freihalten, der Platz bei der Ankunft und eine andere Behandlungsstelle brauchen Netz.
 // - Gerechnet wird mit demselben Rechenkern wie am Server (src/lib/sanitaet), auf einem Stand ohne Namen.
 // - Beenden und Angaben tragen die Fassung des Falls. Hat ihn inzwischen jemand anderes geändert, entscheidet ein Mensch.
 // - Nach 24 Stunden ist ein Eintrag zu alt für den Server: Der Inhalt fällt weg, dass etwas fehlt, bleibt stehen.
 // Prüffälle: src/lib/__tests__/sanitaetGeraet.test.ts.
 
 import { hat, txt } from '../../lib/einsatzdoku/text'
-import { pbZeit, STUNDE, zeitMs } from '../../lib/einsatzdoku/zeit'
+import { pbZeit, STUNDE, uhrzeitBerlin, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { fallAnsicht, type FallAnsicht, type FallRoh } from '../../lib/sanitaet/ansicht'
 import { alterText, standName, tafel } from '../../lib/sanitaet/anzeige'
+import { angekommen, beginnen, ortTruppAendern, zeitBerichtigen, zeitMelden } from '../../lib/sanitaet/draussen'
 import { angabenAendern, aufnehmen, beenden, einschaetzen, nachgesehen, notieren } from '../../lib/sanitaet/fall'
 import { endeHinweis } from '../../lib/sanitaet/stelle'
 import { stufeText } from '../../lib/sanitaet/stufen'
-import { GRENZEN, type SanFall, type SanStelle, type SanWerte, type VerlaufEintrag, type Wer } from '../../lib/sanitaet/typen'
+import { GRENZEN, type ListenEintrag, type SanFall, type SanStelle, type SanWerte, type VerlaufEintrag, type Wer } from '../../lib/sanitaet/typen'
 import { verbleibInfo } from '../../lib/sanitaet/verbleib'
+import { WEG } from '../../lib/sanitaet/weg'
 import { stelleOffen } from '../../lib/sanitaet/zugang'
 import { zeitText } from './einrichten'
 import { nummerText, type FallAntwort, type FallVerlaufZeile, type TafelAntwort } from './patient'
@@ -26,11 +30,12 @@ export const FRIST_MS = GRENZEN.NACHTRAG_H * STUNDE
 /** So lange zeigt das Gerät einen gespeicherten Stand der Tafel */
 export const STAND_FRIST_MS = 6 * STUNDE
 
-export type Art = 'aufnehmen' | 'einschaetzen' | 'nachgesehen' | 'notiz' | 'beenden' | 'angaben'
+/** Ein Notfall draußen beginnt als „aufnehmen“ mit body.draussen: derselbe Weg am Server, dieselbe Nummer danach. */
+export type Art = 'aufnehmen' | 'einschaetzen' | 'nachgesehen' | 'notiz' | 'beenden' | 'angaben' | 'weg' | 'angekommen' | 'zeit-berichtigen' | 'ort-trupp'
 /** Schritte am Patienten, die ohne Netz gehen (Aufnehmen hat seinen eigenen Weg) */
-export const OHNE_NETZ: readonly string[] = ['einschaetzen', 'nachgesehen', 'notiz', 'beenden', 'angaben']
+export const OHNE_NETZ: readonly string[] = ['einschaetzen', 'nachgesehen', 'notiz', 'beenden', 'angaben', 'weg', 'angekommen', 'zeit-berichtigen', 'ort-trupp']
 /** Diese tragen die Fassung des Falls */
-const MIT_FASSUNG: readonly string[] = ['beenden', 'angaben']
+const MIT_FASSUNG: readonly string[] = ['beenden', 'angaben', 'zeit-berichtigen', 'ort-trupp']
 
 /**
  * wartet: geht mit dem nächsten Netz raus. braucht: jemand anderes hat den Fall geändert, ein Mensch entscheidet.
@@ -59,7 +64,7 @@ export interface Eintrag {
   version: number
   /** Womit schon einmal gesendet wurde, ohne dass eine Antwort kam */
   gesendet?: string
-  /** Angaben: die Werte davor, um zu erkennen, ob jemand anderes dieselben Felder geändert hat */
+  /** Angaben, Zeiten, Ort und Trupp: die Werte davor, um zu erkennen, ob jemand anderes dieselben Felder geändert hat */
   davor?: Record<string, unknown>
   /** Satz zur Lage */
   text?: string
@@ -101,6 +106,7 @@ export function rohAus(f: FallAnsicht): FallRoh {
     alter_wert: f.alter_wert, alter_einheit: f.alter_einheit, alter_geschaetzt: f.alter_geschaetzt, beschwerde: f.beschwerde, stufe: f.stufe, stand: f.stand, platz_id: f.platz_id,
     erfasst_am: f.erfasst_am, ankunft_angegeben: f.ankunft_angegeben, eingeschaetzt_am: f.eingeschaetzt_am, letzte_sichtung_am: f.letzte_sichtung_am, behandlung_ab: f.behandlung_ab,
     zustaendig_name: f.zustaendig, beendet_am: f.beendet_am, verbleib: f.verbleib, verbleib_an: f.verbleib_an, hat_name: f.hat_name,
+    los_am: f.los_am, patient_am: f.patient_am, unterwegs_am: f.unterwegs_am, angekommen_am: f.angekommen_am, ort: f.ort, ort_genau: f.ort_genau, halt_platz_id: f.halt_platz_id, trupp: f.trupp,
   }
 }
 
@@ -112,20 +118,31 @@ export function rohEinsetzen(l: FallRoh[], f: FallAnsicht): FallRoh[] {
   return f.stand === 'storniert' || f.ueberfuehrt_am ? rest : [...rest, rohAus(f)]
 }
 
-type StelleFuer = Pick<SanStelle, 'id' | 'plaetze'>
+type StelleFuer = Pick<SanStelle, 'id' | 'plaetze'> & { dienst: ListenEintrag[] }
+/** Wer im Dienst steht, hat der Server schon geprüft; hier gelten alle */
+const dienstVon = (d: TafelAntwort): ListenEintrag[] => (d.vor_ort?.dienst ?? []).map(p => ({
+  id: p.id, organization_id: '', einsatz_id: d.einsatz.id, user_id: p.id, name: p.name, rolle: 'helfer', status: 'aktiv', bestaetigt_von: 'server', bestaetigt_als: 'fuehrung',
+}))
+export const stelleFuer = (d: TafelAntwort) => ({ ...d.stelle, organization_id: '', einsatz_id: d.einsatz.id, dienst: dienstVon(d) }) as unknown as SanStelle & StelleFuer
 
 /** Ein wartender Eintrag am Fall, mit derselben Rechnung wie am Server. null: ändert nichts mehr. */
-function schrittFragen(e: Eintrag, f: Roh, wer: Wer, jetzt: number) {
+function schrittFragen(e: Eintrag, f: Roh, dienst: ListenEintrag[], wer: Wer, jetzt: number) {
   const b = { ...e.body, am: e.am }
+  if (e.art === 'weg') return zeitMelden(f, b, wer, jetzt)
+  if (e.art === 'angekommen') return angekommen(f, { ...b, platz_id: '' }, [], [], wer, jetzt)
+  if (e.art === 'zeit-berichtigen') return zeitBerichtigen(f, b, wer, jetzt)
+  if (e.art === 'ort-trupp') return ortTruppAendern(f, b, dienst, wer, jetzt)
   return e.art === 'einschaetzen' ? einschaetzen(f, b, wer, jetzt) : e.art === 'nachgesehen' ? nachgesehen(f, b, wer, jetzt)
     : e.art === 'notiz' ? notieren(f, b, wer, jetzt) : e.art === 'beenden' ? beenden(f, b, wer, jetzt) : e.art === 'angaben' ? angabenAendern(f, b, wer, jetzt) : null
 }
-function schrittRechnen(e: Eintrag, f: Roh, wer: Wer, jetzt: number): { fall: Partial<SanFall>; verlauf: VerlaufEintrag } | null {
-  const r = schrittFragen(e, f, wer, jetzt)
+function schrittRechnen(e: Eintrag, f: Roh, dienst: ListenEintrag[], wer: Wer, jetzt: number): { fall: Partial<SanFall>; verlauf: VerlaufEintrag } | null {
+  const r = schrittFragen(e, f, dienst, wer, jetzt)
   return r && r.ok === true ? r.setzen : null
 }
 const aufnahmeFragen = (e: Eintrag, body: Record<string, unknown>, stelle: StelleFuer, faelle: Roh[], wer: Wer, jetzt: number) =>
-  aufnehmen({ body: { ...body, am: e.am }, stelle: { id: stelle.id, organization_id: '', einsatz_id: '', plaetze: stelle.plaetze }, faelle, wer, jetzt })
+  txt(body.draussen) !== ''
+    ? beginnen({ body: { ...body, am: e.am }, stelle: { id: stelle.id, organization_id: '', einsatz_id: '' }, dienst: stelle.dienst, faelle, wer, jetzt })
+    : aufnehmen({ body: { ...body, am: e.am }, stelle: { id: stelle.id, organization_id: '', einsatz_id: '', plaetze: stelle.plaetze }, faelle, wer, jetzt })
 
 function aufnahmeRechnen(e: Eintrag, stelle: StelleFuer, faelle: Roh[], wer: Wer, jetzt: number): { fall: Roh; verlauf: VerlaufEintrag } | null {
   let r = aufnahmeFragen(e, e.body, stelle, faelle, wer, jetzt)
@@ -138,8 +155,8 @@ function aufnahmeRechnen(e: Eintrag, stelle: StelleFuer, faelle: Roh[], wer: Wer
 /** Nimmt der Server das so an? Geprüft mit dem, was das Gerät weiß; null: ja, soweit es sich sagen lässt. */
 export function eintragPruefen(e: Eintrag, d: TafelAntwort, davor: Eintrag[], wer: Wer, jetzt: number): { ok: false; grund: string; text: string } | null {
   if (!d.geraet) return null
-  const faelle = anwenden(d.stelle, d.geraet.faelle, davor, wer, jetzt), f = faelle.find(x => x.id === e.fall_id)
-  const r = e.art === 'aufnehmen' ? aufnahmeFragen(e, e.body, d.stelle, faelle, wer, jetzt) : f ? schrittFragen(e, f, wer, jetzt) : null
+  const st = stelleFuer(d), faelle = anwenden(st, d.geraet.faelle, davor, wer, jetzt), f = faelle.find(x => x.id === e.fall_id)
+  const r = e.art === 'aufnehmen' ? aufnahmeFragen(e, e.body, st, faelle, wer, jetzt) : f ? schrittFragen(e, f, st.dienst, wer, jetzt) : null
   return r && r.ok === false ? { ok: false, grund: r.grund, text: r.fehler } : null
 }
 
@@ -154,7 +171,7 @@ export function anwenden(stelle: StelleFuer, faelle: FallRoh[], liste: Eintrag[]
       if (r) aus = [...aus, r.fall]
       continue
     }
-    aus = aus.map(f => { if (f.id !== e.fall_id) return f; const r = schrittRechnen(e, f, wer, jetzt); return r ? { ...f, ...r.fall, hat_name: f.hat_name || !!(r.fall.name || r.fall.vorname) } : f })
+    aus = aus.map(f => { if (f.id !== e.fall_id) return f; const r = schrittRechnen(e, f, stelle.dienst, wer, jetzt); return r ? { ...f, ...r.fall, hat_name: f.hat_name || !!(r.fall.name || r.fall.vorname) } : f })
   }
   return aus
 }
@@ -162,7 +179,7 @@ export function anwenden(stelle: StelleFuer, faelle: FallRoh[], liste: Eintrag[]
 /** Die Tafel aus dem Stand des Geräts, mit den eigenen wartenden Eingaben und der Uhr von jetzt */
 export function tafelWeiter(d: TafelAntwort, liste: Eintrag[], wer: Wer, jetzt: number): TafelAntwort {
   if (!d.geraet) return d
-  const st = { ...d.stelle, organization_id: '', einsatz_id: d.einsatz.id } as unknown as SanStelle
+  const st = stelleFuer(d)
   const faelle = anwenden(st, d.geraet.faelle, liste, wer, jetzt)
   return { ...d, tafel: tafel(st, faelle, d.geraet.werte, jetzt), stelle: { ...d.stelle, offen: stelleOffen(st, faelle, jetzt), hinweis: endeHinweis(st, faelle, jetzt) } }
 }
@@ -175,7 +192,7 @@ const ohneFasel = (v: VerlaufEintrag, id: string): FallVerlaufZeile => ({ id, ar
  */
 export function fallWeiter(fallId: string, d: TafelAntwort | null, bekannt: FallAntwort | null, liste: Eintrag[], wer: Wer, jetzt: number): FallAntwort | null {
   if (!d?.geraet) return null
-  const st = { ...d.stelle, organization_id: '', einsatz_id: d.einsatz.id } as unknown as SanStelle
+  const st = stelleFuer(d)
   const faelle = anwenden(st, d.geraet.faelle, liste, wer, jetzt)
   const f = faelle.find(x => x.id === fallId)
   if (!f) return null
@@ -184,7 +201,7 @@ export function fallWeiter(fallId: string, d: TafelAntwort | null, bekannt: Fall
   let lauf = d.geraet.faelle.map(alsFall).find(x => x.id === fallId) ?? null
   for (const e of wartend(liste)) {
     if (e.fall_id !== fallId) continue
-    const r = e.art === 'aufnehmen' ? (lauf ? null : aufnahmeRechnen(e, st, d.geraet.faelle.map(alsFall), wer, jetzt)) : lauf ? schrittRechnen(e, lauf, wer, jetzt) : null
+    const r = e.art === 'aufnehmen' ? (lauf ? null : aufnahmeRechnen(e, st, d.geraet.faelle.map(alsFall), wer, jetzt)) : lauf ? schrittRechnen(e, lauf, st.dienst, wer, jetzt) : null
     if (!r) continue
     lauf = { ...(lauf ?? {}), ...r.fall } as Roh
     eigene.push(ohneFasel(r.verlauf, e.id))
@@ -196,6 +213,7 @@ export function fallWeiter(fallId: string, d: TafelAntwort | null, bekannt: Fall
     doku: bekannt?.doku ?? { version: 0, leer: false, bearbeitet_von: '', bearbeitet_am: '' },
     darf: { arbeiten: da && d.zugang.arbeiten, dokumentieren: d.zugang.arbeiten || !!bekannt?.darf.dokumentieren, abschliessen: false, uebernehmen: false, stornieren: false },
     stelle: { id: st.id, name: d.stelle.name, plaetze: st.plaetze }, einsatz: { id: d.einsatz.id, nummer: d.einsatz.nummer }, jetzt: pbZeit(jetzt),
+    vor_ort: d.vor_ort ?? null, andere_stellen: [],
   }
 }
 
@@ -240,12 +258,20 @@ export function fassungNachziehen(l: Eintrag[], e: Eintrag, r: { version: number
 
 const w = (x: unknown): string => (x === undefined || x === null || x === false ? '' : String(x).trim())
 const initialenVon = (f: FallAnsicht) => (f.unbekannt || f.hat_name ? '' : f.kurz)
-/** Wie ein Feld am Server steht (der Name kommt nie mit, nur ob es einen gibt) */
-const feldAm = (f: FallAnsicht, k: string): unknown => (k === 'initialen' ? initialenVon(f) : (f as unknown as Record<string, unknown>)[k])
+/** Wie ein Feld am Server steht (der Name kommt nie mit, nur ob es einen gibt; der Trupp als Kennungen) */
+const feldAm = (f: FallAnsicht, k: string): unknown => (k === 'initialen' ? initialenVon(f) : k === 'trupp' ? f.trupp.map(p => p.id).sort().join() : (f as unknown as Record<string, unknown>)[k])
 
 /** Hat jemand anderes genau die Felder geändert, die hier geändert werden sollen? */
 export function feldStreit(e: Eintrag, f: FallAnsicht): boolean {
   return !e.davor || Object.keys(e.davor).some(k => w(e.davor![k]) !== w(feldAm(f, k)))
+}
+
+/** Welche Felder eine Zeit, der Ort oder der Trupp anfasst, mit dem Wert davor */
+export function davorVon(name: string, body: Record<string, unknown>, f: FallAnsicht): Record<string, unknown> {
+  const felder = name === 'zeit-berichtigen' ? WEG.filter(w => w.id === body.zeit).map(w => w.feld as string) : ['ort', 'ort_genau', 'trupp'].filter(k => hat(body, k))
+  const aus: Record<string, unknown> = {}
+  for (const k of felder) aus[k] = feldAm(f, k)
+  return aus
 }
 
 /** Nur, was sich gegenüber dem bekannten Stand geändert hat: So nimmt eine späte Eingabe niemandem etwas weg. */
@@ -287,16 +313,20 @@ export function bandText(l: Eintrag[], o: { laeuft: boolean; anmelden: boolean; 
 export function wasText(e: Eintrag): string {
   const b = e.body
   switch (e.art) {
-    case 'aufnehmen': return e.lage === 'abgelaufen' ? 'Aufnahme' : `Aufgenommen, ${stufeText((b.stufe || '') as never) || 'noch nicht eingeschätzt'}`
+    case 'aufnehmen': return b.draussen ? `Notfall draußen${b.ort ? `, ${txt(b.ort)}` : ''}` : e.lage === 'abgelaufen' ? 'Aufnahme' : `Aufgenommen, ${stufeText((b.stufe || '') as never) || 'noch nicht eingeschätzt'}`
     case 'einschaetzen': return b.stufe ? `Eingeschätzt: ${stufeText(b.stufe as never)}` : 'Einschätzung'
     case 'nachgesehen': return 'Nachgesehen, unverändert'
     case 'notiz': return b.text ? `Notiz: ${txt(b.text)}` : 'Notiz'
     case 'beenden': return b.verbleib ? `Beendet: ${verbleibInfo(b.verbleib)?.name ?? ''}` : 'Beendet'
     case 'angaben': return 'Angaben geändert'
+    case 'weg': return WEG.find(w => w.id === b.zeit)?.name ?? 'Zeit vom Weg'
+    case 'angekommen': return 'Angekommen'
+    case 'zeit-berichtigen': return b.zeit ? `Zeit berichtigt: ${WEG.find(w => w.id === b.zeit)?.name ?? ''}${b.um ? `, ${uhrzeitBerlin(zeitMs(b.um) ?? 0)}` : ' entfernt'}` : 'Zeit berichtigt'
+    case 'ort-trupp': return 'Ort und Trupp geändert'
   }
 }
 
-const FELD: [string, string][] = [['kennzeichen', 'Kennzeichen'], ['vorname', 'Vorname'], ['name', 'Nachname'], ['initialen', 'Initialen'], ['beschwerde', 'Beschwerde'], ['verbleib_an', 'An wen'], ['verbleib_text', 'Bemerkung'], ['text', 'Notiz']]
+const FELD: [string, string][] = [['kennzeichen', 'Kennzeichen'], ['vorname', 'Vorname'], ['name', 'Nachname'], ['initialen', 'Initialen'], ['beschwerde', 'Beschwerde'], ['verbleib_an', 'An wen'], ['verbleib_text', 'Bemerkung'], ['text', 'Notiz'], ['ort', 'Ort'], ['ort_genau', 'Genauer']]
 /** Der ganze Inhalt zum Abschreiben, wenn der Server etwas nicht nimmt; mit Namen, erst nach „Ansehen“ */
 export function inhalt(e: Eintrag): { name: string; wert: string }[] {
   const b = e.body, aus: { name: string; wert: string }[] = []

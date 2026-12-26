@@ -13,7 +13,7 @@ import { KopfZahlen } from '../einsaetze/tiefe'
 import { EZA_CSS } from '../einsaetze/stil'
 import { san } from './api'
 import { SCHIRM_ALT_MS, SCHIRM_TAKT_MS, serverZeit, spalten, type SchirmAntwort } from './patient'
-import { FallKachel, LeereKachel, PT_CSS } from './patientTeile'
+import { FallKachel, FallZeile, LeereKachel, PT_CSS } from './patientTeile'
 import { SD_CSS } from './teile'
 
 const SPEICHER = 'responda_sanitaet_schirm'
@@ -44,6 +44,13 @@ const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + `
 .sdb-flaeche{ display: grid; gap: 26px 22px; align-items: start; }
 .sdb-orte{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 26px 22px; align-items: start; min-width: 0; }
 @media (max-width: 759px){ .sdb-flaeche{ grid-template-columns: minmax(0, 1fr) !important; } }
+/* Wer noch draußen ist: oben über die ganze Breite, damit in der Stelle alle sehen, wer gleich kommt */
+.sdb-kommt{ zoom: var(--gross, 1); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; margin: 0 0 24px; padding: 16px; border-radius: 18px; background: var(--eza-papier); box-shadow: inset 0 1px 3px rgba(var(--eza-sf), 0.10); }
+.sdb-kommt h2{ grid-column: 1 / -1; margin: 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lbf-akzent); }
+.sdb-kommt h2 i{ margin-left: 8px; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--eza-text-2); }
+.sdb-kommt .sd-fz{ height: 100%; }
+.sdb .bv-pfeil{ display: none; }
+.sdb .dicht .sdb-kommt{ gap: 8px; padding: 10px; margin-bottom: 14px; }
 .sdb-spalte{ min-width: 0; }
 .sdb-spalte > h2{ margin: 0 2px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lbf-akzent); overflow-wrap: anywhere; }
 .sdb-spalte > h2 i{ margin-left: 8px; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--eza-text-2); }
@@ -246,12 +253,18 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
   return (
     <Seite titel={t.stelle.name} unter={d.name === 'Bildschirm' ? 'Bildschirm der Stelle' : d.name} statisch
       rechts={<Uhr versatz={versatz} unten={`Stand ${seit}, Dienst bis ${t.stelle.bis}`} />}
-      reiter={<KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }, { wert: String(t.jetztFaellig.length), name: 'Fällig' }]} />}>
+      reiter={<KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }, { wert: String(t.jetztFaellig.length), name: 'Fällig' }, { wert: String(t.zahlen.draussen), name: 'Draußen' }]} />}>
       {alt && <p className="sd-band" role="alert" style={{ flex: 'none' }}><b>Keine Verbindung seit {seit}.</b> Das ist ein alter Stand. Bitte am Patienten nachsehen.</p>}
       {t.hinweis && <p className="sd-band" style={{ flex: 'none' }}>{t.hinweis}</p>}
       {t.viele.ueber && <p className="sd-band" style={{ flex: 'none' }}><b>Viele zugleich.</b> {t.viele.text}</p>}
       {meldung && <p className="sd-band" role="alert" style={{ flex: 'none' }}>{meldung}</p>}
       <div className="sdb-rolle" ref={rolle} onScroll={zaehlen}>
+        {t.draussen.length > 0 && (
+          <section className="sdb-kommt" aria-label="Draußen">
+            <h2>Draußen<i>{t.draussen.length}, noch nicht hier</i></h2>
+            {t.draussen.map(z => <div key={z.id} className="sd-reihe" data-patient><FallZeile z={z} /></div>)}
+          </section>
+        )}
         <div className="sdb-flaeche" style={{ gridTemplateColumns: `minmax(250px, 1.15fr) minmax(0, ${Math.max(1, Math.min(4, orte.length))}fr)` }}>
           <section className="sdb-spalte" aria-label="Wartebereich">
             <h2>{warten.titel}<i>{warten.zusatz}</i></h2>

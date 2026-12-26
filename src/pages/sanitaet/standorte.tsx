@@ -5,6 +5,7 @@ import { LAENGEN, type Platz } from '../../lib/sanitaet/typen'
 import { Abschnitt, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
 import { Buendel, BuendelZeile, EndeWege, PlusWeg, ZeilenIcon } from '../einsaetze/tiefe'
 import { plaetzeFuerServer, plaetzeText, type Standort } from './einrichten'
+import { orteAusText } from './patient'
 import { san } from './api'
 import { PlaetzeFeld } from './plaetze'
 import { Laedt, Stoerung, Sym, useLaden, useTun, Veraltet, type SdProps } from './teile'
@@ -42,6 +43,7 @@ export function StandortSeite(p: SdProps & { id: string }) {
 export function StandortForm({ s, orgName, zurueck, melden, neuLaden }: SdProps & { s: Standort | null; neuLaden?: () => Promise<void> }) {
   const [name, setName] = useState(s?.name ?? '')
   const [plaetze, setPlaetze] = useState<Platz[]>(s?.plaetze ?? [])
+  const [orte, setOrte] = useState((s?.orte ?? []).join('\n'))
   const [fehler, setFehler] = useState<{ feld: string; text: string } | null>(null)
   const [laeuft, setLaeuft] = useState(false)
   const { tun, laeuft: amArchiv } = useTun(melden)
@@ -50,11 +52,11 @@ export function StandortForm({ s, orgName, zurueck, melden, neuLaden }: SdProps 
     if (laeuft) return
     if (!name.trim()) { setFehler({ feld: 'name', text: 'Bitte dem Standort einen Namen geben.' }); melden('Bitte dem Standort einen Namen geben.', true); return }
     setLaeuft(true)
-    const r = await san<{ standort: Standort }>('POST', 'standorte', { ...(s ? { id: s.id, version: s.version } : {}), name, plaetze: plaetzeFuerServer(plaetze) })
+    const r = await san<{ standort: Standort }>('POST', 'standorte', { ...(s ? { id: s.id, version: s.version } : {}), name, plaetze: plaetzeFuerServer(plaetze), orte: orteAusText(orte) })
     setLaeuft(false)
     if (r.ok === true) { melden(s ? 'Standort gespeichert.' : 'Standort angelegt.'); zurueck(); return }
     if (r.grund === 'netz') { melden('Keine Verbindung. Bitte ansehen, ob es angekommen ist, und sonst noch einmal versuchen.', true); return }
-    setFehler({ feld: r.grund === 'version' ? 'version' : r.grund.startsWith('name') ? 'name' : 'plaetze', text: r.text })
+    setFehler({ feld: r.grund === 'version' ? 'version' : r.grund.startsWith('name') ? 'name' : r.grund === 'orte' ? 'orte' : 'plaetze', text: r.text })
     melden(r.text, true)
   }
   async function archivieren() {
@@ -73,6 +75,9 @@ export function StandortForm({ s, orgName, zurueck, melden, neuLaden }: SdProps 
       {fehler?.feld === 'plaetze' && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
       <PlaetzeFeld plaetze={plaetze} onChange={x => { setPlaetze(x); setFehler(null) }} />
       <Hinweis>Die Plätze werden beim Eröffnen kopiert. Änderungen hier gelten ab der nächsten Behandlungsstelle.</Hinweis>
+      <Abschnitt titel="Orte draußen" rechts={orteAusText(orte).length || undefined} />
+      <Feld label="Ein Ort je Zeile" zusatz="optional" erst fehler={fehler?.feld === 'orte' ? fehler.text : undefined}><textarea className="bv-eingabe" style={{ minHeight: 120 }} value={orte} onChange={e => { setOrte(e.target.value); setFehler(null) }} placeholder={'Bühne 1\nBühne 2\nEingang Nord'} /></Feld>
+      <Hinweis>Stehen bei „Notfall draußen“ zum Antippen bereit, auch in einer schon laufenden Behandlungsstelle. Ein anderer Ort lässt sich dort immer eintippen.</Hinweis>
       {s && <EndeWege><button type="button" className={s.archiviert ? undefined : 'aus'} disabled={!!amArchiv} onClick={() => { void archivieren() }}>{s.archiviert ? 'Wieder zur Wahl stellen' : 'Archivieren'}</button></EndeWege>}
     </Seite>
   )

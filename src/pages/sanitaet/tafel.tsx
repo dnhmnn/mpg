@@ -4,9 +4,9 @@
 import { Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { AbKopf, KopfZahlen, PlusWeg, Werkzeug, Werkzeuge } from '../einsaetze/tiefe'
 import { uhrzeitBerlin } from '../../lib/einsatzdoku/zeit'
-import type { TafelZeile } from '../../lib/sanitaet/anzeige'
+import type { TafelHalt, TafelZeile } from '../../lib/sanitaet/anzeige'
 import { dienstTitel } from './einrichten'
-import { bereichText, fallTitel, ohnePlatzAlle, platzVon, serverZeit, wartende } from './patient'
+import { bereichText, fallTitel, ohnePlatzAlle, platzVon, serverZeit, wartende, wegText } from './patient'
 import { FallKachel, FallZeile, LeereKachel } from './patientTeile'
 import { TafelAlt, useTafel, WartetBand } from './netz'
 import { Laedt, Stoerung, Sym, useSchritt, type SdProps } from './teile'
@@ -26,7 +26,7 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
     <Seite titel={stelle.name} unter={`${dienstTitel(einsatz)}${einsatz.nummer ? ` · Nr. ${einsatz.nummer}` : ''}`} zurueck={zurueck}
       rechts={aufnehmen ? <button type="button" className="bv-rund hell" aria-label="Patient aufnehmen" onClick={() => oeffne('aufnahme', s)}><Icon n="personplus" /></button> : undefined}
       reiter={<>
-        <KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }]} />
+        <KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.draussen), name: 'Draußen' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }]} />
         <div className="sd-kopfzeile"><b>{stelle.status === 'offen' ? `Dienst bis ${t.stelle.bis}` : 'Beendet'}</b> · Stand {uhrzeitBerlin(serverZeit(d, Date.now()))} Uhr</div>
       </>}>
       <div className="sd-tafel">
@@ -36,8 +36,12 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
           {t.hinweis && <p className="sd-band" role="status">{t.hinweis}</p>}
           {t.viele.ueber && <p className="sd-band" role="status"><b>Viele zugleich.</b> {t.viele.text}</p>}
           {!zugang.namen && <p className="sd-band">Du siehst die Tafel. Patienten öffnen kann, wer im Dienst ist. <button type="button" className="sd-verweis" onClick={() => oeffne('dienst', { id: einsatz.id })}>Dienstliste</button></p>}
-          {aufnehmen && <button type="button" className="eza-vor sd-auf-knopf" onClick={() => oeffne('aufnahme', s)}><Icon n="personplus" />Patient aufnehmen</button>}
+          {aufnehmen && <div className="dr-zwei">
+            <button type="button" className="eza-vor" onClick={() => oeffne('aufnahme', s)}><Icon n="personplus" />Patient aufnehmen</button>
+            <button type="button" className="eza-klein" onClick={() => oeffne('draussen', s)}><Sym n="ort" />Notfall draußen</button>
+          </div>}
           {t.jetztFaellig.length > 0 && <><AbKopf titel="Jetzt fällig" zahl={t.jetztFaellig.length} />{zeilen(t.jetztFaellig, true)}</>}
+          {t.draussen.length > 0 && <><AbKopf titel="Draußen" zahl={`${t.draussen.length}, noch nicht hier`} />{zeilen(t.draussen)}</>}
           <AbKopf titel="Wartebereich" zahl={warten.length ? `${warten.length}, nach Stufe und Wartezeit` : undefined} />
           {warten.length ? zeilen(warten, false, z => z.platz) : <div className="bv-notiz"><p>Niemand wartet.</p></div>}
         </section>
@@ -85,17 +89,34 @@ export function PlatzSeite(p: SdProps & { stelleId: string; platzId: string }) {
     const r = await schritt(z.id, 'platz', { platz_id: platzId, version: z.version }, `${fallTitel(z)}: jetzt ${platz?.name}.`)
     if (r?.ok) zurueck()
   }
+  // Freihalten nimmt niemandem etwas weg, deshalb ohne Rückfrage; mit Netz, damit es alle sehen
+  const draussen = d.tafel.draussen.filter(z => z.id !== platz?.halt?.id)
+  async function freihalten(z: TafelZeile) {
+    const r = await schritt(z.id, 'freihalten', { platz_id: platzId }, `${platz?.name} ist für Nr. ${z.nummer} freigehalten.`)
+    if (r?.ok) zurueck()
+  }
+  async function nichtMehr(h: TafelHalt) {
+    const r = await schritt(h.id, 'freihalten', { platz_id: '' }, `${platz?.name} ist nicht mehr freigehalten.`)
+    if (r?.ok) zurueck()
+  }
   return (
     <Seite titel={platz?.name || 'Platz'} unter={d.stelle.name} zurueck={zurueck}>
       <TafelAlt d={d} alt={alt} g={g} />
       {!platz ? <Hinweis oben>Diesen Platz gibt es nicht mehr.</Hinweis> : !platz.frei ? (
         <div className="bv-notiz"><b>{platz.gesperrt ? 'Gesperrt' : 'Inzwischen belegt'}</b><p>{platz.gesperrt ? 'Freigeben geht unter „Ende und Plätze“.' : `Hier ist jetzt ${platz.faelle.map(fallTitel).join(', ')}.`}</p></div>
       ) : <>
+        {platz.halt && <div className="bv-notiz"><b>Freigehalten für Nr. {platz.halt.nummer}</b><p>{wegText(platz.halt)}. Belegen geht trotzdem.</p>
+          {!alt && <p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} disabled={!!laeuft} onClick={() => { void nichtMehr(platz.halt!) }}>Nicht mehr freihalten</button></p>}</div>}
         <PlusWeg sym={<Icon n="personplus" />} text="Neuen Patienten hier aufnehmen" onClick={() => ersetze('aufnahme', { s: stelleId, p: platzId })} />
+        {alt || !draussen.length ? null : <>
+          <AbKopf titel="Freihalten für" zahl="kommt von draußen" />
+          <div className="sd-reihe">{draussen.map(z => <FallZeile key={z.id} z={z} disabled={!!laeuft} onClick={() => { void freihalten(z) }} />)}</div>
+        </>}
         <AbKopf titel="Wer schon da ist" zahl={liste.length || undefined} />
         {liste.length ? <div className="sd-reihe">{liste.map(z => <FallZeile key={z.id} z={z} rechts={alt ? '' : 'Hierher'} disabled={!!laeuft || alt} onClick={() => { void hinlegen(z) }} />)}</div>
           : <div className="bv-notiz"><p>Alle, die da sind, haben schon einen Platz.</p></div>}
         {alt && liste.length > 0 && <Hinweis>Einen Platz zuweisen geht nur mit Netz: Sonst liegen zwei auf derselben Liege. Neu aufnehmen geht.</Hinweis>}
+        {!alt && draussen.length > 0 && <Hinweis>Freihalten ist ein Vermerk, keine Sperre: Wer den Platz dringender braucht, kann ihn trotzdem belegen.</Hinweis>}
         <Hinweis>Der Stand ändert sich dadurch nicht: Wer wartet, wartet weiter, bis „In Behandlung“ gewählt ist.</Hinweis>
       </>}
     </Seite>

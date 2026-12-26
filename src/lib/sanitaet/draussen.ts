@@ -59,7 +59,7 @@ export function beginnen(o: {
   if (a.ok === false) return a
   const p = ortPruefen(body, {})
   if (p.ok === false) return p
-  const t = truppAuswahl(body.trupp, o.dienst, [], false, a.setzen.am)
+  const t = truppAuswahl(body.trupp, o.dienst, [], false, jetzt)
   if (t.ok === false) return t
   return {
     ok: true,

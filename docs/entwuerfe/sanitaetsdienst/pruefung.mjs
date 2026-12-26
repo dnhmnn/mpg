@@ -383,6 +383,67 @@ await sch(F9, 'beenden', { verbleib: 'gegangen', version: 1 }); r = await p(`fae
 T('Alter Einsatz: kein zweiter', r.s === 200 && lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3, r)
 r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
 
+// ── Notfall draußen (Owner, 26.12.2026) ──
+{
+  const E3 = await einsatz(A, 'SAN-26-0003'), S3 = V(), S4 = V(), uhr = (x) => new Date(String(x).replace(' ', 'T')).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
+  r = await p('standorte', { id: SO.id, name: 'Marktplatz', plaetze: PL, orte: ['Bühne 2', ' Eingang  Nord '], version: 1 }, 'fuehrung'); T('Orte am Standort', r.s === 200 && r.d.standort.orte.join() === 'Bühne 2,Eingang Nord', r)
+  r = await p('standorte', { id: SO.id, name: 'Marktplatz', plaetze: PL, version: 2 }, 'fuehrung'); T('… bleiben, wenn die Anfrage keine nennt', r.s === 200 && r.d.standort.orte.length === 2, r)
+  r = await p('standorte', { id: SO.id, name: 'Marktplatz', plaetze: PL, orte: ['A', 'a'], version: 3 }, 'fuehrung'); T('… doppelte nicht', r.s === 400 && r.g === 'orte', r)
+  r = await p('stellen', { id: S3, einsatz_id: E3, name: 'UHS Marktplatz', bis: zeit(300), standort_id: SO.id }, 'fuehrung'); const plaetze = r.d.stelle.plaetze
+  r = await p('stellen', { id: S4, einsatz_id: E3, name: 'UHS Festwiese', bis: zeit(300), plaetze: PL }, 'fuehrung'); T('Zwei Stellen in einem Dienst', r.s === 200, r)
+  for (const k of ['h1', 'h4']) await p('dienstliste/eintragen', { einsatz_id: E3, user_id: P[k].id }, 'fuehrung')
+  const N = V(), am = zeit(-20), B0 = { id: N, draussen: 'los', am, ort: 'Bühne 2', ort_genau: 'links', trupp: [P.h1.id, P.h4.id, P.fremd.id] }
+  r = await p(`stellen/${S3}/faelle`, { ...B0, id: V(), draussen: 'quatsch' }, 'h1'); T('Beginn unbekannt', r.s === 400 && r.g === 'draussen', r)
+  r = await p(`stellen/${S3}/faelle`, B0, 'h2'); T('Beginnen nur aus der Dienstliste', r.s === 403, r)
+  r = await p(`stellen/${S3}/faelle`, B0, 'h1'); T('Notfall draußen begonnen', r.s === 200 && r.d.fall.nummer === 1 && r.d.fall.stand === 'draussen' && r.d.fall.stufe === '' && r.d.fall.trupp.map((x) => x.name).join() === 'Anna Beispiel,Dana Beispiel' && r.d.fall.los_am.slice(0, 19) === am.slice(0, 19), r)
+  r = await p(`stellen/${S3}/faelle`, B0, 'h1'); T('… noch einmal: bereits', r.s === 200 && r.d.bereits === true && lesen('SELECT count(*) n FROM sanitaet_faelle WHERE einsatz_id=?', E3)[0].n === 1, r)
+  r = await p(`stellen/${S4}/faelle`, { id: V(), beschwerde: 'Schnitt' }, 'h1'); T('Nummern zählen im ganzen Dienst', r.s === 200 && r.d.fall.nummer === 2, r)
+  const zugleich = await Promise.all([S3, S4, S3, S4].map((x, i) => p(`stellen/${x}/faelle`, i % 2 ? { id: V() } : { id: V(), draussen: 'patient' }, 'h1'))); T('… auch gleichzeitig in zwei Stellen', zugleich.every((x) => x.s === 200) && zugleich.map((x) => x.d.fall.nummer).sort().join() === '3,4,5,6', zugleich.find((x) => x.s !== 200))
+  r = await g(`stellen/${S3}/tafel`, 'h4'); T('Tafel: draußen mit Ort und Trupp, nichts fällig', r.s === 200 && r.d.tafel.zahlen.draussen === 3 && r.d.tafel.zahlen.anwesend === 0 && r.d.tafel.draussen.some((z) => z.weg.ort === 'Bühne 2' && z.weg.trupp === 'Anna B., Dana B.') && r.d.tafel.jetztFaellig.length === 0 && r.d.vor_ort.orte.length === 2 && r.d.vor_ort.dienst.length === 2, r)
+  r = await sch(N, 'weg', { zeit: 'patient', am: zeit(-16), vorgang: V() }, 'h4'); T('Beim Patienten', r.s === 200 && r.d.fall.patient_am !== '' && r.d.fall.version === 2, r)
+  r = await sch(N, 'weg', { zeit: 'patient', vorgang: V() }, 'h1'); T('… zweites Gerät: steht schon da', r.s === 409 && r.g === 'gleich', r)
+  r = await sch(N, 'stand', { stand: 'behandlung', version: 2 }, 'h1'); T('Stand erst nach der Ankunft', r.s === 409 && r.g === 'noch_draussen', r)
+  r = await sch(N, 'einschaetzen', { stufe: 'orange', version: 2 }, 'h4'); T('Einschätzen draußen', r.s === 200 && r.d.fall.stufe === 'orange' && r.d.fall.stand === 'draussen', r)
+  r = await g(`faelle/${N}/doku`, 'h4'); T('Protokoll beginnt draußen, Zeiten vorbelegt', r.s === 200 && r.d.werte.zeit_uebernahme === uhr(am) && r.d.werte.zeit_ankunft_patient === uhr(zeile(N).patient_am) && !r.d.werte.zeit_abfahrt, r); const W3 = r.d.werte
+  r = await p(`faelle/${N}/doku`, { werte: { ...W3, diagnose: 'Kreislauf' }, version: 0 }, 'h4'); T('… und wird draußen gespeichert', r.s === 200, r)
+  r = await sch(N, 'zeit-berichtigen', { zeit: 'patient', um: zeit(-14), version: zeile(N).version }, 'h1'); T('Zeit berichtigt, das Protokoll zieht mit', r.s === 200 && JSON.parse(lesen('SELECT werte FROM sanitaet_dokus WHERE fall_id=?', N)[0].werte).zeit_ankunft_patient === uhr(zeile(N).patient_am) && lesen('SELECT version FROM sanitaet_dokus WHERE fall_id=?', N)[0].version === 2, r)
+  T('… im Verlauf stehen beide', lesen("SELECT von, nach FROM sanitaet_verlauf WHERE fall_id=? AND art='zeit_berichtigt'", N).every((x) => /^\d\d:\d\d$/.test(x.von) && x.von !== x.nach))
+  r = await sch(N, 'zeit-berichtigen', { zeit: 'patient', um: zeit(-40), version: zeile(N).version }, 'h1'); T('… nie vor dem Losgehen', r.s === 400 && r.g === 'um', r)
+  r = await sch(N, 'ort-trupp', { ort: 'Eingang Nord', trupp: [P.h4.id], version: zeile(N).version }, 'h1'); T('Ort und Trupp geändert', r.s === 200 && r.d.fall.ort === 'Eingang Nord' && r.d.fall.trupp.length === 1, r)
+  r = await p('dienstliste/austragen', { id: lesen('SELECT id FROM sanitaet_dienstliste WHERE einsatz_id=? AND user_id=?', E3, P.h4.id)[0].id, art: 'normal' }, 'h4'); T('Austragen erst nach der Ankunft', r.s === 409 && r.g === 'uebergabe', r)
+  r = await sch(N, 'freihalten', { platz_id: plaetze[1].id, vorgang: V() }, 'h1'); T('Liege freigehalten', r.s === 200 && r.d.fall.halt_platz_id === plaetze[1].id, r)
+  r = await sch(zugleich.find((x) => x.d.fall.stand === 'draussen').d.fall.id, 'freihalten', { platz_id: plaetze[1].id }, 'h1'); T('… nur für einen', r.s === 409 && r.g === 'platz_gehalten', r)
+  r = await g(`stellen/${S3}/tafel`, 'h1'); T('Tafel: 2 frei, 1 freigehalten', r.d.tafel.zahlen.frei === 2 && r.d.tafel.zahlen.gehalten === 1 && r.d.tafel.bereiche[0].plaetze[1].halt.nummer === 1, r)
+  r = await sch(N, 'weg', { zeit: 'unterwegs', am: zeit(-7), vorgang: V() }, 'h4'); T('Unterwegs', r.s === 200 && r.d.fall.unterwegs_am !== '', r)
+  r = await g(`faelle/${N}`, 'h4'); T('Andere Behandlungsstelle mit freien Plätzen', r.s === 200 && r.d.andere_stellen.length === 1 && r.d.andere_stellen[0].name === 'UHS Festwiese' && r.d.andere_stellen[0].frei === 3, r)
+  r = await sch(N, 'stelle', { stelle_id: SID, version: zeile(N).version }, 'h4'); T('Nicht in einen anderen Dienst', r.s === 400 && r.g === 'stelle', r)
+  const wv = V(), wb = { stelle_id: S4, version: zeile(N).version, vorgang: wv }
+  r = await sch(N, 'stelle', wb, 'h4'); T('Wechsel: Nummer bleibt, Platz nicht mehr freigehalten', r.s === 200 && r.d.fall.stelle_id === S4 && r.d.fall.nummer === 1 && r.d.fall.halt_platz_id === '', r)
+  r = await g(`faelle/${N}`, 'h4'); T('… und zurück ginge es auch', r.s === 200 && r.d.andere_stellen[0].id === S3 && r.d.vor_ort.dienst.length === 2, r)
+  r = await sch(N, 'stelle', wb, 'h4'); T('… Wiederholung nach dem Wechsel zählt einmal', r.s === 200 && r.d.bereits === true && lesen("SELECT count(*) n FROM sanitaet_verlauf WHERE fall_id=? AND art='stelle_gewechselt'", N)[0].n === 1, r)
+  r = await p(`stellen/${S3}/faelle`, B0, 'h1'); T('… auch der Beginn von vorhin', r.s === 200 && r.d.bereits === true && r.d.fall.stelle_id === S4, r)
+  r = await g(`stellen/${S4}/tafel`, 'h1'); T('Drüben unter „Draußen“', r.d.tafel.draussen.some((z) => z.id === N && z.weg.schritt === 'unterwegs'), r)
+  const pl4 = r.d.tafel.bereiche[0].plaetze
+  r = await sch(N, 'angekommen', { platz_id: pl4[0].id, vorgang: V() }, 'h1'); T('Angekommen auf Liege 1', r.s === 200 && r.d.fall.stand === 'wartet' && r.d.fall.platz_id === pl4[0].id && r.d.fall.angekommen_am !== '', r)
+  r = await sch(N, 'angekommen', { am: zeit(-3), vorgang: V() }, 'h4'); T('… später noch einmal gemeldet: nur im Verlauf', r.s === 200 && r.d.fall.platz_id === pl4[0].id && r.d.fall.version === zeile(N).version && r.d.vorher === zeile(N).version, r)
+  r = await sch(N, 'beenden', { verbleib: 'rettungsdienst', version: zeile(N).version }, 'h1'); T('Übergeben', r.s === 200, r)
+  await sch(N, 'uebernehmen', { version: zeile(N).version }, 'h4'); const dv = lesen('SELECT version FROM sanitaet_dokus WHERE fall_id=?', N)[0].version
+  r = await p(`faelle/${N}/abschliessen`, { version: dv, signature: sig, vorgang: V() }, 'h4'); T('Abgeschlossen', r.s === 200, r)
+  const pr = (await j('GET', `/api/collections/patients/records/${r.d.protokoll_id}`, null, su)).d.payload
+  T('Ein Protokoll, alle Zeiten, ohne Lücke', pr.zeit_uebernahme === uhr(am) && pr.zeit_ankunft_patient === uhr(zeile(N).patient_am) && pr.zeit_abfahrt === uhr(zeile(N).unterwegs_am) && pr.zeit_uebergabe === uhr(zeile(N).beendet_am) && pr.sanitaetsdienst.draussen.ort === 'Eingang Nord' && pr.sanitaetsdienst.draussen.trupp.join() === 'Dana Beispiel', { s: 0, x: JSON.stringify(pr).slice(0, 900) })
+  // Vor Ort versorgt, ohne je hier gewesen zu sein; solange jemand draußen ist, bleibt die Stelle offen
+  r = await p(`stellen/${S3}/beenden`, {}, 'fuehrung'); T('Stelle beenden: noch jemand draußen', r.s === 409 && r.g === 'anwesend' && /draußen/.test(r.x), r)
+  for (const x of zugleich.filter((y) => y.d.fall.stand === 'draussen')) { r = await sch(x.d.fall.id, 'beenden', { verbleib: 'entlassen', version: 1 }, 'h1'); T('Vor Ort versorgt', r.s === 200 && r.d.fall.stand === 'beendet', r) }
+  r = await p(`stellen/${S3}/beenden`, {}, 'fuehrung'); T('… dann geht es', r.s === 200, r)
+  // Fassung vor „Notfall draußen“: erst das Skript, dann geht es weiter
+  const c = (await j('GET', '/api/collections/sanitaet_faelle', null, su)).d
+  await j('PATCH', '/api/collections/sanitaet_faelle', { fields: c.fields.filter((f) => f.name !== 'los_am').map((f) => (f.name === 'stand' ? { ...f, values: f.values.filter((x) => x !== 'draussen') } : f)) }, su)
+  r = await g('uebersicht', 'h1'); T('Alte Sammlung: nicht eingerichtet', r.s === 503 && r.g === 'nicht_eingerichtet', r)
+  s = skript('anwenden'); T('Skript ergänzt Feld und Auswahl', /los_am/.test(s) && /stand um draussen/.test(s) && !/ACHTUNG/.test(s), { s: 0, x: s })
+  s = skript('anwenden'); T('… danach nichts mehr zu tun', !/GEÄNDERT/.test(s) && !/ACHTUNG/.test(s), { s: 0, x: s })
+  r = await g('uebersicht', 'h1'); T('… und es läuft', r.s === 200, r)
+}
+
 // ── Viele Fälle: Zeiten (nur Anzeige) ──
 {
   const d = db(), sp = d.prepare('PRAGMA table_info(sanitaet_faelle)').all().map((c) => c.name), alt = d.prepare('SELECT * FROM sanitaet_faelle WHERE id=?').get(F10)

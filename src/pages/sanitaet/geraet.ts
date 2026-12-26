@@ -15,7 +15,7 @@ import { TRESOR_SANITAET, TRESOR_STAENDE, type Speicher } from '../../lib/tresor
 import type { Antwort, Fehler, Leitung } from './api'
 import type { Uebersicht } from './einrichten'
 import {
-  anwenden, eintragNeu, eintragPruefen, fallWeiter, fassungNachziehen, feldStreit, nochNichtDa, nurGeaendert, offen, OHNE_NETZ, rohEinsetzen, sendung, STAND_FRIST_MS, standAmServer, stummel, tafelWeiter,
+  anwenden, eintragNeu, eintragPruefen, fallWeiter, fassungNachziehen, davorVon, feldStreit, nochNichtDa, nurGeaendert, offen, OHNE_NETZ, rohEinsetzen, sendung, STAND_FRIST_MS, standAmServer, stelleFuer, stummel, tafelWeiter,
   wartend, wartetAufAufnahme, zumFall, zuAlt, type Art, type Eintrag, type Kontext,
 } from './ohneNetz'
 import { werText, type FallAntwort, type FallVoll, type TafelAntwort } from './patient'
@@ -152,6 +152,14 @@ export class Geraet {
   /** Eine Antwort zu einem Fall: die volle (Seite des Patienten) oder nur der Fall nach einem Schritt */
   fallMerken(f: FallVoll, voll?: FallAntwort) {
     if (voll) this.faelle.set(f.id, voll)
+    // Kommt er in eine andere Behandlungsstelle, steht er nur noch dort
+    else if ((this.faelle.get(f.id)?.stelle.id ?? f.stelle_id) !== f.stelle_id) this.faelle.delete(f.id)
+    for (const [id, x] of this.staende) {
+      if (id === f.stelle_id || !x.geraet?.faelle.some(y => y.id === f.id)) continue
+      const neu = { ...x, geraet: { ...x.geraet, faelle: x.geraet.faelle.filter(y => y.id !== f.id) } }
+      this.staende.set(id, neu)
+      this.standSchreiben(id, neu)
+    }
     const d = this.roh(f.stelle_id)
     if (d?.geraet) {
       const neu = { ...d, geraet: { ...d.geraet, faelle: rohEinsetzen(d.geraet.faelle, f) } }
@@ -214,12 +222,17 @@ export class Geraet {
   offen() { return offen(this.liste()).length }
   /** Etwas zu diesem Patienten ist noch nicht am Server */
   wartetZu(fallId: string) { return wartend(this.liste()).some(e => e.fall_id === fallId) }
-  /** Die Aufnahme, solange sie noch nicht am Server ist */
-  aufnahme(fallId: string): Eintrag | null { return this.liste().find(e => e.fall_id === fallId && e.art === 'aufnehmen' && e.lage !== 'nummer') ?? null }
+  /** Die Aufnahme, solange sie noch nicht am Server ist, mit allen Angaben, die danach dazukamen */
+  aufnahme(fallId: string): Eintrag | null {
+    const e = this.liste().find(x => x.fall_id === fallId && x.art === 'aufnehmen' && x.lage !== 'nummer')
+    if (!e) return null
+    const dazu = wartend(this.liste()).filter(x => x.fall_id === fallId && x.art === 'angaben')
+    return dazu.length ? { ...e, body: Object.assign({}, e.body, ...dazu.map(x => x.body)) } : e
+  }
   /** Ähnliche Patienten nach dem Stand des Geräts (ohne Netz fragt niemand den Server) */
   aehnlich(stelleId: string, body: Record<string, unknown>): Aehnlich[] {
     const d = this.roh(stelleId)
-    return d?.geraet ? aehnlicheFaelle(body as Partial<SanFall>, anwenden(d.stelle, d.geraet.faelle, this.liste(), this.wer, this.serverJetzt()), this.serverJetzt()) : []
+    return d?.geraet ? aehnlicheFaelle(body as Partial<SanFall>, anwenden(stelleFuer(d), d.geraet.faelle, this.liste(), this.wer, this.serverJetzt()), this.serverJetzt()) : []
   }
   protokolleSetzen(l: Geraet['protokolle']) { if (JSON.stringify(l) !== JSON.stringify(this.protokolle)) { this.protokolle = l; this.geaendert() } }
   /** „Jetzt übertragen“ */
@@ -235,7 +248,7 @@ export class Geraet {
     const k = Number(body.version) > 0 ? { ...bekannt, version: Number(body.version) } : bekannt
     let b = body, davor: Record<string, unknown> | undefined
     if (name === 'angaben') {
-      const wartendeAufnahme = this.liste().find(e => e.fall_id === fallId && e.art === 'aufnehmen' && e.lage === 'wartet')
+      const wartendeAufnahme = this.liste().find(e => e.fall_id === fallId && e.art === 'aufnehmen' && e.lage === 'wartet' && !e.body.draussen)
       // Noch gar nicht übertragen: Dann ändert sich einfach die Aufnahme selbst
       if (wartendeAufnahme) {
         const { version: _v, vorgang: _g, am: _a, ...felder } = body
@@ -247,6 +260,12 @@ export class Geraet {
       const n = nurGeaendert(body, f)
       if (!Object.keys(n.body).length) return JA
       b = n.body; davor = n.davor
+    }
+    // Der Platz bei der Ankunft braucht Netz; ein freigehaltener bleibt stehen, bis ihn jemand dorthin legt
+    if (name === 'angekommen') { const { platz_id: _p, ...rest } = body; b = rest }
+    if (name === 'zeit-berichtigen' || name === 'ort-trupp') {
+      const f = this.fall(fallId)?.fall ?? this.faelle.get(fallId)?.fall
+      if (f) davor = davorVon(name, body, f)
     }
     const e = eintragNeu(name as Art, vorgang, fallId, k, b, this.serverJetzt(), davor)
     return this.dazu(e, [...this.liste().filter(x => x.id !== e.id), e])
@@ -341,7 +360,7 @@ export class Geraet {
     }
     if (r.grund === 'version') {
       const f = r.d.fall as FallVoll | undefined
-      if (f && e.art === 'angaben' && !feldStreit(e, f)) { this.aendere(e.id, x => ({ ...x, version: f.version })); return 'nochmal' }
+      if (f && e.davor && !feldStreit(e, f)) { this.aendere(e.id, x => ({ ...x, version: f.version })); return 'nochmal' }
       if (f) this.fallMerken(f)
       this.aendere(e.id, x => ({ ...x, lage: 'braucht', text: 'Inzwischen hat jemand anderes diesen Patienten geändert.', jetzt: f ? { version: f.version, text: standAmServer(f) } : undefined }))
       return 'spaeter'
@@ -358,7 +377,7 @@ export class Geraet {
     if (e.art !== 'aufnehmen') l = l.filter(x => x.id !== e.id)
     else {
       // Die Nummer bleibt stehen, bis sie jemand aufs Bändchen geschrieben hat
-      l = l.map(x => (x.id === e.id ? { ...x, lage: 'nummer', nummer: d.fall.nummer, body: {}, gesendet: undefined } : x.fall_id === e.fall_id ? { ...x, nummer: d.fall.nummer } : x))
+      l = l.map(x => (x.id === e.id ? { ...x, lage: 'nummer', nummer: d.fall.nummer, body: e.body.draussen ? { draussen: e.body.draussen } : {}, gesendet: undefined } : x.fall_id === e.fall_id ? { ...x, nummer: d.fall.nummer } : x))
       // Während des Sendens oder nach einem ersten, stummen Versuch noch geändert: Das gehört hinterher
       const drin = d.bereits && e.gesendet ? JSON.parse(e.gesendet) as Record<string, unknown> : e.body
       const soll = jetzt?.body ?? e.body

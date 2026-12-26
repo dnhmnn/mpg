@@ -5,8 +5,8 @@
 //   bei jeder Anfrage selbst, was jemand darf; die Seiten zeigen nur, was er dazu sagt.
 // - Die Stufe setzt immer ein Mensch, Zielzeiten gibt Responda nicht vor, Responda alarmiert nie.
 // Seiten in der Adresse: ?seite=dienst&id=<Einsatz>, eintragen&id, eintrag&id&e=<Eintrag>, eroeffnen&id,
-// stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p),
-// nachtrag&s (vom Papier), papier&s, wartet (noch auf dem Gerät, geraet.ts), bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f. Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
+// stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p), draussen&s (Notfall draußen),
+// nachtrag&s (vom Papier), papier&s, wartet (noch auf dem Gerät, geraet.ts), bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f(&v=<Verbleib>). Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
 // Bildschirm (gekoppeltes Gerät, ohne Anmeldung): /sanitaetsdienst/bildschirm.
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -19,6 +19,7 @@ import { EZA_CSS } from './einsaetze/stil'
 import { AufnahmeSeite } from './sanitaet/aufnahme'
 import { BildschirmeSeite } from './sanitaet/bildschirme'
 import { DienstSeite, Eintragen, EintragSeite } from './sanitaet/dienst'
+import { BeginnenSeite, DR_CSS } from './sanitaet/draussen'
 import { AngabenSeite, BeendenSeite, FallSeite } from './sanitaet/fall'
 import { NETZ_CSS, WartetSeite } from './sanitaet/netz'
 import { PapierSeite } from './sanitaet/papier'
@@ -31,7 +32,7 @@ import { SD_CSS, type SdProps } from './sanitaet/teile'
 import { useGeraet } from './sanitaet/useGeraet'
 import { Ziele } from './sanitaet/ziele'
 
-const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + NETZ_CSS
+const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + DR_CSS + NETZ_CSS
 const MIT_LEISTE = ['eintragen', 'eroeffnen', 'standort', 'standort-neu', 'ziele', 'aufnahme', 'nachtrag', 'angaben', 'beenden']
 const scrollOben = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0 }
 
@@ -80,13 +81,14 @@ function Seiten({ wer, orgName }: { wer: SdProps['wer']; orgName: string }) {
     case 'tafel': inhalt = <TafelSeite key={s} {...p} stelleId={s} />; break
     case 'platz': inhalt = <PlatzSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
     case 'aufnahme': inhalt = <AufnahmeSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
+    case 'draussen': inhalt = <BeginnenSeite key={s} {...p} stelleId={s} />; break
     case 'nachtrag': inhalt = <AufnahmeSeite key={'papier' + s} {...p} stelleId={s} platzId="" papier />; break
     case 'papier': inhalt = <PapierSeite key={s} {...p} stelleId={s} />; break
     case 'wartet': inhalt = <WartetSeite {...p} />; break
     case 'bildschirme': inhalt = <BildschirmeSeite key={s} {...p} stelleId={s} />; break
     case 'fall': inhalt = <FallSeite key={f} {...p} fallId={f} />; break
     case 'angaben': inhalt = <AngabenSeite key={f} {...p} fallId={f} />; break
-    case 'beenden': inhalt = <BeendenSeite key={f} {...p} fallId={f} />; break
+    case 'beenden': inhalt = <BeendenSeite key={f} {...p} fallId={f} vorwahl={adr.get('v') || ''} />; break
     default: inhalt = <Start {...p} />
   }
   return (

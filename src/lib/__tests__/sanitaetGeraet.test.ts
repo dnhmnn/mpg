@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { berlinZuUtc, MINUTE, pbZeit, STUNDE, zeitMs } from '../einsatzdoku/zeit'
 import * as S from '../sanitaet/server'
 import { VERBLEIB } from '../sanitaet/verbleib'
-import type { SanFall, SanStelle, SanWerte, VerlaufEintrag, Wer } from '../sanitaet/typen'
+import type { ListenEintrag, SanFall, SanStelle, SanWerte, VerlaufEintrag, Wer } from '../sanitaet/typen'
 import type { Antwort } from '../../pages/sanitaet/api'
 import { aufraeumen, Geraet, type Senden } from '../../pages/sanitaet/geraet'
 import { aufnahmebogenHtml, uebersichtslisteHtml } from '../../pages/sanitaet/druck'
@@ -22,6 +22,8 @@ const STELLE: SanStelle = {
   plaetze: [{ id: L1, name: 'Liege 1', bereich: 'Zelt A', art: 'liege' }, { id: L2, name: 'Liege 2', bereich: 'Zelt A', art: 'liege' }],
 }
 type Weg = 'an' | 'aus' | 'stumm'
+const VOR_ORT = { orte: ['Bühne 2', 'Eingang Nord'], dienst: [ANNA, BEN] }
+const DIENST = VOR_ORT.dienst.map(p => ({ id: p.id, organization_id: 'o', einsatz_id: EI, user_id: p.id, name: p.name, rolle: 'helfer', status: 'aktiv', bestaetigt_von: 'x', bestaetigt_als: 'fuehrung' }) as unknown as ListenEintrag)
 
 /** Uhr, Server und Geräte. stumm: Der Server tut es, aber die Antwort kommt nie an. */
 function welt() {
@@ -35,7 +37,7 @@ function welt() {
   const tafel = (arbeiten = true) => ({
     stelle: { ...STELLE, standort_name: '', version: 1, offen: true, hinweis: '', eroeffnet_von: '', beendet_am: '' }, tafel: S.tafel(STELLE, faelle, WERTE, t),
     zugang: { tafel: true, namen: true, arbeiten, leiten: false, verwalten: false, aufsicht: false, nachlauf: [], nachlauf_mehr: 0, nachlauf_bis: '', grund: '', text: '' },
-    einsatz: { id: EI, nummer: 'SAN-1', stichwort: 'Stadtfest' }, jetzt: pbZeit(t), geraet: arbeiten ? { werte: WERTE, faelle: S.faelleFuerGeraet(ST, faelle) } : null,
+    einsatz: { id: EI, nummer: 'SAN-1', stichwort: 'Stadtfest' }, jetzt: pbZeit(t), geraet: arbeiten ? { werte: WERTE, faelle: S.faelleFuerGeraet(ST, faelle) } : null, vor_ort: arbeiten ? VOR_ORT : null,
   }) as unknown as TafelAntwort
   const fallAntwort = (fallId: string) => {
     const f = faelle.find(x => x.id === fallId)!
@@ -53,7 +55,7 @@ function welt() {
       const da = faelle.find(f => f.id === body.id)
       if (da) return ok({ fall: alsVoll(da), bereits: true })
       if (zu) return nein(403, 'beendet', 'Diese Behandlungsstelle ist beendet.')
-      const r = S.aufnehmen({ body, stelle: STELLE, faelle, wer, jetzt: t })
+      const r = body.draussen ? S.beginnen({ body, stelle: STELLE, dienst: DIENST, faelle, wer, jetzt: t }) : S.aufnehmen({ body, stelle: STELLE, faelle, wer, jetzt: t })
       if (r.ok === false) return nein(400, r.grund, r.fehler)
       const f = { ...r.setzen.fall, id: String(body.id), version: 1 } as SanFall
       faelle.push(f); verlauf.push({ ...r.setzen.verlauf, id: kennung(), fall_id: f.id })
@@ -64,12 +66,14 @@ function welt() {
     if (i < 0) return nein(404, 'nicht_gefunden')
     const f = faelle[i]
     if (verlauf.some(v => v.id === body.vorgang)) return ok({ fall: alsVoll(f), bereits: true })
-    const frei = ['nachgesehen', 'notiz'].includes(name) || (name === 'einschaetzen' && !!body.am)
+    const frei = ['nachgesehen', 'notiz', 'weg', 'angekommen', 'freihalten'].includes(name) || (name === 'einschaetzen' && !!body.am)
     if (!frei && body.version !== f.version) return nein(409, 'version', 'Inzwischen geändert.', { fall: alsVoll(f) })
     const r = name === 'einschaetzen' ? S.einschaetzen(f, body, wer, t) : name === 'nachgesehen' ? S.nachgesehen(f, body, wer, t) : name === 'notiz' ? S.notieren(f, body, wer, t) : name === 'beenden' ? S.beenden(f, body, wer, t)
+      : name === 'weg' ? S.zeitMelden(f, body, wer, t) : name === 'angekommen' ? S.angekommen(f, body, STELLE.plaetze, faelle, wer, t) : name === 'zeit-berichtigen' ? S.zeitBerichtigen(f, body, wer, t)
+      : name === 'ort-trupp' ? S.ortTruppAendern(f, body, DIENST, wer, t) : name === 'freihalten' ? S.freihalten(f, body, STELLE.plaetze, faelle, wer, t)
       : name === 'angaben' ? S.angabenAendern(f, body, wer, t) : S.standAendern(f, body.stand, wer, t)
     if (r.ok === false) return nein(400, r.grund, r.fehler)
-    faelle[i] = { ...f, ...r.setzen.fall, version: f.version! + (['notiz', 'nachgesehen'].includes(name) ? 0 : 1) }
+    faelle[i] = { ...f, ...r.setzen.fall, version: f.version! + (['notiz', 'nachgesehen'].includes(name) || (frei && !Object.keys(r.setzen.fall).length) ? 0 : 1) }
     verlauf.push({ ...r.setzen.verlauf, id: String(body.vorgang), fall_id: f.id })
     return ok({ fall: alsVoll(faelle[i]), bereits: false, vorher: f.version })
   }
@@ -324,6 +328,77 @@ describe('Übertragen', () => {
     expect(nurGeaendert(alles, f).body).toEqual({})
     expect(nurGeaendert({ ...alles, alter_geschaetzt: true }, f).body).toEqual({ alter_wert: '34', alter_einheit: 'jahre', alter_geschaetzt: true })
     expect(nurGeaendert({ ...alles, vorname: 'Erika' }, f)).toEqual({ body: { vorname: 'Erika', name: '', initialen: 'E. M.', unbekannt: false }, davor: { hat_name: false, initialen: 'E. M.', unbekannt: false } })
+  })
+})
+
+describe('Notfall draußen ohne Netz', () => {
+  const min = (m: number) => pbZeit(START + m * MINUTE)
+  it('vom Losgehen bis zur Ankunft und Übergabe: Alles kommt mit den Uhrzeiten von damals an', async () => {
+    const w = welt(), a = w.geraet(ANNA); await a.frisch(); a.netz.weg = 'aus'
+    const k = w.kennung(), s = (name: string, body: Record<string, unknown> = {}) => a.g.schrittSichern(k, name, w.kennung(), body)
+    expect(a.g.aufnahmeSichern(ST, k, { draussen: 'los', ort: '', ort_genau: '', trupp: [ANNA.id] })).toEqual({ ok: true })
+    expect(a.g.tafel(ST)!.tafel.draussen).toMatchObject([{ nummer: 0, weg: { schritt: 'los', seit: '14:00', ort: '', trupp: 'Anna B.' } }])
+    expect(a.g.tafel(ST)!.tafel.zahlen).toMatchObject({ anwesend: 0, draussen: 1 })
+    expect(s('ort-trupp', { ort: 'Bühne 2', ort_genau: 'links', version: 1 })).toEqual({ ok: true })
+    w.vor(4); expect(s('weg', { zeit: 'patient' })).toEqual({ ok: true })
+    expect(s('weg', { zeit: 'patient' })).toMatchObject({ ok: false, grund: 'gleich' })
+    s('einschaetzen', { stufe: 'orange' }); s('angaben', { vorname: 'Erika', name: 'Mustermann', beschwerde: 'Atemnot', version: 1 })
+    // Die Angaben ändern nicht den Beginn selbst, sondern warten für sich; der Name lässt sich trotzdem ansehen
+    expect([a.g.liste().map(e => e.art), a.g.aufnahme(k)!.body.name]).toEqual([['aufnehmen', 'ort-trupp', 'weg', 'einschaetzen', 'angaben'], 'Mustermann'])
+    w.vor(9); s('weg', { zeit: 'unterwegs' }); w.vor(3); s('angekommen', { platz_id: L1 })
+    const f = a.g.fall(k)!
+    expect(f.fall).toMatchObject({ stand: 'wartet', ort: 'Bühne 2', platz: '', von_draussen: true, los_am: min(0), patient_am: min(4), unterwegs_am: min(13), angekommen_am: min(16) })
+    expect(f.verlauf.map(v => v.art)).toEqual(['beginn_draussen', 'ort_trupp', 'weg', 'einschaetzung', 'angaben', 'weg', 'angekommen'])
+    w.vor(20); s('beenden', { verbleib: 'rettungsdienst', version: 1 }); w.vor(5)
+    a.netz.weg = 'an'; await a.g.uebertrage()
+    expect([a.g.wartet(), a.g.offen(), a.g.liste()]).toMatchObject([0, 0, [{ lage: 'nummer', nummer: 1, body: { draussen: 'los' } }]])
+    expect(w.faelle).toMatchObject([{ nummer: 1, stufe: 'orange', stand: 'beendet', verbleib: 'rettungsdienst', name: 'Mustermann', platz_id: '', los_am: min(0), patient_am: min(4), unterwegs_am: min(13), angekommen_am: min(16), beendet_am: min(36), trupp: [ANNA], ort: 'Bühne 2' }])
+  })
+  it('die Antwort ging jedes Mal verloren: ein Protokoll, jeder Schritt einmal', async () => {
+    const w = welt(), a = w.geraet(ANNA); await a.frisch(); a.netz.weg = 'aus'
+    const k = w.kennung(); a.g.aufnahmeSichern(ST, k, { draussen: 'patient', ort: 'Bühne 2', trupp: [] }); w.vor(5)
+    a.g.schrittSichern(k, 'weg', w.kennung(), { zeit: 'unterwegs' }); a.g.schrittSichern(k, 'ort-trupp', w.kennung(), { trupp: [ANNA.id, BEN.id], version: 1 }); w.vor(2); a.g.schrittSichern(k, 'angekommen', w.kennung(), {})
+    for (let i = 0; i < 6; i++) { a.netz.weg = 'stumm'; await a.g.uebertrage(); a.netz.weg = 'an'; await a.g.uebertrage() }
+    expect([w.faelle.length, w.verlauf.map(v => v.art), a.g.wartet() + a.g.offen()]).toEqual([1, ['beginn_draussen', 'weg', 'ort_trupp', 'angekommen'], 0])
+  })
+  it('zwei tippen: Der spätere Tipp verschiebt keine Zeit, ein anderer Ort wartet auf einen Menschen', async () => {
+    const w = welt(), a = w.geraet(ANNA), k = w.neu(BEN, { draussen: 'los', ort: 'Bühne 2' }), k2 = w.neu(BEN, { draussen: 'los' }); await a.frisch(); a.netz.weg = 'aus'; w.vor(4)
+    a.g.schrittSichern(k, 'weg', w.kennung(), { zeit: 'patient' }); a.g.schrittSichern(k, 'ort-trupp', w.kennung(), { ort: 'Eingang Nord', ort_genau: '', version: 1 })
+    a.g.schrittSichern(k2, 'ort-trupp', w.kennung(), { trupp: [ANNA.id], version: 1 })
+    w.server(BEN, k, 'weg', { zeit: 'patient', am: min(3) }); w.server(BEN, k, 'ort-trupp', { ort: 'Bühne 1' }); w.server(BEN, k2, 'ort-trupp', { ort: 'Bühne 1' })
+    w.vor(5); a.netz.weg = 'an'; await a.g.uebertrage()
+    // Verschiedene Felder am selben Patienten stören sich nicht
+    expect(w.faelle).toMatchObject([{ patient_am: min(3), ort: 'Bühne 1' }, { ort: 'Bühne 1', trupp: [ANNA] }])
+    expect(a.g.liste()).toMatchObject([{ art: 'ort-trupp', fall_id: k, lage: 'braucht' }])
+    a.g.trotzdem(a.g.liste()[0].id); await a.g.uebertrage()
+    expect([w.faelle[0].ort, a.g.liste()]).toEqual(['Eingang Nord', []])
+  })
+  it('Zeit berichtigen geht ohne Netz und streitet nur um dieselbe Zeit', async () => {
+    const w = welt(), a = w.geraet(ANNA), k = w.neu(BEN, { draussen: 'los' }); w.vor(6); w.server(BEN, k, 'weg', { zeit: 'patient' }); await a.frisch(); a.netz.weg = 'aus'; w.vor(1)
+    expect(a.g.schrittSichern(k, 'zeit-berichtigen', w.kennung(), { zeit: 'patient', um: min(-5), version: 2 })).toMatchObject({ ok: false })
+    expect(a.g.schrittSichern(k, 'zeit-berichtigen', w.kennung(), { zeit: 'patient', um: min(4), version: 2 })).toEqual({ ok: true })
+    expect(wasText(a.g.liste()[0])).toBe('Zeit berichtigt: Beim Patienten, 14:04')
+    w.server(BEN, k, 'weg', { zeit: 'unterwegs' }); a.netz.weg = 'an'; await a.g.uebertrage()
+    expect([w.faelle[0].patient_am, a.g.liste()]).toEqual([min(4), []])
+  })
+  it('freihalten, Platz und Behandlungsstelle gehen nur mit Netz; freigehaltenes bleibt stehen', async () => {
+    const w = welt(), a = w.geraet(ANNA), k = w.neu(BEN, { draussen: 'patient' }); w.server(BEN, k, 'freihalten', { platz_id: L2 }); await a.frisch(); a.netz.weg = 'aus'
+    for (const n of ['freihalten', 'stelle', 'platz']) expect(a.g.schrittSichern(k, n, w.kennung(), { platz_id: L1, stelle_id: 'x' })).toMatchObject({ ok: false, grund: 'netz' })
+    a.g.schrittSichern(k, 'angekommen', w.kennung(), { platz_id: L2 })
+    expect(a.g.fall(k)!.fall).toMatchObject({ stand: 'wartet', platz: '', halt_platz_id: L2 })
+    a.netz.weg = 'an'; await a.g.uebertrage()
+    expect(w.faelle[0]).toMatchObject({ stand: 'wartet', platz_id: '', halt_platz_id: L2 })
+  })
+  it('kommt jemand in eine andere Behandlungsstelle, steht er auf dem Gerät nicht mehr hier', async () => {
+    const w = welt(), a = w.geraet(ANNA), k = w.neu(BEN, { draussen: 'los' }); await a.frisch()
+    a.g.fallMerken(a.g.fall(k)!.fall, w.fallAntwort(k)); expect(a.g.tafel(ST)!.tafel.zahlen.draussen).toBe(1)
+    a.g.fallMerken({ ...w.fallAntwort(k).fall, stelle_id: id('andere'), version: 9 })
+    expect([a.g.tafel(ST)!.tafel.zahlen.draussen, a.g.fall(k)]).toEqual([0, null])
+  })
+  it('in Worten: was gerade auf das Netz wartet', () => {
+    const e = (art: string, body = {}) => wasText({ art, body, lage: 'wartet' } as unknown as Eintrag)
+    expect([e('aufnehmen', { draussen: 'los', ort: 'Bühne 2' }), e('weg', { zeit: 'unterwegs' }), e('angekommen'), e('ort-trupp'), e('zeit-berichtigen', { zeit: 'los', um: '' })])
+      .toEqual(['Notfall draußen, Bühne 2', 'Unterwegs', 'Angekommen', 'Ort und Trupp geändert', 'Zeit berichtigt: Losgegangen entfernt'])
   })
 })
 

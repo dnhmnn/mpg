@@ -9,7 +9,7 @@ import type { Aehnlich } from '../../lib/sanitaet/aehnlich'
 import type { FallAnsicht, FallRoh } from '../../lib/sanitaet/ansicht'
 import { initialenAus, initialenSauber, type Tafel, type TafelPlatz, type TafelZeile } from '../../lib/sanitaet/anzeige'
 import { stufeInfo } from '../../lib/sanitaet/stufen'
-import { helferKurz } from '../../lib/sanitaet/weg'
+import { helferKurz, WEG, type WegId, type WegKurz } from '../../lib/sanitaet/weg'
 import { GRENZEN, STAENDE, type AlterEinheit, type Platz, type SanFall, type SanWerte, type StufeId } from '../../lib/sanitaet/typen'
 import { anWenPflicht, verbleibInfo } from '../../lib/sanitaet/verbleib'
 import { zeitText, type DienstEintrag, type StelleVoll, type VerlaufZeile, type ZugangKurz } from './einrichten'
@@ -20,13 +20,19 @@ export interface TafelAntwort {
   stelle: StelleVoll; tafel: Tafel; zugang: ZugangKurz; einsatz: { id: string; nummer: string; stichwort: string }; jetzt: string
   /** Nur im Dienst: womit das Gerät ohne Netz weiterrechnet (ohneNetz.ts), nie ein Name */
   geraet?: { werte: SanWerte; faelle: FallRoh[] } | null
+  vor_ort?: VorOrt | null
 }
+/** Für „Notfall draußen“: die Orte des Standorts und wer gerade im Dienst steht */
+export interface VorOrt { orte: string[]; dienst: { id: string; name: string }[] }
+export interface AndereStelle { id: string; name: string; plaetze: number; frei: number }
 export type FallVoll = FallAnsicht
 export interface FallVerlaufZeile extends VerlaufZeile { id: string; nachgetragen?: boolean }
 export interface FallDarf { arbeiten: boolean; dokumentieren: boolean; abschliessen: boolean; uebernehmen: boolean; stornieren: boolean; zugriffe?: boolean }
 export interface FallAntwort {
   fall: FallVoll; verlauf: FallVerlaufZeile[]; doku: { version: number; leer: boolean; bearbeitet_von: string; bearbeitet_am: string }
   darf: FallDarf; stelle: { id: string; name: string; plaetze: Platz[] }; einsatz: { id: string; nummer: string }; jetzt: string
+  /** Nur bei einem Notfall von draußen */
+  vor_ort?: VorOrt | null; andere_stellen?: AndereStelle[]
 }
 export interface NameAntwort { name: string; vorname: string; unbekannt: boolean; sekunden: number }
 export interface Bildschirm { id: string; name: string; status: 'wartet' | 'gekoppelt'; code_bis: string; gekoppelt_am: string; zuletzt_am: string; von: string }
@@ -61,8 +67,18 @@ export function vorlesen(z: TafelZeile): string {
   return [fallTitel(z).replace(' · ', ', '), z.wort, z.beschwerde, z.platz, standZeile(z), ...z.faellig].filter(Boolean).join(', ')
 }
 
+/** Wo jemand von draußen gerade ist: „Kommt, unterwegs seit 21:27“, „Trupp geht hin, seit 21:29“ */
+export function wegText(w: Pick<WegKurz, 'schritt' | 'seit'>): string {
+  const seit = w.seit && ` seit ${w.seit}`
+  if (w.schritt === 'los') return `Trupp geht hin${seit && `,${seit}`}`
+  if (w.schritt === 'patient') return `Trupp beim Patienten${seit && `,${seit}`}`
+  if (w.schritt === 'unterwegs') return `Kommt, unterwegs${seit}`
+  return w.schritt === 'angekommen' ? `Schon hier${seit && `,${seit}`}` : 'Draußen'
+}
+
 /** Stand mit Zeit: „wartet 30 min“, sonst „In Behandlung, da seit 14:25“ */
-export function standZeile(z: Pick<TafelZeile, 'stand' | 'stand_name' | 'wartet' | 'seit'>): string {
+export function standZeile(z: Pick<TafelZeile, 'stand' | 'stand_name' | 'wartet' | 'seit'> & { weg?: WegKurz | null }): string {
+  if (z.weg) return [wegText(z.weg), z.weg.ort].filter(Boolean).join(', ')
   if (z.stand === 'wartet') return z.wartet ? `wartet ${z.wartet}` : 'wartet'
   return [z.stand_name, z.seit && `da seit ${z.seit}`].filter(Boolean).join(', ')
 }
@@ -79,17 +95,18 @@ export function ohnePlatzAlle(t: Tafel): TafelZeile[] {
   return [...wartende(t).filter(z => !z.platz), ...t.ohnePlatz]
 }
 
-/** „1 frei, 1 gesperrt“; ganz belegt: „alle belegt“ */
-export function bereichText(b: { frei: number; gesperrt: number; plaetze: unknown[] }): string {
-  const teile = [b.frei ? `${b.frei} frei` : '', b.gesperrt ? `${b.gesperrt} gesperrt` : ''].filter(Boolean)
+/** „1 frei, 1 freigehalten, 1 gesperrt“; ganz belegt: „alle belegt“ */
+export function bereichText(b: { frei: number; gehalten: number; gesperrt: number; plaetze: unknown[] }): string {
+  const teile = [b.frei ? `${b.frei} frei` : '', b.gehalten ? `${b.gehalten} freigehalten` : '', b.gesperrt ? `${b.gesperrt} gesperrt` : ''].filter(Boolean)
   return teile.join(', ') || (b.plaetze.length ? 'alle belegt' : '')
 }
 
-export interface FreierBereich { bereich: string; plaetze: { id: string; name: string }[] }
+/** halt: Nummer, für die der Platz freigehalten wird (0: für niemanden). Belegen geht trotzdem. */
+export interface FreierBereich { bereich: string; plaetze: { id: string; name: string; halt: number }[] }
 
 /** Freie Plätze je Bereich, zum Aufnehmen und Verlegen */
 export function freiePlaetze(t: Tafel): FreierBereich[] {
-  return t.bereiche.map(b => ({ bereich: b.bereich, plaetze: b.plaetze.filter(p => p.frei).map(p => ({ id: p.id, name: p.name })) })).filter(b => b.plaetze.length)
+  return t.bereiche.map(b => ({ bereich: b.bereich, plaetze: b.plaetze.filter(p => p.frei).map(p => ({ id: p.id, name: p.name, halt: p.halt?.nummer ?? 0 })) })).filter(b => b.plaetze.length)
 }
 
 export function platzVon(t: Tafel, id: string): TafelPlatz | null {
@@ -152,7 +169,7 @@ export function aehnlichFragen(a: Angaben): boolean {
 
 /** „Nr. 13 · L. M., 17 J., da seit 15:12“ */
 export function aehnlichText(a: Aehnlich): string {
-  return `${fallTitel(a)}, da seit ${a.um}${a.gleichesKennzeichen ? ', gleiches Kennzeichen' : ''}`
+  return `${fallTitel(a)}, ${a.draussen ? 'draußen' : 'da'} seit ${a.um}${a.gleichesKennzeichen ? ', gleiches Kennzeichen' : ''}`
 }
 
 /** Fehler vom Server an sein Feld */
@@ -222,10 +239,45 @@ export function fallVerlaufText(v: FallVerlaufZeile): string {
     case 'beenden_zurueck': return `Beenden zurückgenommen, wieder ${v.nach || 'da'}`
     case 'storniert': return `Storniert${text ? `: ${text}` : ''}`
     case 'abgeschlossen': return 'Protokoll abgeschlossen'
+    case 'beginn_draussen': return ['Notfall draußen', text, v.nach === 'Losgegangen' ? 'Trupp losgegangen' : 'Trupp schon beim Patienten'].filter(Boolean).join(', ')
+    case 'weg': return `${v.nach}${text ? `. ${text}` : ''}`
+    case 'angekommen': return `Angekommen${v.nach ? `, ${v.nach}` : ''}${text ? `. ${text}` : ''}`
+    case 'zeit_berichtigt': return `Zeit berichtigt, ${text}: ${v.von} → ${v.nach}`
+    case 'ort_trupp': return text
+    case 'freihalten': return v.nach ? `${v.nach} freigehalten` : `${v.von || 'Platz'} nicht mehr freigehalten`
+    case 'stelle_gewechselt': return `Kommt in eine andere Behandlungsstelle: ${v.von} → ${v.nach}`
     case 'vom_server': return text || 'Protokoll nicht abgeschlossen, vom Server übernommen'
     default: return text || 'Eintrag'
   }
 }
+
+export interface VerlaufGruppe { titel: string; zeilen: FallVerlaufZeile[] }
+/** Der Verlauf, das Neueste oben. Begann der Fall draußen, in Abschnitten: das Ende, in der Behandlungsstelle, draußen. */
+export function verlaufGruppen(f: Pick<FallVoll, 'von_draussen' | 'angekommen_am' | 'beendet_am' | 'verbleib'>, verlauf: FallVerlaufZeile[]): VerlaufGruppe[] {
+  const oben = verlauf.slice().reverse()
+  if (!f.von_draussen) return oben.length ? [{ titel: '', zeilen: oben }] : []
+  const an = zeitMs(f.angekommen_am), ende = zeitMs(f.beendet_am)
+  const wo = (v: FallVerlaufZeile) => {
+    const am = zeitMs(v.am) ?? 0
+    return ende !== null && am >= ende ? 0 : an !== null && am >= an ? 1 : 2
+  }
+  const titel = [f.verbleib === 'rettungsdienst' ? 'Übergabe' : 'Ende', 'In der Behandlungsstelle', 'Draußen']
+  return titel.map((t, i) => ({ titel: t, zeilen: oben.filter(v => wo(v) === i) })).filter(g => g.zeilen.length)
+}
+
+export interface WegZeile { id: WegId; name: string; um: string }
+/** Die vier Zeiten für die Anzeige; um leer: noch offen */
+export function wegZeilen(f: Pick<FallVoll, 'los_am' | 'patient_am' | 'unterwegs_am' | 'angekommen_am'>): WegZeile[] {
+  return WEG.map(w => { const ms = zeitMs(f[w.feld]); return { id: w.id, name: w.name, um: ms === null ? '' : uhrzeitBerlin(ms) } })
+}
+/** Der nächste Tipp nach dem weitesten gemeldeten Schritt; leer: keiner mehr */
+export function naechsterSchritt(f: FallVoll): Exclude<WegId, 'los'> | '' {
+  if (f.stand !== 'draussen') return ''
+  return f.unterwegs_am ? 'angekommen' : f.patient_am ? 'unterwegs' : 'patient'
+}
+
+/** Orte aus einem Textfeld, einer je Zeile */
+export const orteAusText = (t: string): string[] => t.split('\n').map(einzeilig).filter(Boolean)
 
 /** Wem man übergeben kann: gerade im Dienst, man selbst zuerst */
 export function uebergabeListe(liste: DienstEintrag[], ich: string): { id: string; name: string }[] {
@@ -234,7 +286,7 @@ export function uebergabeListe(liste: DienstEintrag[], ich: string): { id: strin
 }
 
 /** Stände, zwischen denen gewechselt wird, solange jemand da ist */
-export const STAND_WAHL = STAENDE.filter(s => s.id !== 'beendet' && s.id !== 'storniert')
+export const STAND_WAHL = STAENDE.filter(s => s.id !== 'draussen' && s.id !== 'beendet' && s.id !== 'storniert')
 
 /** Welche Felder zum gewählten Verbleib gehören und welche Pflicht sind */
 export function verbleibFelder(id: string, f: Partial<SanFall>): { an: { frage: string; pflicht: boolean } | null; text: { frage: string; pflicht: boolean } | null } {

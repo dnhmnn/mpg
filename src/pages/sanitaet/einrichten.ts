@@ -37,7 +37,7 @@ export interface EinsatzAntwort {
   einsatz: EinsatzKurz & { status: string }; zugang: ZugangKurz; darf_bestaetigen: '' | 'admin' | 'fuehrung' | 'leitung'
   stellen: StelleVoll[]; dienstliste: DienstEintrag[]; jetzt: string
 }
-export interface Standort { id: string; name: string; plaetze: Platz[]; archiviert: boolean; version: number }
+export interface Standort { id: string; name: string; plaetze: Platz[]; orte: string[]; archiviert: boolean; version: number }
 export interface EinstellungenAntwort { gueltig: GueltigeWerte | null; entwurf: SanWerte | null; auffaellig: string[]; pin: boolean; version: number }
 export interface VerlaufZeile { art: string; am: string; wer: string; von?: string; nach?: string; text?: string }
 

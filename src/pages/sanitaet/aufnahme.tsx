@@ -17,16 +17,19 @@ import { SCHRITT_MS, type Geraet } from './geraet'
 import { TafelAlt, useTafel } from './netz'
 import { Laedt, Stoerung, type SdProps } from './teile'
 
-/** Freie Plätze als Knöpfe je Bereich; ohne: der Wartebereich */
-export function PlatzWahl({ t, wert, onChange, ohne }: { t: Tafel; wert: string | null; onChange: (id: string) => void; ohne: string }) {
-  const frei = freiePlaetze(t)
+/**
+ * Freie Plätze als Knöpfe je Bereich; ohne: der Wartebereich. Ein freigehaltener lässt sich belegen, es steht aber dabei,
+ * für wen. fuer: die eigene Nummer. halten: Ein Platz soll freigehalten werden, für andere freigehaltene fallen weg.
+ */
+export function PlatzWahl({ t, wert, onChange, ohne, fuer = 0, halten }: { t: Tafel; wert: string | null; onChange: (id: string) => void; ohne: string; fuer?: number; halten?: boolean }) {
+  const frei = freiePlaetze(t).map(b => ({ ...b, plaetze: b.plaetze.filter(x => !halten || !x.halt || x.halt === fuer) })).filter(b => b.plaetze.length)
   return (
     <div className="sd-wahl" role="group" aria-label="Platz">
       <div className="bv-segmente"><button type="button" className="bv-seg" aria-pressed={wert === ''} onClick={() => onChange('')}>{ohne}</button></div>
       {frei.map(b => (
         <div key={b.bereich}>
           <p>{b.bereich}</p>
-          <div className="bv-segmente">{b.plaetze.map(x => <button key={x.id} type="button" className="bv-seg" aria-pressed={wert === x.id} onClick={() => onChange(x.id)}>{x.name}</button>)}</div>
+          <div className="bv-segmente">{b.plaetze.map(x => <button key={x.id} type="button" className="bv-seg" aria-pressed={wert === x.id} onClick={() => onChange(x.id)}>{x.name}{x.halt > 0 && !(halten && x.halt === fuer) && <small>{x.halt === fuer ? 'freigehalten' : `für Nr. ${x.halt} freigehalten`}</small>}</button>)}</div>
         </div>
       ))}
       {!frei.length && t.zahlen.plaetze > 0 && <p>Gerade ist kein Platz frei.</p>}

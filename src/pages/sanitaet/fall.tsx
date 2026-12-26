@@ -1,21 +1,22 @@
 // Ein Patient der Behandlungsstelle: nachsehen, neu einschätzen (ohne Vorwahl), Name auf Antippen, Platz, Stand,
 // Übergabe, Protokoll, Notizen, Verlauf, beenden mit Verbleib. Jeder Schritt trägt die Fassung des Falls: Hat jemand
 // anderes ihn inzwischen geändert, lehnt der Server ab, und die Seite zeigt den neuen Stand.
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { uhrzeitBerlin, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { LAENGEN, type Stand, type StufeId } from '../../lib/sanitaet/typen'
 import { VERBLEIB, verbleibInfo } from '../../lib/sanitaet/verbleib'
+import { platzName } from '../../lib/sanitaet/weg'
 import { Abschnitt, Feld, Hinweis, Icon, Leiste, Seite } from '../benutzer/bausteine'
 import { AbKopf, Buendel, BuendelZeile, EndeWege, KopfZahlen, ZeilenIcon } from '../einsaetze/tiefe'
-import { AngabenFelder, PlatzWahl } from './aufnahme'
+import { AngabenFelder } from './aufnahme'
+import { OrtUndZiel, PlatzAuswahl, WarDraussen, WegKarte } from './draussen'
 import { zeitText, type EinsatzAntwort } from './einrichten'
 import {
   ankunftPb, angabenAus, angabenBody, angabenZusammen, fallTitel, fallVerlaufText, feldZuGrund, nummerText, serverZeit, sichtung, STAND_WAHL, stufeGesetzt, uebergabeListe, unveraendert, verbleibFelder,
-  verbleibText, type Angaben, type FallAntwort, type FallVoll,
+  verbleibText, verlaufGruppen, wegZeilen, type Angaben, type FallAntwort, type FallVoll,
 } from './patient'
 import { Marke, nb, NameZeile, StufenWahl, useName } from './patientTeile'
-import type { Geraet } from './geraet'
-import { useFall, useTafel, WartetBand } from './netz'
+import { useFall, WartetBand } from './netz'
 import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useSchritt, type SdProps } from './teile'
 
 const pfad = (id: string) => `faelle/${encodeURIComponent(id)}`
@@ -34,6 +35,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
   const arbeiten = darf.arbeiten && da
   // Platz, Stand und Übergabe nur mit Netz: Zwei Geräte würden sonst Verschiedenes festlegen
   const mitNetz = arbeiten && !alt
+  const weg = f.stand === 'draussen' ? f.weg : null, haltName = platzName(f.halt_platz_id, d.stelle.plaetze, '')
   const s = sichtung(f, d.verlauf, wer.id, jetzt)
   const klappe = (x: typeof auf) => { setAuf(auf === x ? '' : x); setStufe('') }
   const tu = async (name: string, body: Record<string, unknown>, ok: string) => {
@@ -47,13 +49,26 @@ export function FallSeite(p: SdProps & { fallId: string }) {
     <Seite titel="Patient" unter={`${d.stelle.name}${d.einsatz.nummer ? ` · Nr. ${d.einsatz.nummer}` : ''}`} zurueck={zurueck}
       reiter={<>
         <KopfZahlen zahlen={[{ wert: f.nummer ? String(f.nummer) : 'neu', name: f.nummer ? 'Nummer' : 'Ohne Nummer' }, { wert: f.kurz === 'unbekannt' ? '?' : f.kurz || '–', name: f.kurz === 'unbekannt' ? 'Unbekannt' : 'Initialen' }, { wert: f.alter ? f.alter.replace(' J.', '').replace(' Mon.', '') : '–', name: f.alter_einheit === 'monate' ? 'Monate' : 'Alter' }]} />
-        <div className="sd-kopfmarke"><Marke stufe={f.stufe} gross /><span>{da ? f.platz || (f.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz') : f.stand_name}</span></div>
-        <div className="sd-kopfzeile"><b>{f.stand_name}</b>{f.seit && ` · ${da ? 'da seit' : 'gekommen'} ${f.seit}`}{f.wartet && ` · ${f.stand === 'wartet' ? 'wartet' : 'gewartet'} ${f.wartet}`}{f.gleich && ` · ${f.gleich} anwesend`}</div>
+        <div className="sd-kopfmarke"><Marke stufe={f.stufe} gross /><span>{weg ? (weg.schritt === 'unterwegs' ? (weg.ort ? `kommt von ${weg.ort}` : 'kommt her') : weg.ort || 'Ort noch offen') : da ? f.platz || (f.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz') : f.stand_name}</span></div>
+        {weg ? <div className="sd-kopfzeile"><b>{weg.schritt === 'unterwegs' ? 'Unterwegs' : 'Draußen'}</b>{[`seit ${weg.schritt === 'unterwegs' ? weg.seit : wegZeilen(f).find(x => x.um)?.um ?? '?'}`, weg.trupp].filter(Boolean).map(x => ` · ${x}`)}</div>
+          : <div className="sd-kopfzeile"><b>{f.stand_name}</b>{f.seit && ` · ${da ? 'da seit' : 'gekommen'} ${f.seit}`}{f.wartet && ` · ${f.stand === 'wartet' ? 'wartet' : 'gewartet'} ${f.wartet}`}{f.gleich && ` · ${f.gleich} anwesend`}</div>}
       </>}>
       <WartetBand g={g} oeffne={oeffne} fallId={f.id} />
-      {fehler && <p className="sd-band" role="alert"><b>Keine Verbindung.</b> Du siehst, was dieses Gerät weiß. Einschätzen, Nachsehen, Notizen, Angaben und Beenden gehen weiter und werden später übertragen.</p>}
+      {fehler && <p className="sd-band" role="alert"><b>Keine Verbindung.</b> Du siehst, was dieses Gerät weiß. {weg ? 'Zeiten, Ort und Trupp, Einschätzen' : 'Einschätzen, Nachsehen'}, Notizen, Angaben, Protokoll und Beenden gehen weiter und werden später übertragen.</p>}
 
-      {arbeiten && (
+      {weg && arbeiten && <WegKarte d={d} alt={alt} g={g} tu={tu} laeuft={laeuft} jetzt={jetzt} melden={melden} beenden={v => oeffne('beenden', { f: f.id, v })} />}
+      {weg && arbeiten && <>
+        <AbKopf titel="Einschätzung" />
+        <Buendel className="umbruch">
+          <BuendelZeile vorn={<ZeilenIcon><Icon n="haken" /></ZeilenIcon>} titel={f.wort} unter={f.stufe ? stufeGesetzt(f, d.verlauf, jetzt).replace(/^Jetzt .*?, gesetzt /, 'gesetzt ') : 'Geht auch erst in der Behandlungsstelle'} wert={f.stufe ? 'Ändern' : 'Einschätzen'} offen={auf === 'stufe'} onClick={() => klappe('stufe')} />
+          {auf === 'stufe' && <div className="eza-zl-auf dr-auf">
+            <p className="eza-auf-zeile" style={{ margin: '0 0 12px' }}>Es ist keine Stufe vorgewählt.</p>
+            <StufenWahl wert={stufe} onChange={setStufe} jetzt={f.stufe} />
+            <div className="sd-tun"><button type="button" className="eza-vor" disabled={!stufe || !!laeuft} onClick={() => { void tu('einschaetzen', { stufe }, 'Einschätzung gespeichert.') }}>{laeuft === 'einschaetzen' ? 'Speichert…' : 'Einschätzung speichern'}</button></div>
+          </div>}
+        </Buendel>
+      </>}
+      {arbeiten && !weg && (
         <section className="eza-auf" aria-label="Nachsichtung">
           <div className="eza-kicker">{s.kicker}</div>
           <h2 className="eza-auf-titel klein">{nb(s.titel)}</h2>
@@ -92,11 +107,13 @@ export function FallSeite(p: SdProps & { fallId: string }) {
 
       {(f.hat_name || offen) && <div className="sd-zwoelf"><NameZeile key={f.id} fallId={f.id} hatName={f.hat_name} unbekannt={f.unbekannt} melden={melden} lokal={g.aufnahme(f.id)} /></div>}
 
-      {da && <>
+      {weg && arbeiten && <OrtUndZiel d={d} alt={alt} g={g} wer={wer.id} tu={tu} laeuft={!!laeuft} />}
+      {da && !weg && <>
         <AbKopf titel="Platz und Stand" />
         <Buendel>
           <BuendelZeile vorn={<ZeilenIcon><Sym n="liege" /></ZeilenIcon>} titel={f.platz || 'Ohne Platz'} unter="Platz" wert={mitNetz ? 'Verlegen' : undefined} offen={auf === 'platz'} onClick={mitNetz ? () => klappe('platz') : undefined} />
-          {auf === 'platz' && mitNetz && <Verlegen g={g} fall={f} laeuft={!!laeuft} waehle={(id, name) => { void tu('platz', { platz_id: id }, name ? `Jetzt ${name}.` : 'Jetzt ohne Platz.') }} />}
+          {auf === 'platz' && mitNetz && <PlatzAuswahl g={g} f={f} laeuft={!!laeuft} wert={f.platz_id === '' ? '' : null} ohne="Ohne Platz" waehle={(id, name) => { if (id !== f.platz_id) void tu('platz', { platz_id: id }, name ? `Jetzt ${name}.` : 'Jetzt ohne Platz.') }} />}
+          {haltName && !f.platz && <BuendelZeile vorn={<ZeilenIcon><Sym n="liege" /></ZeilenIcon>} titel={`${haltName} ist freigehalten`} unter="für diesen Patienten" wert={mitNetz ? 'Dorthin' : undefined} disabled={!!laeuft} onClick={mitNetz ? () => { void tu('platz', { platz_id: f.halt_platz_id }, `Jetzt ${haltName}.`) } : undefined} />}
           <BuendelZeile vorn={<ZeilenIcon><Sym n="uhr" /></ZeilenIcon>} titel={f.stand_name} unter="Stand" wert={mitNetz ? 'Ändern' : undefined} offen={auf === 'stand'} onClick={mitNetz ? () => klappe('stand') : undefined} />
           {auf === 'stand' && mitNetz && (
             <div className="sd-wahl eza-zl-auf"><div className="bv-segmente" role="group" aria-label="Stand">
@@ -125,16 +142,21 @@ export function FallSeite(p: SdProps & { fallId: string }) {
           wert={offen && darf.dokumentieren ? 'Ändern' : undefined} onClick={offen && darf.dokumentieren ? () => oeffne('angaben', { f: f.id }) : undefined} />
       </Buendel>
 
+      {f.von_draussen && !weg && <WarDraussen d={d} tu={tu} laeuft={!!laeuft} melden={melden} darf={offen && darf.dokumentieren} />}
+
       <AbKopf titel="Verlauf" />
       {offen && darf.dokumentieren && <Notiz laeuft={laeuft} speichern={async text => !!(await schritt(f.id, 'notiz', { text }, 'Notiz gespeichert.'))?.ok} />}
-      {alt && !!f.nummer && !d.verlauf.some(v => v.art === 'aufnahme') && <Hinweis>Frühere Einträge kennt dieses Gerät nicht. Sie stehen hier, sobald wieder Netz da ist.</Hinweis>}
+      {alt && !!f.nummer && !d.verlauf.some(v => v.art === 'aufnahme' || v.art === 'beginn_draussen') && <Hinweis>Frühere Einträge kennt dieses Gerät nicht. Sie stehen hier, sobald wieder Netz da ist.</Hinweis>}
       {d.verlauf.length > 0 && <ul className="eza-liste sd-verlauf">
-        {[...d.verlauf].reverse().map(v => <li key={v.id}>{fallVerlaufText(v)}<small>{[zeitText(v.am, jetzt), v.wer, v.nachgetragen ? 'nachgetragen' : ''].filter(Boolean).join(', ')}</small></li>)}
+        {verlaufGruppen(f, d.verlauf).map(gr => <Fragment key={gr.titel}>
+          {gr.titel && <li className="k">{gr.titel}</li>}
+          {gr.zeilen.map(v => <li key={v.id}>{fallVerlaufText(v)}<small>{[zeitText(v.am, jetzt), v.wer, v.nachgetragen ? 'nachgetragen' : ''].filter(Boolean).join(', ')}</small></li>)}
+        </Fragment>)}
       </ul>}
       {darf.zugriffe && <Zugriffe fallId={f.id} jetzt={jetzt} />}
 
       {offen && (da ? darf.dokumentieren || darf.stornieren : darf.stornieren) && (
-        <EndeWege hinweis={da ? 'Beenden macht den Platz frei. Das Protokoll lässt sich danach fertigschreiben.' : undefined}>
+        <EndeWege hinweis={weg ? 'Kommt der Patient nicht her, hier beenden. Das Protokoll lässt sich danach fertigschreiben.' : da ? 'Beenden macht den Platz frei. Das Protokoll lässt sich danach fertigschreiben.' : undefined}>
           {da && darf.dokumentieren && <button type="button" onClick={() => oeffne('beenden', { f: f.id })}>Behandlung beenden</button>}
           {darf.stornieren && <Storno laeuft={!!laeuft} stornieren={async grund => { await tu('stornieren', { grund }, 'Storniert.') }} />}
         </EndeWege>
@@ -146,13 +168,6 @@ export function FallSeite(p: SdProps & { fallId: string }) {
 /** Eine Aufnahme, die der Server nicht genommen hat: Der Inhalt steht noch auf dem Gerät. */
 function NichtAngenommen({ oeffne }: { oeffne: SdProps['oeffne'] }) {
   return <div className="bv-notiz" role="alert"><b>Noch nicht übertragen</b><p>Diese Aufnahme liegt noch auf diesem Gerät.</p><p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} onClick={() => oeffne('wartet')}>Ansehen</button></p></div>
-}
-
-function Verlegen({ g, fall, laeuft, waehle }: { g: Geraet; fall: FallVoll; laeuft: boolean; waehle: (id: string, name: string) => void }) {
-  const { d, fehler, laden } = useTafel(fall.stelle_id, g)
-  if (!d) return <div className="sd-wahl eza-zl-auf">{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <p>Lädt die freien Plätze…</p>}</div>
-  const name = (id: string) => d.stelle.plaetze.find(x => x.id === id)?.name || ''
-  return <div className="eza-zl-auf" style={laeuft ? { opacity: 0.5, pointerEvents: 'none' } : undefined}><PlatzWahl t={d.tafel} wert={fall.platz_id === '' ? '' : null} ohne="Ohne Platz" onChange={id => { if (id !== fall.platz_id) waehle(id, name(id)) }} /></div>
 }
 
 function Uebergeben({ einsatzId, fall, ich, laeuft, waehle }: { einsatzId: string; fall: FallVoll; ich: string; laeuft: boolean; waehle: (id: string, name: string) => void }) {
@@ -206,13 +221,16 @@ function Storno({ laeuft, stornieren }: { laeuft: boolean; stornieren: (grund: s
   )
 }
 
-/** Behandlung beenden: zuerst sehen, ob es der richtige Patient ist, dann den Verbleib wählen (nichts vorgewählt) */
-export function BeendenSeite(p: SdProps & { fallId: string }) {
+/**
+ * Behandlung beenden: zuerst sehen, ob es der richtige Patient ist, dann den Verbleib wählen. vorwahl: nur, wer draußen
+ * „Vor Ort versorgt“ oder „Rettungsdienst übernimmt hier“ getippt hat; sonst ist nichts vorgewählt.
+ */
+export function BeendenSeite(p: SdProps & { fallId: string; vorwahl?: string }) {
   const { fallId, orgName, zurueck, melden, g } = p
   const { d, fehler, laden } = useFall(fallId, g)
   const { schritt, laeuft } = useSchritt(melden, g, laden)
   const [zeit, setZeit] = useState('')
-  const [v, setV] = useState('')
+  const [v, setV] = useState(verbleibInfo(p.vorwahl)?.id ?? '')
   const [an, setAn] = useState('')
   const [text, setText] = useState('')
   const [feldFehler, setFeldFehler] = useState<{ feld: string; text: string } | null>(null)
@@ -223,10 +241,10 @@ export function BeendenSeite(p: SdProps & { fallId: string }) {
   }
   const felder = verbleibFelder(v, { alter_wert: f.alter_wert, alter_einheit: f.alter_einheit })
   async function beenden() {
-    const am = ankunftPb(zeit, g.serverJetzt()), an = f.ankunft_angegeben || f.erfasst_am
+    const am = ankunftPb(zeit, g.serverJetzt()), an = f.von_draussen ? f.angekommen_am || f.unterwegs_am || f.patient_am || f.los_am : f.ankunft_angegeben || f.erfasst_am
     if (am === null) { setFeldFehler({ feld: 'am', text: 'Die Uhrzeit ist nicht lesbar.' }); return }
     // Eine Uhrzeit, die heute noch kommt, meint gestern: Vor der Ankunft kann niemand gegangen sein
-    if (am && (zeitMs(am) ?? 0) < Math.floor((zeitMs(an) ?? 0) / 60000) * 60000) { setFeldFehler({ feld: 'am', text: `Das liegt vor der Ankunft (${zeitText(an, g.serverJetzt())}).` }); return }
+    if (am && (zeitMs(am) ?? 0) < Math.floor((zeitMs(an) ?? 0) / 60000) * 60000) { setFeldFehler({ feld: 'am', text: `Das liegt vor ${f.von_draussen && !f.angekommen_am ? 'dem letzten Schritt' : 'der Ankunft'} (${zeitText(an, g.serverJetzt())}).` }); return }
     const r = await schritt(f.id, 'beenden', { verbleib: v, verbleib_an: felder.an ? an : '', verbleib_text: felder.text ? text : '', version: f.version, ...(am ? { am } : {}) }, `${nummerText(f.nummer)} beendet.`)
     if (r?.ok) zurueck()
     else if (r?.ok === false && r.grund !== 'netz') setFeldFehler({ feld: r.grund, text: r.text })
@@ -237,7 +255,7 @@ export function BeendenSeite(p: SdProps & { fallId: string }) {
       <section className="eza-auf" aria-label="Richtiger Patient?">
         <div className="eza-kicker">Richtiger Patient?</div>
         <h2 className="eza-auf-titel klein">{fallTitel(f)}</h2>
-        <p className="eza-auf-zeile">{[f.platz || 'Ohne Platz', f.beschwerde, f.kennzeichen && `Kennzeichen ${f.kennzeichen}`].filter(Boolean).join(' · ')}</p>
+        <p className="eza-auf-zeile">{[f.stand === 'draussen' ? ['Draußen', f.ort].filter(Boolean).join(', ') : f.platz || 'Ohne Platz', f.beschwerde, f.kennzeichen && `Kennzeichen ${f.kennzeichen}`].filter(Boolean).join(' · ')}</p>
       </section>
       <Abschnitt titel="Verbleib" />
       <div className="bv-flaeche" role="radiogroup" aria-label="Verbleib">
@@ -250,7 +268,7 @@ export function BeendenSeite(p: SdProps & { fallId: string }) {
       {felder.an && <Feld label={felder.an.frage} zusatz={felder.an.pflicht ? undefined : 'optional'} fehler={feldFehler?.feld === 'verbleib_an' ? feldFehler.text : undefined}><input className="bv-eingabe" value={an} maxLength={LAENGEN.AN_WEN} autoComplete="off" onChange={e => { setAn(e.target.value); setFeldFehler(null) }} /></Feld>}
       {felder.text && <Feld label={felder.text.frage} zusatz={felder.text.pflicht ? undefined : 'optional'} fehler={feldFehler?.feld === 'verbleib_text' ? feldFehler.text : undefined}><textarea className="bv-eingabe" value={text} maxLength={LAENGEN.NOTIZ} onChange={e => { setText(e.target.value); setFeldFehler(null) }} /></Feld>}
       {v && <Feld label="Beendet um" zusatz="leer: jetzt" fehler={feldFehler && feldFehler.feld.startsWith('am') ? feldFehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={zeit} onChange={e => { setZeit(e.target.value); setFeldFehler(null) }} /></Feld>}
-      {v && <Hinweis>Der Platz ist danach frei. Das Protokoll bleibt offen, bis es jemand abschließt.</Hinweis>}
+      {v && <Hinweis>{f.stand === 'draussen' ? 'Der Patient steht danach nicht mehr auf der Tafel.' : 'Der Platz ist danach frei.'} Das Protokoll bleibt offen, bis es jemand abschließt.</Hinweis>}
     </Seite>
   )
 }
@@ -308,7 +326,7 @@ function AngabenForm({ zurueck, melden, d, g }: SdProps & { d: FallAntwort }) {
       <AngabenFelder a={a} setze={setze} fehler={fehler} anders={anders} ohneName={nameOffen ? undefined : (
         <div className="sd-name" style={{ marginTop: 16 }}><Sym n="auge" /><span className="tx"><b aria-label="Name verdeckt">•••• ••••</b><small>{lokal ? 'Noch nicht übertragen' : 'Aufdecken wird protokolliert'}</small></span><button type="button" className="eza-klein" disabled={nameLaeuft} onClick={() => { void aufdecken() }}>Name ändern</button></div>
       )} />
-      <Feld label="Angekommen um" zusatz={erfasst === null ? undefined : `aufgenommen ${uhrzeitBerlin(erfasst)}`} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>
+      {!f.von_draussen && <Feld label="Angekommen um" zusatz={erfasst === null ? undefined : `aufgenommen ${uhrzeitBerlin(erfasst)}`} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
       {anders.ankunft && <span className="sd-anders">Inzwischen gespeichert: {anders.ankunft}</span>}
     </Seite>
   )

@@ -51,7 +51,7 @@ export function TafelAlt({ d, alt, g }: { d: TafelAntwort; alt: boolean; g: Gera
   return (
     <p className="sd-band" role="alert">
       <b>Keine Verbindung.</b> Stand {t === null ? 'unbekannt' : zeitText(d.jetzt, g.serverJetzt())}. Plätze und was andere eintragen, können sich geändert haben.
-      {d.geraet ? ' Aufnehmen, Einschätzen, Nachsehen, Notizen und Beenden gehen weiter.' : ''}
+      {d.geraet ? ' Aufnehmen, „Notfall draußen“, Einschätzen, Nachsehen, Notizen und Beenden gehen weiter.' : ''}
     </p>
   )
 }
@@ -90,7 +90,7 @@ export function WartetSeite({ g, orgName, zurueck, oeffne, geheZu }: SdProps) {
   )
 }
 
-const TROTZDEM: Partial<Record<Eintrag['art'], string>> = { beenden: 'Trotzdem beenden', angaben: 'Trotzdem ändern' }
+const TROTZDEM: Partial<Record<Eintrag['art'], string>> = { beenden: 'Trotzdem beenden', angaben: 'Trotzdem ändern', 'zeit-berichtigen': 'Trotzdem berichtigen', 'ort-trupp': 'Trotzdem ändern' }
 
 function Zeile({ e, g, l, jetzt, oeffne }: { e: Eintrag; g: Geraet; l: Eintrag[]; jetzt: number; oeffne: SdProps['oeffne'] }) {
   const [auf, setAuf] = useState(false)
@@ -102,7 +102,7 @@ function Zeile({ e, g, l, jetzt, oeffne }: { e: Eintrag; g: Geraet; l: Eintrag[]
   if (e.lage === 'nummer') {
     return (
       <div className="sd-wz">
-        <b className="gross">{nummerText(e.nummer)}</b><p>Aufgenommen um {uhrzeitBerlin(zeitMs(e.am) ?? jetzt)}{e.wem && ` (${e.wem})`}. Bitte aufs Bändchen schreiben.</p>
+        <b className="gross">{nummerText(e.nummer)}</b><p>{e.body.draussen ? 'Draußen begonnen' : 'Aufgenommen'} um {uhrzeitBerlin(zeitMs(e.am) ?? jetzt)}{e.wem && ` (${e.wem})`}. Bitte aufs Bändchen schreiben.</p>
         {e.text && <p>{e.text}</p>}
         <div className="sd-knoepfe"><button type="button" className="eza-klein voll" onClick={() => g.verwerfen(e.id)}><Icon n="haken" />Erledigt</button><button type="button" className="eza-klein" onClick={() => oeffne('fall', { f: e.fall_id })}>Patient öffnen</button></div>
       </div>
