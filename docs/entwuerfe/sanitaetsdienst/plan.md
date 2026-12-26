@@ -53,6 +53,9 @@ veröffentlicht nur `main`; auf `main` nur nach „Pushen“).
   Unterschriften, Besatzung, Einsatznummer und Freigabe, mit dem Vermerk „übernommen von …“; beide sehen, wer wann was
   übergeben hat. Im Eingang und in Push steht kein Patientenname; zurückziehen geht, bis es geöffnet ist, sonst Ablauf nach
   24 h. Vor jeder Übergabe tippt ein Mensch.
+  Entwürfe gezeigt (neun Ansichten) und 16 Fragen an den Datenschutz geschrieben: `uebergabe-datenschutz.md`. Fragen 1 bis 6
+  müssen vor dem Bauen beantwortet sein. Aus den Fragen kämen dazu: Widerspruch des Patienten eintragen (sperrt die
+  Übergabe) und einzelne Abschnitte abwählen; beides ist noch nicht gezeichnet. Vorschlag: erst QR, dann online.
 
 ## Kurzfassung
 
