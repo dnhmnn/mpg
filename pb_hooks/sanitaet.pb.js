@@ -179,3 +179,10 @@ routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/beenden", (e) => require(`
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/beenden-zurueck", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "beenden-zurueck"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/uebernehmen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "uebernehmen"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/stornieren", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "stornieren"))
+// Notfall draußen: Zeiten des Weges, Ankunft, freigehaltener Platz, Ort und Trupp, andere Behandlungsstelle
+routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/weg", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "weg"))
+routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/angekommen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "angekommen"))
+routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/freihalten", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "freihalten"))
+routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/zeit-berichtigen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "zeit-berichtigen"))
+routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/ort-trupp", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "ort-trupp"))
+routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/stelle", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "stelle"))

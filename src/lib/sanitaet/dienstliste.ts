@@ -6,9 +6,10 @@
 import { einzeilig, txt } from '../einsatzdoku/text'
 import type { Setzen } from '../einsatzdoku/typen'
 import { pbZeit, TAG, zeitMs } from '../einsatzdoku/zeit'
-import { istAnwesend } from './fristen'
+import { istDraussen, istLaufend } from './fristen'
 import type { Person } from './personen'
 import { GRENZEN, LAENGEN, ROLLEN, type BestaetigtAls, type ListenEintrag, type Rolle } from './typen'
+import { truppLesen } from './weg'
 import { eintragGilt, rolleVon, type FallKurz, type Zugang } from './zugang'
 
 const nein = (grund: string, fehler: string) => ({ ok: false as const, grund, fehler })
@@ -88,7 +89,7 @@ export function rolleAendern(o: { eintrag: ListenEintrag; rolle: unknown; liste:
 
 /**
  * Austragen. `normal` (selbst, Leitung der Stelle, Führung, Leitung): der Zugang endet sofort, der Nachlauf für eigene
- * offene Protokolle bleibt; anwesende Patienten müssen vorher übergeben sein. `entzogen` (nur Führung, Leitung) wirkt
+ * offene Protokolle bleibt; anwesende Patienten müssen vorher übergeben sein, und wer mit einem Trupp draußen ist, bleibt. `entzogen` (nur Führung, Leitung) wirkt
  * immer sofort und beendet auch den Nachlauf; `ohneZustaendig` nennt die Fälle, die danach jemand übernehmen muss.
  */
 export function austragen(o: {
@@ -99,7 +100,7 @@ export function austragen(o: {
   if (!p) return nein('konto', 'Dieses Konto hat keinen Zugang.')
   if (e.status !== 'aktiv' && !(o.art === 'entzogen' && (e.status === 'ausgetragen' || e.status === 'angefragt'))) return nein('status', 'Diese Person steht nicht in der Dienstliste.')
   const als = bestaetigtAls(p, o.zugang)
-  const zugeordnet = o.faelle.filter(f => f.zustaendig === e.user_id && istAnwesend(f))
+  const zugeordnet = o.faelle.filter(f => f.zustaendig === e.user_id && istLaufend(f))
   if (o.art === 'entzogen') {
     if (als !== 'admin' && als !== 'fuehrung') return nein('recht', 'Den Zugang entziehen nur Führung oder Leitung.')
     return { ok: true, setzen: { eintrag: { status: 'entzogen', ausgetragen_am: e.status === 'ausgetragen' ? e.ausgetragen_am : pbZeit(jetzt) }, ohneZustaendig: zugeordnet.map(f => f.id) } }
@@ -107,6 +108,8 @@ export function austragen(o: {
   if (e.user_id !== p.id && !als) return nein('recht', 'Andere austragen dürfen Führung, Leitung oder die Leitung der Stelle.')
   if (e.user_id !== p.id && als === 'leitung' && rolleVon(e) === 'leitung') return nein('rolle_recht', 'Eine Leitung der Stelle tragen nur Führung oder Leitung aus.')
   if (zugeordnet.length) return nein('uebergabe', `Zuerst übergeben: ${zugeordnet.map(f => 'Nr. ' + f.nummer).join(', ')}.`)
+  const draussen = o.faelle.filter(f => istDraussen(f) && truppLesen(f.trupp).some(p => p.id === e.user_id))
+  if (draussen.length) return nein('uebergabe', `Noch mit einem Trupp draußen: ${draussen.map(f => 'Nr. ' + f.nummer).join(', ')}. Zuerst „Angekommen“ eintragen oder den Trupp ändern.`)
   if (o.stelleOffen && rolleVon(e) === 'leitung' && !andereLeitung(e, o.liste, jetzt)) return nein('letzte_leitung', 'Zuerst eine andere Leitung der Stelle ernennen.')
   return { ok: true, setzen: { eintrag: { status: 'ausgetragen', ausgetragen_am: pbZeit(jetzt) }, ohneZustaendig: [] } }
 }

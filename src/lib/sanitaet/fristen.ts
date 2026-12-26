@@ -14,21 +14,47 @@ export function istAnwesend(f: { stand?: unknown }): boolean {
   return ANWESEND.indexOf(f.stand as Stand) >= 0
 }
 
+/** Notfall draußen: Der Fall läuft, der Patient ist noch nicht in der Behandlungsstelle. */
+export function istDraussen(f: { stand?: unknown }): boolean {
+  return f.stand === 'draussen'
+}
+
+/** Um diesen Patienten kümmert sich gerade jemand, hier oder draußen. */
+export function istLaufend(f: { stand?: unknown }): boolean {
+  return istAnwesend(f) || istDraussen(f)
+}
+
+/** Der Fall begann draußen, auch wenn der Patient inzwischen hier oder fort ist. */
+export function vonDraussen(f: Zeitfelder): boolean {
+  return istDraussen(f) || zeitMs(f.los_am) !== null || zeitMs(f.patient_am) !== null
+}
+
+/** Von draußen und (noch) nie hier angekommen */
+const nieHier = (f: Zeitfelder) => vonDraussen(f) && zeitMs(f.angekommen_am) === null
+
 function bisJetzt(x: unknown, jetzt: number): number | null {
   const t = zeitMs(x)
   return t !== null && t <= jetzt + GRENZEN.UHR_VOR_MIN * MINUTE ? t : null
 }
 
-/** Ankunft: die angegebene, sonst wann der Fall erfasst wurde. */
+/** Ankunft in der Behandlungsstelle: von draußen „Angekommen“, sonst die angegebene, sonst wann der Fall erfasst wurde. */
 export function ankunftMs(f: Zeitfelder): number | null {
-  const a = zeitMs(f.ankunft_angegeben)
-  return a !== null ? a : zeitMs(f.erfasst_am)
+  return zeitMs(f.angekommen_am) ?? zeitMs(f.ankunft_angegeben) ?? zeitMs(f.erfasst_am)
+}
+
+/** Womit der Fall begann: draußen mit dem Losgehen oder beim Patienten, sonst mit der Ankunft. */
+export function beginnMs(f: Zeitfelder): number | null {
+  return zeitMs(f.los_am) ?? zeitMs(f.patient_am) ?? ankunftMs(f)
 }
 
 const minuten = (ms: number) => Math.max(0, Math.floor(ms / MINUTE))
 
-/** Wartezeit in ganzen Minuten: von der Ankunft bis zum Beginn der Behandlung, sonst bis zum Ende, sonst bis jetzt. */
+/**
+ * Wartezeit in ganzen Minuten: von der Ankunft bis zum Beginn der Behandlung, sonst bis zum Ende, sonst bis jetzt. Wer
+ * noch draußen ist oder nie hier ankam, wartet nicht: Die Wartezeit beginnt erst hier.
+ */
 export function wartezeit(f: Zeitfelder, jetzt: number): number | null {
+  if (nieHier(f)) return null
   const von = ankunftMs(f)
   if (von === null) return null
   const beginn = zeitMs(f.behandlung_ab)
@@ -75,6 +101,7 @@ export interface Erinnerung {
  *   wartet, transport   Takt der Stufe; ohne Stufe die Ersteinschätzung ab Ankunft (Nachsehen schiebt sie nicht auf)
  *   behandlung          Takt „zuletzt gesehen“
  *   beobachtung         Takt „Beobachtung“
+ *   draussen            keine (der Trupp ist beim Patienten); alles beginnt mit der Ankunft
  *   beendet, storniert  keine
  */
 export function erinnerung(f: Zeitfelder, w: SanWerte, jetzt: number): Erinnerung | null {
@@ -88,8 +115,11 @@ export function erinnerung(f: Zeitfelder, w: SanWerte, jetzt: number): Erinnerun
   else { art = 'ersteinschaetzung'; takt = w.erst }
   if (takt === undefined) takt = null
 
-  const ankunft = bisJetzt(f.ankunft_angegeben, jetzt) ?? bisJetzt(f.erfasst_am, jetzt)
-  const bezug = art === 'ersteinschaetzung' ? ankunft : bisJetzt(f.letzte_sichtung_am, jetzt) ?? ankunft
+  const hier = bisJetzt(f.angekommen_am, jetzt)
+  const ankunft = hier ?? bisJetzt(f.ankunft_angegeben, jetzt) ?? bisJetzt(f.erfasst_am, jetzt)
+  let bezug = art === 'ersteinschaetzung' ? ankunft : bisJetzt(f.letzte_sichtung_am, jetzt) ?? ankunft
+  // Draußen eingeschätzt: Der Takt beginnt mit der Ankunft, nicht mitten auf dem Weg
+  if (hier !== null && bezug !== null && bezug < hier) bezug = hier
   const faellig = takt === null || bezug === null ? null : bezug + takt * MINUTE
   return { art, takt, bezug, faellig, istFaellig: faellig === null || jetzt >= faellig }
 }

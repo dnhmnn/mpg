@@ -19,7 +19,7 @@ import getpass, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 API = os.environ.get("RESPONDA_API", "https://api.responda.systems").rstrip("/")
 TOKEN = ""
-FASSUNG = 1
+FASSUNG = 2
 REGELN = ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]
 
 
@@ -37,7 +37,7 @@ ZEITEN = [{"name": "created", "type": "autodate", "onCreate": True, "onUpdate": 
 # Datenmodell: src/lib/sanitaet/typen.ts; gelesen über FELDER in pb_hooks/sanitaet-server.js
 FELDER = {
     "sanitaet_einstellungen": [ORG, jsonfeld("gueltig"), jsonfeld("entwurf"), geheim("pin_hash"), geheim("pin_salz"), zahl_("version")],
-    "sanitaet_standorte": [ORG, text("name", True, 80), jsonfeld("plaetze"), datum("archiviert_am"), zahl_("version")],
+    "sanitaet_standorte": [ORG, text("name", True, 80), jsonfeld("plaetze"), jsonfeld("orte"), datum("archiviert_am"), zahl_("version")],
     "sanitaet_stellen": [
         ORG, text("einsatz_id", True, 15), text("einsatz_nummer", False, 60), text("name", True, 80), auswahl("status", ["offen", "beendet"], True),
         datum("von", True), datum("bis", True), datum("beendet_am"), jsonfeld("plaetze"), text("standort_id", False, 15), text("standort_name", False, 80),
@@ -52,11 +52,14 @@ FELDER = {
         ORG, text("einsatz_id", True, 15), text("stelle_id", True, 15), zahl_("nummer"), text("kennzeichen", False, 20), text("name", False, 100), text("vorname", False, 100),
         text("initialen", False, 20), haken("unbekannt"), text("alter_wert", False, 3), auswahl("alter_einheit", ["jahre", "monate"]), haken("alter_geschaetzt"),
         text("beschwerde", False, 120), auswahl("stufe", ["rot", "orange", "gelb", "gruen", "blau"]),
-        auswahl("stand", ["wartet", "behandlung", "beobachtung", "transport", "beendet", "storniert"], True), auswahl("stand_davor", ["wartet", "behandlung", "beobachtung", "transport"]),
+        auswahl("stand", ["draussen", "wartet", "behandlung", "beobachtung", "transport", "beendet", "storniert"], True), auswahl("stand_davor", ["draussen", "wartet", "behandlung", "beobachtung", "transport"]),
         text("platz_id", False, 15), datum("erfasst_am", True), datum("ankunft_angegeben"), datum("eingeschaetzt_am"), datum("letzte_sichtung_am"), text("letzte_sichtung_von", False, 15),
         datum("sichtung_davor"), datum("behandlung_ab"), text("zustaendig", False, 15), text("zustaendig_name"), text("abschluss_durch", False, 15),
         datum("beendet_am"), text("verbleib", False, 40), text("verbleib_an", False, 120), text("verbleib_text", False, 1000),
         datum("storniert_am"), text("storno_grund"), datum("ueberfuehrt_am"), text("protokoll_id", False, 15), zahl_("version"),
+        # Notfall draußen: Zeiten des Weges, Ort, Trupp, freigehaltener Platz
+        datum("los_am"), datum("patient_am"), datum("unterwegs_am"), datum("angekommen_am"), text("ort", False, 40), text("ort_genau", False, 120), jsonfeld("trupp", 10000),
+        text("halt_platz_id", False, 15),
     ],
     "sanitaet_dokus": [
         ORG, text("fall_id", True, 15), jsonfeld("werte", 2000000), zahl_("version"), jsonfeld("geschrieben"), datum("bearbeitet_am"), text("bearbeitet_von", False, 15), text("bearbeitet_von_name"),
@@ -86,8 +89,8 @@ INDIZES = {
     "sanitaet_standorte": [index("idx_san_standorte_org", "sanitaet_standorte", ["organization_id"])],
     "sanitaet_stellen": [index("idx_san_stellen_einsatz", "sanitaet_stellen", ["einsatz_id"]), index("idx_san_stellen_status", "sanitaet_stellen", ["status"])],
     "sanitaet_dienstliste": [index("idx_san_dienst_person", "sanitaet_dienstliste", ["einsatz_id", "user_id"], True)],
-    # Zwei Geräte bekommen nie dieselbe Nummer
-    "sanitaet_faelle": [index("idx_san_faelle_nummer", "sanitaet_faelle", ["stelle_id", "nummer"], True), index("idx_san_faelle_einsatz", "sanitaet_faelle", ["einsatz_id"]),
+    # Zwei Geräte bekommen nie dieselbe Nummer; sie gilt im ganzen Einsatz und bleibt beim Wechsel der Behandlungsstelle
+    "sanitaet_faelle": [index("idx_san_faelle_nr_einsatz", "sanitaet_faelle", ["einsatz_id", "nummer"], True), index("idx_san_faelle_einsatz", "sanitaet_faelle", ["einsatz_id"]),
                         index("idx_san_faelle_offen", "sanitaet_faelle", ["organization_id", "ueberfuehrt_am"])],
     "sanitaet_dokus": [index("idx_san_dokus_fall", "sanitaet_dokus", ["fall_id"], True)],
     "sanitaet_verlauf": [index("idx_san_verlauf_fall", "sanitaet_verlauf", ["fall_id", "am"]), index("idx_san_verlauf_einsatz", "sanitaet_verlauf", ["einsatz_id", "am"])],
@@ -150,25 +153,29 @@ def einrichten(name, anwenden):
     gut = True
     da = {f["name"]: f for f in c["fields"]}
     soll = FELDER[name] + ZEITEN
+    werte_dazu = []
     for f in soll:
         x = da.get(f["name"])
         if x and x.get("type") != f["type"]:
             warn(name + "." + f["name"] + " ist " + str(x.get("type")) + " statt " + f["type"] + ". Bitte von Hand ansehen."); gut = False
         elif x and f["type"] == "select" and not set(f["values"]) <= set(x.get("values") or []):
-            warn(name + "." + f["name"] + ": Es fehlen Werte (" + ", ".join(sorted(set(f["values"]) - set(x.get("values") or []))) + "). Bitte von Hand ansehen."); gut = False
+            # Nur ergänzen, nie wegnehmen: Diese Sammlungen gehören allein dem Sanitätsdienst
+            neue = [w for w in f["values"] if w not in (x.get("values") or [])]
+            x["values"] = list(x.get("values") or []) + neue
+            werte_dazu.append(f["name"] + " um " + ", ".join(neue))
     fehlt = [f for f in soll if f["name"] not in da]
     indizes = list(c.get("indexes") or [])
     neue_indizes = [sql for n, sql in INDIZES[name] if not any("`" + n + "`" in i for i in indizes)]
     offen = [k for k in REGELN if c.get(k) is not None]
     if offen: warn(name + ": API-Regel(n) offen: " + ", ".join(offen))
     body = {}
-    if fehlt: body["fields"] = c["fields"] + fehlt
+    if fehlt or werte_dazu: body["fields"] = c["fields"] + fehlt
     if neue_indizes: body["indexes"] = indizes + neue_indizes
     for k in offen: body[k] = None
     if not body:
         if gut: ok(name + ": vollständig und gesperrt")
         return gut
-    was = "; ".join(x for x in ["Felder " + ", ".join(f["name"] for f in fehlt) if fehlt else "", str(len(neue_indizes)) + " Index/Indizes" if neue_indizes else "", "Regeln auf null" if offen else ""] if x)
+    was = "; ".join(x for x in ["Felder " + ", ".join(f["name"] for f in fehlt) if fehlt else "", "Auswahl " + "; ".join(werte_dazu) if werte_dazu else "", str(len(neue_indizes)) + " Index/Indizes" if neue_indizes else "", "Regeln auf null" if offen else ""] if x)
     if not anwenden: ok(name + ": würde ergänzt: " + was); return False
     s, d = anfrage("PATCH", "/api/collections/" + name, body)
     if s != 200: warn(name + ": nicht ergänzt: " + json.dumps(d, ensure_ascii=False)[:400]); return False

@@ -45,6 +45,7 @@ __export(server_exports, {
   BESTAETIGT_ALS: () => BESTAETIGT_ALS,
   CODE_LAENGE: () => CODE_LAENGE,
   CODE_ZEICHEN: () => CODE_ZEICHEN,
+  FALL_ZEITEN: () => FALL_ZEITEN,
   FASSUNG: () => FASSUNG,
   FELDER: () => FELDER,
   GESPERRT: () => GESPERRT,
@@ -64,6 +65,7 @@ __export(server_exports, {
   STUFEN_IDS: () => STUFEN_IDS,
   VERBLEIB: () => VERBLEIB,
   VERWALTUNG: () => VERWALTUNG,
+  WEG: () => WEG,
   ablehnen: () => ablehnen,
   abschlussPruefen: () => abschlussPruefen,
   abschlussUebernehmen: () => abschlussUebernehmen,
@@ -74,6 +76,7 @@ __export(server_exports, {
   anWenPflicht: () => anWenPflicht,
   anfragen: () => anfragen,
   angabenAendern: () => angabenAendern,
+  angekommen: () => angekommen,
   ankunftMs: () => ankunftMs,
   arbeiteteDamals: () => arbeiteteDamals,
   arbeitsdatenLoeschbar: () => arbeitsdatenLoeschbar,
@@ -82,6 +85,8 @@ __export(server_exports, {
   austragen: () => austragen,
   beenden: () => beenden,
   beendenZurueck: () => beendenZurueck,
+  beginnMs: () => beginnMs,
+  beginnen: () => beginnen,
   belegtVon: () => belegtVon,
   belegung: () => belegung,
   bestaetigt: () => bestaetigt,
@@ -101,6 +106,7 @@ __export(server_exports, {
   einschaetzen: () => einschaetzen,
   einstellungenLesen: () => einstellungenLesen,
   einstellungenSpeichern: () => einstellungenSpeichern,
+  eintrag: () => eintrag,
   eintragGilt: () => eintragGilt,
   eintragen: () => eintragen,
   endeAendern: () => endeAendern,
@@ -111,10 +117,15 @@ __export(server_exports, {
   fallAnsicht: () => fallAnsicht,
   fallFuerGeraet: () => fallFuerGeraet,
   fehlend: () => fehlend,
+  freihalten: () => freihalten,
+  gehaltenFuer: () => gehaltenFuer,
   geschriebenDazu: () => geschriebenDazu,
+  helferKurz: () => helferKurz,
   initialenAus: () => initialenAus,
   initialenSauber: () => initialenSauber,
   istAnwesend: () => istAnwesend,
+  istDraussen: () => istDraussen,
+  istLaufend: () => istLaufend,
   leereWerte: () => leereWerte,
   leererWert: () => leererWert,
   minderjaehrig: () => minderjaehrig,
@@ -125,9 +136,15 @@ __export(server_exports, {
   nachweisLoeschbar: () => nachweisLoeschbar,
   naechsteNummer: () => naechsteNummer,
   nameFuerBildschirm: () => nameFuerBildschirm,
+  nein: () => nein3,
+  nichtDa: () => nichtDa,
   notieren: () => notieren,
+  offen: () => offen,
   offeneZugeordnete: () => offeneZugeordnete,
   ohneEinschaetzung: () => ohneEinschaetzung,
+  ortTruppAendern: () => ortTruppAendern,
+  orteLesen: () => orteLesen,
+  ortePruefen: () => ortePruefen,
   personAus: () => personAus,
   pinSauber: () => pinSauber,
   plaetzeAendern: () => plaetzeAendern,
@@ -135,6 +152,7 @@ __export(server_exports, {
   plaetzeLesen: () => plaetzeLesen,
   plaetzePruefen: () => plaetzePruefen,
   platzArtName: () => platzArtName,
+  platzName: () => platzName,
   platzPruefen: () => platzPruefen,
   protokollTitel: () => protokollTitel,
   protokollWerte: () => protokollWerte,
@@ -148,6 +166,7 @@ __export(server_exports, {
   stelleEnde: () => stelleEnde,
   stelleEroeffnen: () => stelleEroeffnen,
   stelleOffen: () => stelleOffen,
+  stelleWechseln: () => stelleWechseln,
   stornieren: () => stornieren,
   stufeInfo: () => stufeInfo,
   stufeLesen: () => stufeLesen,
@@ -157,16 +176,25 @@ __export(server_exports, {
   tafel: () => tafel,
   tafelFuerBildschirm: () => tafelFuerBildschirm,
   tafelZeile: () => tafelZeile,
+  truppAuswahl: () => truppAuswahl,
+  truppLesen: () => truppLesen,
   verbleibInfo: () => verbleibInfo,
   verbleibPruefen: () => verbleibPruefen,
   verlaufKurz: () => verlaufKurz,
   verlegen: () => verlegen,
   vieleZugleich: () => vieleZugleich,
+  vonDraussen: () => vonDraussen,
   vorbelegungAus: () => vorbelegungAus,
   wartendeSortiert: () => wartendeSortiert,
   wartezeit: () => wartezeit,
+  wegFuerProtokoll: () => wegFuerProtokoll,
+  wegKurz: () => wegKurz,
+  wegStand: () => wegStand,
   werteErgaenzen: () => werteErgaenzen,
   wertePruefen: () => wertePruefen,
+  zeitBerichtigen: () => zeitBerichtigen,
+  zeitMelden: () => zeitMelden,
+  zeitenNachziehen: () => zeitenNachziehen,
   zielStand: () => zielStand,
   zuUeberfuehren: () => zuUeberfuehren,
   zugangVon: () => zugangVon,
@@ -218,6 +246,9 @@ var GRENZEN = {
   ZUGRIFFE_TAGE: 365,
   PLAETZE_MAX: 80,
   BEREICHE_MAX: 12,
+  /** Orte je Standort für „Notfall draußen“ und Personen in einem Trupp */
+  ORTE_MAX: 40,
+  TRUPP_MAX: 8,
   ALTER_JAHRE_MAX: 130,
   ALTER_MONATE_MAX: 36,
   /** Code zum Koppeln eines Bildschirms */
@@ -242,9 +273,12 @@ var LAENGEN = {
   GRUND: 300,
   AN_WEN: 120,
   MANV_TEXT: 200,
-  PERSON_NAME: 200
+  PERSON_NAME: 200,
+  ORT: 40,
+  ORT_GENAU: 120
 };
 var STAENDE = [
+  { id: "draussen", name: "Draußen" },
   { id: "wartet", name: "Wartet" },
   { id: "behandlung", name: "In Behandlung" },
   { id: "beobachtung", name: "Beobachtung" },
@@ -579,17 +613,32 @@ function einstellungenSpeichern(bisher, body, wer, jetzt) {
 function istAnwesend(f) {
   return ANWESEND.indexOf(f.stand) >= 0;
 }
+function istDraussen(f) {
+  return f.stand === "draussen";
+}
+function istLaufend(f) {
+  return istAnwesend(f) || istDraussen(f);
+}
+function vonDraussen(f) {
+  return istDraussen(f) || zeitMs(f.los_am) !== null || zeitMs(f.patient_am) !== null;
+}
+var nieHier = (f) => vonDraussen(f) && zeitMs(f.angekommen_am) === null;
 function bisJetzt(x, jetzt) {
   const t = zeitMs(x);
   return t !== null && t <= jetzt + GRENZEN.UHR_VOR_MIN * MINUTE ? t : null;
 }
 function ankunftMs(f) {
-  const a = zeitMs(f.ankunft_angegeben);
-  return a !== null ? a : zeitMs(f.erfasst_am);
+  var _a, _b;
+  return (_b = (_a = zeitMs(f.angekommen_am)) != null ? _a : zeitMs(f.ankunft_angegeben)) != null ? _b : zeitMs(f.erfasst_am);
+}
+function beginnMs(f) {
+  var _a, _b;
+  return (_b = (_a = zeitMs(f.los_am)) != null ? _a : zeitMs(f.patient_am)) != null ? _b : ankunftMs(f);
 }
 var minuten = (ms) => Math.max(0, Math.floor(ms / MINUTE));
 function wartezeit(f, jetzt) {
   var _a;
+  if (nieHier(f)) return null;
   const von = ankunftMs(f);
   if (von === null) return null;
   const beginn = zeitMs(f.behandlung_ab);
@@ -627,8 +676,10 @@ function erinnerung(f, w, jetzt) {
     takt = w.erst;
   }
   if (takt === void 0) takt = null;
-  const ankunft = (_a = bisJetzt(f.ankunft_angegeben, jetzt)) != null ? _a : bisJetzt(f.erfasst_am, jetzt);
-  const bezug = art === "ersteinschaetzung" ? ankunft : (_b = bisJetzt(f.letzte_sichtung_am, jetzt)) != null ? _b : ankunft;
+  const hier = bisJetzt(f.angekommen_am, jetzt);
+  const ankunft = (_a = hier != null ? hier : bisJetzt(f.ankunft_angegeben, jetzt)) != null ? _a : bisJetzt(f.erfasst_am, jetzt);
+  let bezug = art === "ersteinschaetzung" ? ankunft : (_b = bisJetzt(f.letzte_sichtung_am, jetzt)) != null ? _b : ankunft;
+  if (hier !== null && bezug !== null && bezug < hier) bezug = hier;
   const faellig = takt === null || bezug === null ? null : bezug + takt * MINUTE;
   return { art, takt, bezug, faellig, istFaellig: faellig === null || jetzt >= faellig };
 }
@@ -645,8 +696,93 @@ function vieleZugleich(faelle, w) {
   return { ueber, wartend, offen: offen2, text: !ueber ? "" : w.manv_text ? `${w.manv_text} (${zahlen})` : `Viele Patienten zugleich: ${zahlen}` };
 }
 
-// src/lib/sanitaet/plaetze.ts
+// src/lib/sanitaet/weg.ts
+var WEG = [
+  { id: "los", feld: "los_am", name: "Losgegangen" },
+  { id: "patient", feld: "patient_am", name: "Beim Patienten" },
+  { id: "unterwegs", feld: "unterwegs_am", name: "Unterwegs" },
+  { id: "angekommen", feld: "angekommen_am", name: "Angekommen" }
+];
 function liste(x) {
+  let v = x;
+  if (typeof v === "string") {
+    try {
+      v = JSON.parse(v);
+    } catch (e) {
+      return [];
+    }
+  }
+  return Array.isArray(v) ? v : [];
+}
+function truppLesen(x) {
+  const aus = [];
+  for (const e of liste(x)) {
+    if (!e || typeof e !== "object") continue;
+    const id = txt(e.id), name = einzeilig(e.name);
+    if (id && !aus.some((p) => p.id === id)) aus.push({ id, name });
+  }
+  return aus;
+}
+function helferKurz(name) {
+  const t = einzeilig(name).split(" ").filter(Boolean);
+  if (t.length < 2) return t[0] || "";
+  return `${t[0]} ${t[t.length - 1].charAt(0).toUpperCase()}.`;
+}
+function orteLesen(x) {
+  const aus = [];
+  for (const e of liste(x)) {
+    const o = einzeilig(e);
+    if (o && !aus.some((y) => y.toLowerCase() === o.toLowerCase())) aus.push(o);
+  }
+  return aus.slice(0, GRENZEN.ORTE_MAX);
+}
+function ortePruefen(roh) {
+  if (!Array.isArray(roh)) return { ok: false, grund: "orte", fehler: "Die Orte sind nicht lesbar." };
+  const aus = [];
+  for (const e of roh) {
+    const o = einzeilig(e);
+    if (!o) continue;
+    if (o.length > LAENGEN.ORT) return { ok: false, grund: "orte", fehler: `Ein Ort hat höchstens ${LAENGEN.ORT} Zeichen.` };
+    if (aus.some((y) => y.toLowerCase() === o.toLowerCase())) return { ok: false, grund: "orte", fehler: `Den Ort ${o} gibt es zweimal.` };
+    aus.push(o);
+  }
+  if (aus.length > GRENZEN.ORTE_MAX) return { ok: false, grund: "orte", fehler: `Höchstens ${GRENZEN.ORTE_MAX} Orte.` };
+  return { ok: true, setzen: aus };
+}
+function wegStand(f) {
+  for (let i = WEG.length - 1; i >= 0; i--) {
+    const ms = zeitMs(f[WEG[i].feld]);
+    if (ms !== null) return { id: WEG[i].id, name: WEG[i].name, ms };
+  }
+  return null;
+}
+function wegKurz(f) {
+  if (!istDraussen(f)) return null;
+  const w = wegStand(f);
+  return { schritt: w ? w.id : "", seit: w ? uhrzeitBerlin(w.ms) : "", ort: txt(f.ort), trupp: truppLesen(f.trupp).map((p) => helferKurz(p.name)).filter(Boolean).join(", ") };
+}
+function gehaltenFuer(platzId, faelle) {
+  return platzId ? faelle.find((f) => istLaufend(f) && txt(f.halt_platz_id) === platzId && !txt(f.platz_id)) || null : null;
+}
+function platzName(id, plaetze, sonst) {
+  const p = plaetze.find((x) => x.id === txt(id));
+  return p ? p.name : sonst;
+}
+function wegFuerProtokoll(f) {
+  if (!vonDraussen(f)) return null;
+  return {
+    los_am: txt(f.los_am),
+    patient_am: txt(f.patient_am),
+    unterwegs_am: txt(f.unterwegs_am),
+    angekommen_am: txt(f.angekommen_am),
+    ort: txt(f.ort),
+    ort_genau: txt(f.ort_genau),
+    trupp: truppLesen(f.trupp).map((p) => p.name).filter(Boolean)
+  };
+}
+
+// src/lib/sanitaet/plaetze.ts
+function liste2(x) {
   let v = x;
   if (typeof v === "string") {
     if (v.trim() === "") return [];
@@ -661,7 +797,7 @@ function liste(x) {
 }
 function plaetzeLesen(x) {
   const aus = [];
-  for (const e of liste(x) || []) {
+  for (const e of liste2(x) || []) {
     if (!e || typeof e !== "object") continue;
     const o = e;
     const id = txt(o.id);
@@ -673,7 +809,7 @@ function plaetzeLesen(x) {
 }
 var schluessel = (p) => p.bereich.toLowerCase() + "\n" + p.name.toLowerCase();
 function plaetzePruefen(roh, neueId, bisher = []) {
-  const l = liste(roh);
+  const l = liste2(roh);
   if (!l) return { ok: false, grund: "plaetze", fehler: "Die Plätze sind nicht lesbar." };
   if (l.length > GRENZEN.PLAETZE_MAX) return { ok: false, grund: "plaetze_zu_viele", fehler: `Höchstens ${GRENZEN.PLAETZE_MAX} Plätze.` };
   const aus = [];
@@ -727,14 +863,16 @@ function belegung(plaetze, faelle) {
   for (const platz of plaetze) {
     let b = aus.find((x) => x.bereich.toLowerCase() === platz.bereich.toLowerCase());
     if (!b) {
-      b = { bereich: platz.bereich, plaetze: [], frei: 0, belegt: 0, gesperrt: 0 };
+      b = { bereich: platz.bereich, plaetze: [], frei: 0, gehalten: 0, belegt: 0, gesperrt: 0 };
       aus.push(b);
     }
     const drauf = belegtVon(platz.id, faelle);
     const frei = !drauf.length && !platz.gesperrt;
-    b.plaetze.push({ platz, faelle: drauf, frei });
+    const halt = frei ? gehaltenFuer(platz.id, faelle) : null;
+    b.plaetze.push({ platz, faelle: drauf, frei, halt });
     if (drauf.length) b.belegt++;
     else if (platz.gesperrt) b.gesperrt++;
+    else if (halt) b.gehalten++;
     else b.frei++;
   }
   return aus;
@@ -860,7 +998,7 @@ var KEINER = {
   nachlaufBis: null,
   grund: "konto"
 };
-var anwesendAn = (stelleId, faelle) => faelle.some((f) => f.stelle_id === stelleId && istAnwesend(f));
+var anwesendAn = (stelleId, faelle) => faelle.some((f) => f.stelle_id === stelleId && istLaufend(f));
 function stelleOffen(s, faelle, jetzt) {
   const bis = zeitMs(s.bis);
   if (s.status !== "offen" || bis === null) return false;
@@ -1047,7 +1185,8 @@ function endeAendern(s, neu, z, jetzt) {
 function stelleBeenden(s, faelle, z, jetzt) {
   if (!z.leiten) return nein("recht", "Beenden dürfen die Leitung der Stelle, die Führung oder die Leitung.");
   if (s.status !== "offen") return nein("beendet", "Diese Behandlungsstelle ist schon beendet.");
-  const da = faelle.filter((f) => f.stelle_id === s.id && istAnwesend(f)).length;
+  const da = faelle.filter((f) => f.stelle_id === s.id && istAnwesend(f)).length, weg = faelle.filter((f) => f.stelle_id === s.id && istDraussen(f)).length;
+  if (!da && weg) return nein("anwesend", `${weg === 1 ? "Ein Notfall ist" : weg + " Notfälle sind"} noch draußen. Zuerst „Angekommen“ oder den Verbleib eintragen.`);
   if (da) return nein("anwesend", `${da === 1 ? "Ein Patient ist" : da + " Patienten sind"} noch anwesend. Zuerst den Verbleib eintragen.`);
   return { ok: true, setzen: { status: "beendet", beendet_am: pbZeit(jetzt) } };
 }
@@ -1055,7 +1194,8 @@ function endeHinweis(s, faelle, jetzt) {
   const bis = zeitMs(s.bis);
   if (s.status !== "offen" || bis === null || jetzt < bis - GRENZEN.HINWEIS_ENDE_MIN * MINUTE) return "";
   if (jetzt < bis) return `Dienst endet um ${uhrzeitBerlin(bis)}, verlängern?`;
-  const da = faelle.filter((f) => f.stelle_id === s.id && istAnwesend(f)).length;
+  const da = faelle.filter((f) => f.stelle_id === s.id && istAnwesend(f)).length, weg = faelle.filter((f) => f.stelle_id === s.id && istDraussen(f)).length;
+  if (weg) return `Dienst überzogen: ${[da ? `${da === 1 ? "1 Patient" : da + " Patienten"} anwesend` : "", `${weg} draußen`].filter(Boolean).join(", ")}. Verlängern oder Verbleib eintragen.`;
   if (!da) return `Dienst endete um ${uhrzeitBerlin(bis)}. Verlängern oder beenden.`;
   return `Dienst überzogen: ${da === 1 ? "1 Patient" : da + " Patienten"} anwesend. Verlängern oder Verbleib eintragen.`;
 }
@@ -1113,8 +1253,8 @@ function ablehnen(e, p, z) {
   if (e.status !== "angefragt") return nein2("status", "Hier wartet keine Anfrage.");
   return { ok: true, setzen: { status: "abgelehnt" } };
 }
-function andereLeitung(e, liste2, jetzt) {
-  return liste2.some((x) => x.id !== e.id && x.user_id !== e.user_id && eintragGilt(x, jetzt) && rolleVon(x) === "leitung");
+function andereLeitung(e, liste3, jetzt) {
+  return liste3.some((x) => x.id !== e.id && x.user_id !== e.user_id && eintragGilt(x, jetzt) && rolleVon(x) === "leitung");
 }
 function rolleAendern(o) {
   const als = bestaetigtAls(o.person, o.zugang);
@@ -1131,7 +1271,7 @@ function austragen(o) {
   if (!p) return nein2("konto", "Dieses Konto hat keinen Zugang.");
   if (e.status !== "aktiv" && !(o.art === "entzogen" && (e.status === "ausgetragen" || e.status === "angefragt"))) return nein2("status", "Diese Person steht nicht in der Dienstliste.");
   const als = bestaetigtAls(p, o.zugang);
-  const zugeordnet = o.faelle.filter((f) => f.zustaendig === e.user_id && istAnwesend(f));
+  const zugeordnet = o.faelle.filter((f) => f.zustaendig === e.user_id && istLaufend(f));
   if (o.art === "entzogen") {
     if (als !== "admin" && als !== "fuehrung") return nein2("recht", "Den Zugang entziehen nur Führung oder Leitung.");
     return { ok: true, setzen: { eintrag: { status: "entzogen", ausgetragen_am: e.status === "ausgetragen" ? e.ausgetragen_am : pbZeit(jetzt) }, ohneZustaendig: zugeordnet.map((f) => f.id) } };
@@ -1139,6 +1279,8 @@ function austragen(o) {
   if (e.user_id !== p.id && !als) return nein2("recht", "Andere austragen dürfen Führung, Leitung oder die Leitung der Stelle.");
   if (e.user_id !== p.id && als === "leitung" && rolleVon(e) === "leitung") return nein2("rolle_recht", "Eine Leitung der Stelle tragen nur Führung oder Leitung aus.");
   if (zugeordnet.length) return nein2("uebergabe", `Zuerst übergeben: ${zugeordnet.map((f) => "Nr. " + f.nummer).join(", ")}.`);
+  const draussen = o.faelle.filter((f) => istDraussen(f) && truppLesen(f.trupp).some((p2) => p2.id === e.user_id));
+  if (draussen.length) return nein2("uebergabe", `Noch mit einem Trupp draußen: ${draussen.map((f) => "Nr. " + f.nummer).join(", ")}. Zuerst „Angekommen“ eintragen oder den Trupp ändern.`);
   if (o.stelleOffen && rolleVon(e) === "leitung" && !andereLeitung(e, o.liste, jetzt)) return nein2("letzte_leitung", "Zuerst eine andere Leitung der Stelle ernennen.");
   return { ok: true, setzen: { eintrag: { status: "ausgetragen", ausgetragen_am: pbZeit(jetzt) }, ohneZustaendig: [] } };
 }
@@ -1227,7 +1369,7 @@ function tafelZeile(f, plaetze, alle, w, jetzt) {
   const platz = plaetze.find((p) => p.id === f.platz_id);
   const ini = txt(f.initialen);
   const gleich = ini && istAnwesend(f) ? alle.filter((x) => istAnwesend(x) && txt(x.initialen) === ini).length : 0;
-  const an2 = ankunftMs(f);
+  const an2 = vonDraussen(f) && zeitMs(f.angekommen_am) === null ? null : ankunftMs(f);
   const stufe = stufeLesen(f.stufe);
   return {
     id: f.id,
@@ -1246,6 +1388,7 @@ function tafelZeile(f, plaetze, alle, w, jetzt) {
     wartet: dauerText(zielStand(f, w, jetzt).wartet),
     zustaendig: txt(f.zustaendig_name),
     faellig: faelligTexte(f, w, jetzt),
+    weg: wegKurz(f),
     version: typeof f.version === "number" ? f.version : 0
   };
 }
@@ -1257,11 +1400,24 @@ var an = (f) => {
 function wartendeSortiert(faelle) {
   return faelle.slice().sort((a, b) => stufeRang(a.stufe) - stufeRang(b.stufe) || an(a) - an(b) || nr(a, b));
 }
+function draussenSortiert(faelle) {
+  const kommt = (f) => zeitMs(f.unterwegs_am) === null ? 1 : 0;
+  return faelle.slice().sort((a, b) => {
+    var _a, _b;
+    return kommt(a) - kommt(b) || stufeRang(a.stufe) - stufeRang(b.stufe) || ((_a = beginnMs(a)) != null ? _a : 0) - ((_b = beginnMs(b)) != null ? _b : 0) || nr(a, b);
+  });
+}
+function haltVon(f) {
+  if (!f) return null;
+  const w = wegStand(f);
+  return { id: f.id, nummer: f.nummer, schritt: w ? w.id : "", seit: w ? uhrzeitBerlin(w.ms) : "" };
+}
 function tafel(stelle, faelleAlle, w, jetzt) {
   const faelle = faelleAlle.filter((f) => f.stelle_id === stelle.id);
   const da = faelle.filter(istAnwesend);
   const zeile = (f) => tafelZeile(f, stelle.plaetze, da, w, jetzt);
-  const bereiche = belegung(stelle.plaetze, da);
+  const weg = faelle.filter(istDraussen);
+  const bereiche = belegung(stelle.plaetze, da.concat(weg));
   const aufPlatz = (f) => stelle.plaetze.some((p) => p.id === f.platz_id);
   const faellig = (f) => {
     const e = erinnerung(f, w, jetzt);
@@ -1274,19 +1430,23 @@ function tafel(stelle, faelleAlle, w, jetzt) {
       anwesend: da.length,
       wartet: da.filter((f) => f.stand === "wartet").length,
       plaetze: stelle.plaetze.length,
-      frei: bereiche.reduce((s, b) => s + b.frei, 0)
+      frei: bereiche.reduce((s, b) => s + b.frei, 0),
+      gehalten: bereiche.reduce((s, b) => s + b.gehalten, 0),
+      draussen: weg.length
     },
     hinweis: endeHinweis(stelle, faelle, jetzt),
     viele: vieleZugleich(da, w),
     jetztFaellig: da.filter((f) => faelligTexte(f, w, jetzt).length > 0).sort((a, b) => stufeRang(a.stufe) - stufeRang(b.stufe) || faellig(a) - faellig(b) || nr(a, b)).map(zeile),
+    draussen: draussenSortiert(weg).map(zeile),
     nichtEingeschaetzt: wartendeSortiert(da.filter((f) => f.stand === "wartet" && ohneEinschaetzung(f))).map(zeile),
     wartebereich: wartendeSortiert(da.filter((f) => f.stand === "wartet" && !ohneEinschaetzung(f))).map(zeile),
     bereiche: bereiche.map((b) => ({
       bereich: b.bereich,
       frei: b.frei,
+      gehalten: b.gehalten,
       belegt: b.belegt,
       gesperrt: b.gesperrt,
-      plaetze: b.plaetze.map((p) => ({ id: p.platz.id, name: p.platz.name, art: p.platz.art, gesperrt: p.platz.gesperrt === true, frei: p.frei, faelle: p.faelle.map(zeile) }))
+      plaetze: b.plaetze.map((p) => ({ id: p.platz.id, name: p.platz.name, art: p.platz.art, gesperrt: p.platz.gesperrt === true, frei: p.frei, halt: haltVon(p.halt), faelle: p.faelle.map(zeile) }))
     })),
     ohnePlatz: da.filter((f) => f.stand !== "wartet" && !aufPlatz(f)).sort(nr).map(zeile),
     protokollOffen: faelle.filter((f) => f.stand === "beendet" && !txt(f.ueberfuehrt_am)).sort(nr).map(zeile)
@@ -1386,7 +1546,7 @@ function aufnehmen(o) {
         organization_id: stelle.organization_id,
         einsatz_id: stelle.einsatz_id,
         stelle_id: stelle.id,
-        nummer: naechsteNummer(faelle.filter((f) => f.stelle_id === stelle.id))
+        nummer: naechsteNummer(faelle)
       }, s.setzen), {
         stufe,
         stand: "wartet",
@@ -1410,6 +1570,9 @@ function offen(f) {
   return null;
 }
 var NICHT_DA = nein3("nicht_da", "Dieser Fall ist schon beendet.");
+function nichtDa(f) {
+  return istDraussen(f) ? nein3("noch_draussen", "Der Patient ist noch draußen. Zuerst „Angekommen“ eintragen.") : NICHT_DA;
+}
 function einschaetzen(f, body, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
@@ -1418,15 +1581,15 @@ function einschaetzen(f, body, wer, jetzt) {
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
   const { am, nachgetragen } = a.setzen;
-  if (!istAnwesend(f) && !nachgetragen) return NICHT_DA;
+  if (!istLaufend(f) && !nachgetragen) return NICHT_DA;
   const letzte = zeitMs(f.eingeschaetzt_am), gesehen = zeitMs(f.letzte_sichtung_am);
-  const gilt = istAnwesend(f) && (letzte === null || am >= letzte);
+  const gilt = istLaufend(f) && (letzte === null || am >= letzte);
   const fall = {};
   if (gilt) {
     fall.stufe = neu.id;
     fall.eingeschaetzt_am = pbZeit(am);
   }
-  if (istAnwesend(f) && (gesehen === null || am >= gesehen)) {
+  if (istLaufend(f) && (gesehen === null || am >= gesehen)) {
     fall.letzte_sichtung_am = pbZeit(am);
     fall.letzte_sichtung_von = "";
     fall.sichtung_davor = "";
@@ -1442,10 +1605,10 @@ function nachgesehen(f, body, wer, jetzt) {
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
   const { am, nachgetragen } = a.setzen;
-  if (!istAnwesend(f) && !nachgetragen) return NICHT_DA;
-  if (!stufeLesen(f.stufe) && (f.stand === "wartet" || f.stand === "transport")) return nein3("erst_einschaetzen", "Noch nicht eingeschätzt: Bitte zuerst eine Stufe wählen.");
+  if (!istLaufend(f) && !nachgetragen) return NICHT_DA;
+  if (!stufeLesen(f.stufe) && (f.stand === "wartet" || f.stand === "transport" || istDraussen(f))) return nein3("erst_einschaetzen", "Noch nicht eingeschätzt: Bitte zuerst eine Stufe wählen.");
   const gesehen = zeitMs(f.letzte_sichtung_am);
-  const gilt = istAnwesend(f) && (gesehen === null || am >= gesehen);
+  const gilt = istLaufend(f) && (gesehen === null || am >= gesehen);
   return {
     ok: true,
     setzen: {
@@ -1469,7 +1632,7 @@ function nachgesehenZurueck(f, wer, jetzt) {
 function standAendern(f, neu, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
-  if (!istAnwesend(f)) return NICHT_DA;
+  if (!istAnwesend(f)) return nichtDa(f);
   const stand = neu;
   if (ANWESEND.indexOf(stand) < 0) return nein3("stand", "Bitte einen Stand wählen. Beenden geht über den Verbleib.");
   if (stand === f.stand) return nein3("gleich", "Daran ändert sich nichts.");
@@ -1481,7 +1644,7 @@ function standAendern(f, neu, wer, jetzt) {
 function verlegen(f, platzId, plaetze, faelle, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
-  if (!istAnwesend(f)) return NICHT_DA;
+  if (!istAnwesend(f)) return nichtDa(f);
   const p = platzPruefen(platzId, f.id, plaetze, faelle.filter((x) => x.stelle_id === f.stelle_id));
   if (p.ok === false) return p;
   if (p.setzen.platz_id === txt(f.platz_id)) return nein3("gleich", "Daran ändert sich nichts.");
@@ -1489,7 +1652,7 @@ function verlegen(f, platzId, plaetze, faelle, wer, jetzt) {
     const x = plaetze.find((y) => y.id === id);
     return x ? x.name : "ohne Platz";
   };
-  return { ok: true, setzen: { fall: p.setzen, verlauf: eintrag("platz", jetzt, wer, { von: name(txt(f.platz_id)), nach: name(p.setzen.platz_id) }) } };
+  return { ok: true, setzen: { fall: __spreadValues(__spreadValues({}, p.setzen), p.setzen.platz_id && txt(f.halt_platz_id) ? { halt_platz_id: "" } : {}), verlauf: eintrag("platz", jetzt, wer, { von: name(txt(f.platz_id)), nach: name(p.setzen.platz_id) }) } };
 }
 function zustaendigSetzen(f, ziel, wer, jetzt) {
   const zu = offen(f);
@@ -1511,7 +1674,9 @@ function abschlussUebernehmen(f, z, wer, jetzt) {
 function angabenAendern(f, body, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
-  const s = stammdatenPruefen(body, f, jetzt, ankunftGrenze(f, jetzt));
+  const eingabe = __spreadValues({}, body);
+  if (vonDraussen(f)) delete eingabe.ankunft_angegeben;
+  const s = stammdatenPruefen(eingabe, f, jetzt, ankunftGrenze(f, jetzt));
   if (s.ok === false) return s;
   const fall = {};
   const felder = [];
@@ -1541,19 +1706,20 @@ function notieren(f, body, wer, jetzt) {
   return { ok: true, setzen: { fall: {}, verlauf: eintrag("notiz", a.setzen.am, wer, __spreadValues({ text }, a.setzen.nachgetragen ? { nachgetragen: true } : {})) } };
 }
 function beenden(f, body, wer, jetzt) {
-  var _a;
   const zu = offen(f);
   if (zu) return zu;
-  if (!istAnwesend(f)) return NICHT_DA;
+  if (!istLaufend(f)) return NICHT_DA;
   const v = verbleibPruefen(body, f);
   if (v.ok === false) return v;
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
-  const am = Math.min(jetzt, Math.max(a.setzen.am, (_a = ankunftMs(f)) != null ? _a : a.setzen.am));
+  const weg = vonDraussen(f) ? wegStand(f) : null;
+  const ab = vonDraussen(f) ? weg ? weg.ms : null : ankunftMs(f);
+  const am = Math.min(jetzt, Math.max(a.setzen.am, ab != null ? ab : a.setzen.am));
   return {
     ok: true,
     setzen: {
-      fall: __spreadValues({ stand: "beendet", stand_davor: f.stand, beendet_am: pbZeit(am) }, v.setzen),
+      fall: __spreadValues(__spreadValues({ stand: "beendet", stand_davor: f.stand, beendet_am: pbZeit(am) }, v.setzen), txt(f.halt_platz_id) ? { halt_platz_id: "" } : {}),
       verlauf: eintrag("beendet", am, wer, __spreadValues({ von: standName(f.stand), nach: verbleibInfo(v.setzen.verbleib).name }, a.setzen.nachgetragen ? { nachgetragen: true } : {}))
     }
   };
@@ -1562,7 +1728,7 @@ function beendenZurueck(f, plaetze, faelle, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
   if (f.stand !== "beendet") return nein3("nicht_beendet", "Dieser Fall ist nicht beendet.");
-  const stand = ANWESEND.indexOf(f.stand_davor) >= 0 ? f.stand_davor : "wartet";
+  const stand = istLaufend({ stand: f.stand_davor }) ? f.stand_davor : "wartet";
   const frei = platzPruefen(f.platz_id, f.id, plaetze, faelle.filter((x) => x.stelle_id === f.stelle_id)).ok;
   return {
     ok: true,
@@ -1583,6 +1749,199 @@ function stornieren(f, grundRoh, dokuIstLeer, z, wer, jetzt) {
   return { ok: true, setzen: { fall: { stand: "storniert", storniert_am: pbZeit(jetzt), storno_grund: grund }, verlauf: eintrag("storniert", jetzt, wer, { von: standName(f.stand), text: grund }) } };
 }
 
+// src/lib/sanitaet/draussen.ts
+var NICHT_DRAUSSEN = nein3("nicht_draussen", "Der Patient ist nicht mehr draußen.");
+var NACH = { nachgetragen: true };
+function ortPruefen(body, bisher) {
+  const ort = einzeilig(hat(body, "ort") ? body.ort : bisher.ort), genau = einzeilig(hat(body, "ort_genau") ? body.ort_genau : bisher.ort_genau);
+  if (ort.length > LAENGEN.ORT) return nein3("ort", `Der Ort hat höchstens ${LAENGEN.ORT} Zeichen. Alles Weitere gehört zu „Genauer“.`);
+  if (genau.length > LAENGEN.ORT_GENAU) return nein3("ort_genau", `„Genauer“ hat höchstens ${LAENGEN.ORT_GENAU} Zeichen.`);
+  return { ok: true, setzen: { ort, ort_genau: genau } };
+}
+function truppAuswahl(roh, dienst, bisher, streng, jetzt) {
+  const aus = [];
+  for (const x of Array.isArray(roh) ? roh : []) {
+    const id = txt(x);
+    if (!id || aus.some((p) => p.id === id)) continue;
+    const d = dienst.find((e) => e.user_id === id && eintragGilt(e, jetzt)), alt = bisher.find((p) => p.id === id);
+    if (d) aus.push({ id, name: einzeilig(d.name).slice(0, LAENGEN.PERSON_NAME) });
+    else if (alt) aus.push(alt);
+    else if (streng) return nein3("trupp", "Jemand aus dem Trupp steht gerade nicht im Dienst.");
+  }
+  if (aus.length > GRENZEN.TRUPP_MAX) return streng ? nein3("trupp", `Höchstens ${GRENZEN.TRUPP_MAX} Personen im Trupp.`) : { ok: true, setzen: aus.slice(0, GRENZEN.TRUPP_MAX) };
+  return { ok: true, setzen: aus };
+}
+function beginnen(o) {
+  const { body, stelle, wer, jetzt } = o;
+  const w = body.draussen === "los" ? WEG[0] : body.draussen === "patient" ? WEG[1] : null;
+  if (!w) return nein3("draussen", "Bitte „Wir gehen los“ oder „Wir sind schon beim Patienten“ wählen.");
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const p = ortPruefen(body, {});
+  if (p.ok === false) return p;
+  const t = truppAuswahl(body.trupp, o.dienst, [], false, a.setzen.am);
+  if (t.ok === false) return t;
+  return {
+    ok: true,
+    setzen: {
+      fall: __spreadProps(__spreadValues({
+        organization_id: stelle.organization_id,
+        einsatz_id: stelle.einsatz_id,
+        stelle_id: stelle.id,
+        nummer: naechsteNummer(o.faelle),
+        stufe: "",
+        stand: "draussen",
+        platz_id: "",
+        erfasst_am: pbZeit(jetzt),
+        [w.feld]: pbZeit(a.setzen.am)
+      }, p.setzen), {
+        trupp: t.setzen,
+        halt_platz_id: ""
+      }),
+      verlauf: eintrag("beginn_draussen", a.setzen.am, wer, __spreadValues(__spreadValues({ nach: w.name }, p.setzen.ort ? { text: p.setzen.ort } : {}), a.setzen.nachgetragen ? NACH : {}))
+    }
+  };
+}
+function dazwischen(f, i, t) {
+  let am = t;
+  for (let k = 0; k < i; k++) {
+    const x = zeitMs(f[WEG[k].feld]);
+    if (x !== null && x > am) am = x;
+  }
+  for (let k = WEG.length - 1; k > i; k--) {
+    const x = zeitMs(f[WEG[k].feld]);
+    if (x !== null && x < am) am = x;
+  }
+  return am;
+}
+function zeitMelden(f, body, wer, jetzt) {
+  const zu = offen(f);
+  if (zu) return zu;
+  const i = WEG.findIndex((w) => w.id === body.zeit);
+  if (i !== 1 && i !== 2) return nein3("zeit", "Bitte „Beim Patienten“ oder „Unterwegs“ wählen.");
+  if (!vonDraussen(f)) return NICHT_DRAUSSEN;
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const { am, nachgetragen } = a.setzen, da = zeitMs(f[WEG[i].feld]), rest = nachgetragen ? NACH : {};
+  if (!nachgetragen && da !== null) return nein3("gleich", `„${WEG[i].name}“ steht schon da: ${uhrzeitBerlin(da)} Uhr.`);
+  if (!nachgetragen && !istDraussen(f)) return NICHT_DRAUSSEN;
+  if (da !== null) return { ok: true, setzen: { fall: {}, verlauf: eintrag("weg", am, wer, __spreadValues({ nach: WEG[i].name, text: `Es gilt ${uhrzeitBerlin(da)} Uhr, das stand schon da.` }, rest)) } };
+  const gilt = dazwischen(f, i, am);
+  return { ok: true, setzen: { fall: { [WEG[i].feld]: pbZeit(gilt) }, verlauf: eintrag("weg", gilt, wer, __spreadValues({ nach: WEG[i].name }, rest)) } };
+}
+function angekommen(f, body, plaetze, faelle, wer, jetzt) {
+  const zu = offen(f);
+  if (zu) return zu;
+  if (!vonDraussen(f)) return NICHT_DRAUSSEN;
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const { am, nachgetragen } = a.setzen, rest = nachgetragen ? NACH : {};
+  if (!istDraussen(f)) {
+    if (nachgetragen) return { ok: true, setzen: { fall: {}, verlauf: eintrag("angekommen", am, wer, __spreadValues({ text: "Das stand schon da." }, rest)) } };
+    return istAnwesend(f) ? nein3("gleich", "Der Patient ist schon als angekommen eingetragen.") : NICHT_DRAUSSEN;
+  }
+  const p = platzPruefen(body.platz_id, f.id, plaetze, faelle.filter((x) => x.stelle_id === f.stelle_id));
+  if (p.ok === false) return p;
+  const gilt = dazwischen(f, 3, am), platz = p.setzen.platz_id;
+  return {
+    ok: true,
+    setzen: {
+      fall: __spreadValues({ stand: "wartet", angekommen_am: pbZeit(gilt), platz_id: platz }, platz ? { halt_platz_id: "" } : {}),
+      verlauf: eintrag("angekommen", gilt, wer, __spreadValues({ nach: platz ? platzName(platz, plaetze, "") : "" }, rest))
+    }
+  };
+}
+function zeitBerichtigen(f, body, wer, jetzt) {
+  var _a;
+  const zu = offen(f);
+  if (zu) return zu;
+  if (!vonDraussen(f)) return NICHT_DRAUSSEN;
+  const i = WEG.findIndex((w2) => w2.id === body.zeit);
+  if (i < 0) return nein3("zeit", "Diese Zeit gibt es nicht.");
+  const w = WEG[i], alt = zeitMs(f[w.feld]), hier = w.id === "angekommen";
+  if (hier && alt === null) return nein3("nicht_da", "Zuerst „Angekommen“ tippen, dann lässt sich die Zeit berichtigen.");
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const rest = __spreadValues({ text: w.name, von: alt === null ? "noch offen" : uhrzeitBerlin(alt) }, a.setzen.nachgetragen ? NACH : {});
+  if (txt(body.um).trim() === "") {
+    if (alt === null) return nein3("gleich", "Daran ändert sich nichts.");
+    if (hier) {
+      if (f.stand !== "wartet" || zeitMs(f.behandlung_ab) !== null) return nein3("in_behandlung", "Entfernen geht nur, solange der Patient hier noch wartet. Die Uhrzeit lässt sich berichtigen.");
+      return { ok: true, setzen: { fall: { stand: "draussen", angekommen_am: "", platz_id: "" }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: "entfernt, noch draußen" })) } };
+    }
+    if (i < 2 && zeitMs(f[WEG[1 - i].feld]) === null) return nein3("zeit_beginn", "Der Beginn muss stehen bleiben. Bitte die Uhrzeit berichtigen.");
+    return { ok: true, setzen: { fall: { [w.feld]: "" }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: "entfernt" })) } };
+  }
+  const t = zeitMs(body.um);
+  if (t === null) return nein3("um", "Die Uhrzeit ist nicht lesbar.");
+  if (t > jetzt + GRENZEN.UHR_VOR_MIN * MINUTE) return nein3("um", "Die Uhrzeit liegt in der Zukunft.");
+  if (t < ((_a = zeitMs(f.erfasst_am)) != null ? _a : jetzt) - GRENZEN.NACHTRAG_H * STUNDE) return nein3("um", `Höchstens ${GRENZEN.NACHTRAG_H} Stunden vor dem Beginn.`);
+  if (alt !== null && Math.floor(alt / MINUTE) === Math.floor(t / MINUTE)) return nein3("gleich", "Daran ändert sich nichts.");
+  for (let k = 0; k < WEG.length; k++) {
+    const x = zeitMs(f[WEG[k].feld]);
+    if (x === null || k === i) continue;
+    if (k < i && t < Math.floor(x / MINUTE) * MINUTE) return nein3("um", `Das liegt vor „${WEG[k].name}“ (${uhrzeitBerlin(x)}).`);
+    if (k > i && Math.floor(t / MINUTE) > Math.floor(x / MINUTE)) return nein3("um", `Das liegt nach „${WEG[k].name}“ (${uhrzeitBerlin(x)}).`);
+  }
+  const ende = zeitMs(f.beendet_am), beh = zeitMs(f.behandlung_ab);
+  if (ende !== null && Math.floor(t / MINUTE) > Math.floor(ende / MINUTE)) return nein3("um", `Das liegt nach dem Ende (${uhrzeitBerlin(ende)}).`);
+  if (beh !== null && Math.floor(t / MINUTE) > Math.floor(beh / MINUTE)) return nein3("um", `Das liegt nach dem Beginn der Behandlung (${uhrzeitBerlin(beh)}).`);
+  const neu = Math.min(t, jetzt);
+  return { ok: true, setzen: { fall: { [w.feld]: pbZeit(dazwischen(f, i, neu)) }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: uhrzeitBerlin(neu) })) } };
+}
+var ortText = (ort, genau) => [ort, genau].filter(Boolean).join(", ");
+function ortTruppAendern(f, body, dienst, wer, jetzt) {
+  const zu = offen(f);
+  if (zu) return zu;
+  if (!vonDraussen(f)) return NICHT_DRAUSSEN;
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
+  const p = ortPruefen(body, f);
+  if (p.ok === false) return p;
+  const bisher = truppLesen(f.trupp);
+  const t = hat(body, "trupp") ? truppAuswahl(body.trupp, dienst, bisher, true, jetzt) : { ok: true, setzen: bisher };
+  if (t.ok === false) return t;
+  const fall = {}, was = [];
+  if (p.setzen.ort !== txt(f.ort) || p.setzen.ort_genau !== txt(f.ort_genau)) {
+    fall.ort = p.setzen.ort;
+    fall.ort_genau = p.setzen.ort_genau;
+    was.push(`Ort: ${ortText(p.setzen.ort, p.setzen.ort_genau) || "ohne Angabe"}`);
+  }
+  if (t.setzen.map((x) => x.id).sort().join() !== bisher.map((x) => x.id).sort().join()) {
+    fall.trupp = t.setzen;
+    was.push(`Trupp: ${t.setzen.map((x) => x.name).filter(Boolean).join(", ") || "niemand eingetragen"}`);
+  }
+  if (!was.length) return nein3("gleich", "Daran ändert sich nichts.");
+  return { ok: true, setzen: { fall, verlauf: eintrag("ort_trupp", a.setzen.am, wer, __spreadValues({ text: was.join(". ") }, a.setzen.nachgetragen ? NACH : {})) } };
+}
+function freihalten(f, body, plaetze, faelle, wer, jetzt) {
+  const zu = offen(f);
+  if (zu) return zu;
+  const id = txt(body.platz_id), alt = txt(f.halt_platz_id);
+  if (id === alt) return nein3("gleich", "Daran ändert sich nichts.");
+  if (id === "") return { ok: true, setzen: { fall: { halt_platz_id: "" }, verlauf: eintrag("freihalten", jetzt, wer, { von: platzName(alt, plaetze, "Platz"), nach: "" }) } };
+  if (!istDraussen(f)) return NICHT_DRAUSSEN;
+  const hier = faelle.filter((x) => x.stelle_id === f.stelle_id);
+  const p = platzPruefen(id, f.id, plaetze, hier);
+  if (p.ok === false) return p;
+  const andere = gehaltenFuer(id, hier.filter((x) => x.id !== f.id));
+  if (andere) return nein3("platz_gehalten", `${platzName(id, plaetze, "Der Platz")} ist schon für Nr. ${andere.nummer} freigehalten.`);
+  return { ok: true, setzen: { fall: { halt_platz_id: id }, verlauf: eintrag("freihalten", jetzt, wer, __spreadProps(__spreadValues({}, alt ? { von: platzName(alt, plaetze, "Platz") } : {}), { nach: platzName(id, plaetze, "") })) } };
+}
+function stelleWechseln(f, ziel, von, alle, wer, jetzt) {
+  const zu = offen(f);
+  if (zu) return zu;
+  if (!istDraussen(f)) return istAnwesend(f) ? nein3("nicht_draussen", "Der Patient ist schon hier. Zum Übergeben bitte beenden mit „An eine andere Behandlungsstelle“.") : nichtDa(f);
+  if (!ziel || ziel.einsatz_id !== f.einsatz_id || ziel.organization_id !== f.organization_id) return nein3("stelle", "Diese Behandlungsstelle gibt es in diesem Dienst nicht.");
+  if (ziel.id === f.stelle_id) return nein3("gleich", "Daran ändert sich nichts.");
+  if (!stelleOffen(ziel, alle, jetzt)) return nein3("stelle_zu", `${ziel.name} ist nicht mehr offen.`);
+  const belegt = alle.some((x) => x.id !== f.id && x.stelle_id === ziel.id && x.nummer === f.nummer);
+  return {
+    ok: true,
+    setzen: { fall: __spreadValues({ stelle_id: ziel.id, halt_platz_id: "", platz_id: "" }, belegt ? { nummer: naechsteNummer(alle) } : {}), verlauf: eintrag("stelle_gewechselt", jetzt, wer, { von: von.name, nach: ziel.name }) }
+  };
+}
+
 // src/lib/sanitaet/aehnlich.ts
 function jahre(f) {
   const t = einzeilig(f.alter_wert);
@@ -1599,7 +1958,7 @@ function aehnlicheFaelle(neu, faelle, jetzt) {
   const ini = initialenAus(neu.vorname, neu.name) || initialenSauber(neu.initialen);
   const kennzeichen = kz(neu.kennzeichen);
   if (!ini && !kennzeichen) return [];
-  return faelle.filter((f) => f.id !== neu.id && f.stand !== "storniert").map((f) => ({ f, an: ankunftMs(f), k: kennzeichen !== "" && kz(f.kennzeichen) === kennzeichen })).filter((x) => x.an !== null && jetzt - x.an <= GRENZEN.AEHNLICH_H * STUNDE && (x.k || ini !== "" && txt(x.f.initialen) === ini && alterPasst(neu, x.f))).sort((a, b) => Number(b.k) - Number(a.k) || b.an - a.an || b.f.nummer - a.f.nummer).slice(0, GRENZEN.AEHNLICH_MAX).map((x) => ({ id: x.f.id, nummer: x.f.nummer, kurz: txt(x.f.initialen), alter: alterText(x.f), um: uhrzeitBerlin(x.an), gleichesKennzeichen: x.k }));
+  return faelle.filter((f) => f.id !== neu.id && f.stand !== "storniert").map((f) => ({ f, an: beginnMs(f), k: kennzeichen !== "" && kz(f.kennzeichen) === kennzeichen })).filter((x) => x.an !== null && jetzt - x.an <= GRENZEN.AEHNLICH_H * STUNDE && (x.k || ini !== "" && txt(x.f.initialen) === ini && alterPasst(neu, x.f))).sort((a, b) => Number(b.k) - Number(a.k) || b.an - a.an || b.f.nummer - a.f.nummer).slice(0, GRENZEN.AEHNLICH_MAX).map((x) => ({ id: x.f.id, nummer: x.f.nummer, kurz: txt(x.f.initialen), alter: alterText(x.f), um: uhrzeitBerlin(x.an), gleichesKennzeichen: x.k, draussen: istDraussen(x.f) }));
 }
 
 // src/lib/sanitaet/vorbelegung.ts
@@ -1609,11 +1968,17 @@ function vorbelegungAus(f, einsatz) {
     if (v !== "") w[k] = v;
   };
   setze("einsatz_nr", einzeilig(einsatz.nummer));
-  const an2 = ankunftMs(f);
-  if (an2 !== null) {
-    w.einsatz_datum = berlinTeile(an2).tag;
-    w.zeit_ankunft_patient = uhrzeitBerlin(an2);
-  }
+  const beginn = beginnMs(f);
+  if (beginn !== null) w.einsatz_datum = berlinTeile(beginn).tag;
+  const uhr = (k, ms) => {
+    if (ms !== null) w[k] = uhrzeitBerlin(ms);
+  };
+  if (vonDraussen(f)) {
+    uhr("zeit_uebernahme", zeitMs(f.los_am));
+    uhr("zeit_ankunft_patient", zeitMs(f.patient_am));
+    uhr("zeit_abfahrt", zeitMs(f.unterwegs_am));
+  } else uhr("zeit_ankunft_patient", ankunftMs(f));
+  if (f.stand === "beendet" && f.verbleib === "rettungsdienst") uhr("zeit_uebergabe", zeitMs(f.beendet_am));
   setze("name", einzeilig(f.name));
   setze("vorname", einzeilig(f.vorname));
   const alter = einzeilig(f.alter_wert);
@@ -1623,6 +1988,20 @@ function vorbelegungAus(f, einsatz) {
     if (f.alter_geschaetzt) w.alter_geschaetzt = true;
   }
   return w;
+}
+var FALL_ZEITEN = ["zeit_uebernahme", "zeit_ankunft_patient", "zeit_abfahrt", "zeit_uebergabe"];
+function zeitenNachziehen(werte, vorher, nachher) {
+  if (!werte) return null;
+  const aus = __spreadValues({}, werte);
+  let anders = false;
+  for (const k of FALL_ZEITEN) {
+    const alt = txt(vorher[k]), neu = txt(nachher[k]);
+    if (alt === neu || alt === "" || txt(werte[k]) !== alt) continue;
+    if (neu === "") delete aus[k];
+    else aus[k] = neu;
+    anders = true;
+  }
+  return anders ? aus : null;
 }
 var VERWALTUNG = ["einsatz_nr", "unterschrift", "protokoll_version", "absender", "frist", "abgesendet", "eingang_sha256", "aenderungen", "sanitaetsdienst"];
 function leererWert(v) {
@@ -1705,7 +2084,16 @@ function fallAnsicht(f, plaetze, alle, w, jetzt) {
     verbleib_text: txt(f.verbleib_text),
     storniert_am: txt(f.storniert_am),
     storno_grund: txt(f.storno_grund),
-    ueberfuehrt_am: txt(f.ueberfuehrt_am)
+    ueberfuehrt_am: txt(f.ueberfuehrt_am),
+    von_draussen: vonDraussen(f),
+    los_am: txt(f.los_am),
+    patient_am: txt(f.patient_am),
+    unterwegs_am: txt(f.unterwegs_am),
+    angekommen_am: txt(f.angekommen_am),
+    ort: txt(f.ort),
+    ort_genau: txt(f.ort_genau),
+    trupp: truppLesen(f.trupp),
+    halt_platz_id: txt(f.halt_platz_id)
   });
 }
 var FELDER_GERAET = [
@@ -1731,7 +2119,14 @@ var FELDER_GERAET = [
   "zustaendig_name",
   "beendet_am",
   "verbleib",
-  "verbleib_an"
+  "verbleib_an",
+  "los_am",
+  "patient_am",
+  "unterwegs_am",
+  "angekommen_am",
+  "ort",
+  "ort_genau",
+  "halt_platz_id"
 ];
 function fallFuerGeraet(f) {
   const aus = { hat_name: einzeilig(f.name) !== "" || einzeilig(f.vorname) !== "" };
@@ -1739,10 +2134,12 @@ function fallFuerGeraet(f) {
     const v = f[k];
     if (v !== void 0 && v !== "" && v !== false) aus[k] = v;
   }
+  const trupp = truppLesen(f.trupp);
+  if (trupp.length) aus.trupp = trupp;
   return aus;
 }
 function faelleFuerGeraet(stelleId, faelle) {
-  return faelle.filter((f) => f.stelle_id === stelleId && (istAnwesend(f) || f.stand === "beendet" && !txt(f.ueberfuehrt_am))).map(fallFuerGeraet);
+  return faelle.filter((f) => f.stelle_id === stelleId && (istLaufend(f) || f.stand === "beendet" && !txt(f.ueberfuehrt_am))).map(fallFuerGeraet);
 }
 function tafelFuerBildschirm(t) {
   return __spreadProps(__spreadValues({}, t), { protokollOffen: [] });
@@ -1811,7 +2208,7 @@ function signaturPruefen(roh) {
   if (!/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(s) || s.length > GRENZEN.SIGNATUR_ZEICHEN) return { ok: false, grund: "signatur", fehler: "Die Unterschrift ist nicht lesbar. Bitte noch einmal unterschreiben." };
   return { ok: true, setzen: { signature: s } };
 }
-var ZUSAMMEN = [["name", "vorname"], ["gebdatum", "gebdatum_geschaetzt", "alter_wert", "alter_einheit", "alter_geschaetzt"], ["einsatz_datum"], ["zeit_ankunft_patient"]];
+var ZUSAMMEN = [["name", "vorname"], ["gebdatum", "gebdatum_geschaetzt", "alter_wert", "alter_einheit", "alter_geschaetzt"], ["einsatz_datum"], ...FALL_ZEITEN.map((k) => [k])];
 function werteErgaenzen(werte, vorbelegt) {
   const aus = __spreadValues({}, werte);
   for (const gruppe of ZUSAMMEN) {
@@ -1885,6 +2282,8 @@ function sanitaetSchluessel(o) {
     verlauf
   };
   if (o.abschluss.ohneVerbleib) aus.ohne_verbleib = true;
+  const draussen = wegFuerProtokoll(f);
+  if (draussen) aus.draussen = draussen;
   if (verlauf.length < o.verlauf.length) aus.verlauf_gekuerzt = o.verlauf.length - verlauf.length;
   return aus;
 }
@@ -1899,4 +2298,4 @@ function protokollWerte(o) {
 var NICHT_ABGESCHLOSSEN = "Nicht abgeschlossen. 24 Stunden nach dem Ende des Dienstes vom Server übernommen.";
 
 // src/lib/sanitaet/server.ts
-var FASSUNG = 1;
+var FASSUNG = 2;

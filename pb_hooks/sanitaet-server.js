@@ -14,14 +14,14 @@
 // Regeln für diese Datei wie in einsatzdoku-server.js: kein Spread, keine Vorgabewerte in Parametern, kein ?. und ??.
 
 const KENNUNG = /^[a-z0-9]{15}$/
-const FASSUNG = 1
+const FASSUNG = 2
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 const STELLEN_MAX = 20
 const FAELLE_MAX = 3000
 
 const FELDER = {
   sanitaet_einstellungen: { text: ["organization_id", "gueltig", "entwurf", "pin_hash", "pin_salz"], bool: [], zahl: ["version"] },
-  sanitaet_standorte: { text: ["organization_id", "name", "plaetze", "archiviert_am"], bool: [], zahl: ["version"] },
+  sanitaet_standorte: { text: ["organization_id", "name", "plaetze", "orte", "archiviert_am"], bool: [], zahl: ["version"] },
   sanitaet_stellen: {
     text: ["organization_id", "einsatz_id", "einsatz_nummer", "name", "status", "von", "bis", "beendet_am", "plaetze", "standort_id", "standort_name",
       "eroeffnet_von", "eroeffnet_von_name"],
@@ -36,7 +36,8 @@ const FELDER = {
     text: ["organization_id", "einsatz_id", "stelle_id", "kennzeichen", "name", "vorname", "initialen", "alter_wert", "alter_einheit", "beschwerde",
       "stufe", "stand", "stand_davor", "platz_id", "erfasst_am", "ankunft_angegeben", "eingeschaetzt_am", "letzte_sichtung_am", "letzte_sichtung_von",
       "sichtung_davor", "behandlung_ab", "zustaendig", "zustaendig_name", "abschluss_durch", "beendet_am", "verbleib", "verbleib_an", "verbleib_text",
-      "storniert_am", "storno_grund", "ueberfuehrt_am", "protokoll_id"],
+      "storniert_am", "storno_grund", "ueberfuehrt_am", "protokoll_id",
+      "los_am", "patient_am", "unterwegs_am", "angekommen_am", "ort", "ort_genau", "trupp", "halt_platz_id"],
     bool: ["unbekannt", "alter_geschaetzt"], zahl: ["nummer", "version"],
   },
   sanitaet_dokus: { text: ["organization_id", "fall_id", "werte", "geschrieben", "bearbeitet_am", "bearbeitet_von", "bearbeitet_von_name"], bool: [], zahl: ["version"] },
@@ -58,7 +59,8 @@ const STATUS_GRUND = {
   403: ["recht", "rolle_recht", "fremd", "doku", "entzogen", "konto", "modul", "probe", "nicht_eingetragen", "angefragt", "abgelehnt", "ausgetragen", "noch_nicht", "keine_stelle", "getrennt"],
   404: ["einsatz", "nicht_gefunden"],
   409: ["version", "schon", "gleich", "platz_belegt", "platz_gesperrt", "platz_unbekannt", "storniert", "abgeschlossen", "nicht_da", "nicht_beendet", "beendet", "einsatz_beendet",
-    "letzte_leitung", "uebergabe", "anwesend", "status", "kennung", "vorgang", "verbleib", "zu_spaet", "nichts", "erst_einschaetzen"],
+    "letzte_leitung", "uebergabe", "anwesend", "status", "kennung", "vorgang", "verbleib", "zu_spaet", "nichts", "erst_einschaetzen",
+    "nicht_draussen", "noch_draussen", "platz_gehalten", "stelle_zu", "in_behandlung"],
   413: ["zu_gross"],
 }
 function statusFuer(grund) {
@@ -267,7 +269,9 @@ function vorgang(x, body, bezug) {
   if (!KENNUNG.test(v)) return { f: fehler("vorgang_kennung", "Die Kennung des Vorgangs ist nicht lesbar.") }
   const alt = finden(x.app, "sanitaet_verlauf", v)
   if (!alt) return { id: v, bereits: false }
-  if (s(alt, "person_id") === x.k.person.id && s(alt, "fall_id") === (bezug.fall_id || "") && s(alt, "stelle_id") === (bezug.stelle_id || "")) return { id: v, bereits: true }
+  // Am Fall zählt nur der Fall: Seine Behandlungsstelle kann inzwischen gewechselt haben
+  const derselbe = s(alt, "fall_id") === (bezug.fall_id || "") && (bezug.fall_id ? true : s(alt, "stelle_id") === (bezug.stelle_id || ""))
+  if (s(alt, "person_id") === x.k.person.id && derselbe) return { id: v, bereits: true }
   return { f: fehler("vorgang", "Diese Kennung ist schon vergeben.") }
 }
 
@@ -390,7 +394,7 @@ function pinSchreiben(x) {
 
 function standortAntwort(x, rec) {
   const o = alsObjekt(rec, "sanitaet_standorte")
-  return { id: o.id, name: o.name, plaetze: x.R.plaetzeLesen(o.plaetze), archiviert: o.archiviert_am !== "", version: o.version }
+  return { id: o.id, name: o.name, plaetze: x.R.plaetzeLesen(o.plaetze), orte: x.R.orteLesen(o.orte), archiviert: o.archiviert_am !== "", version: o.version }
 }
 function standorteHolen(x) {
   if (!x.R.darfStandorte(x.k.person)) return { f: fehler("recht", "Standorte verwalten Leitung und Führung („Einsätze verwalten“).") }
@@ -417,8 +421,11 @@ function standortSchreiben(x) {
     if (rec && Number(body.version) !== z(rec, "version")) return { f: fehler("version", "Inzwischen hat jemand anderes den Standort geändert. Bitte neu ansehen.", { standort: standortAntwort(y, rec) }) }
     const pl = x.R.plaetzePruefen(body.plaetze, neueId, rec ? x.R.plaetzeLesen(s(rec, "plaetze")) : [])
     if (!pl.ok) return { f: ausRechnung(pl) }
-    if (rec) { setzen(rec, { name: name, plaetze: pl.setzen, version: z(rec, "version") + 1 }); y.app.save(rec); return gut(y, { standort: standortAntwort(y, rec) }) }
-    return gut(y, { standort: standortAntwort(y, neuerSatz(y, "sanitaet_standorte", "", { organization_id: p.organization_id, name: name, plaetze: pl.setzen, archiviert_am: "", version: 1 })) })
+    // Orte für „Notfall draußen“; nennt die Anfrage keine, bleiben die bisherigen
+    const orte = Array.isArray(body.orte) || !rec ? x.R.ortePruefen(body.orte || []) : { ok: true, setzen: x.R.orteLesen(s(rec, "orte")) }
+    if (!orte.ok) return { f: ausRechnung(orte) }
+    if (rec) { setzen(rec, { name: name, plaetze: pl.setzen, orte: orte.setzen, version: z(rec, "version") + 1 }); y.app.save(rec); return gut(y, { standort: standortAntwort(y, rec) }) }
+    return gut(y, { standort: standortAntwort(y, neuerSatz(y, "sanitaet_standorte", "", { organization_id: p.organization_id, name: name, plaetze: pl.setzen, orte: orte.setzen, archiviert_am: "", version: 1 })) })
   })
 }
 function standortArchivieren(x) {
@@ -529,6 +536,22 @@ function stelleTafel(x) {
     stelle: stelleAntwort(x, l, l.stelle), tafel: x.R.tafel(l.stelle, l.faelle, werte, x.jetzt), zugang: zugangKurz(x, l), einsatz: { id: l.einsatz.id, nummer: l.einsatz.nummer, stichwort: l.einsatz.stichwort },
     // Damit das Gerät ohne Netz weiterrechnen kann: nur für den Dienst, ohne Namen
     geraet: l.zugang.arbeiten ? { werte: werte, faelle: x.R.faelleFuerGeraet(l.stelle.id, l.faelle) } : null,
+    vor_ort: l.zugang.arbeiten ? vorOrt(x, l) : null,
+  })
+}
+/** Für „Notfall draußen“: die Orte des Standorts (immer die jetzigen) und wer gerade im Dienst steht */
+function vorOrt(x, l) {
+  const st = finden(x.app, "sanitaet_standorte", l.stelle.standort_id)
+  return {
+    orte: st && s(st, "organization_id") === l.einsatz.organization_id ? x.R.orteLesen(s(st, "orte")) : [],
+    dienst: l.dienst.filter(function (d) { return x.R.eintragGilt(d, x.jetzt) }).map(function (d) { return { id: d.user_id, name: d.name } }),
+  }
+}
+/** Wohin ein Patient von draußen sonst kommen kann: die anderen offenen Stellen dieses Dienstes mit ihren freien Plätzen */
+function andereStellen(x, l) {
+  return l.stellen.filter(function (st) { return st.id !== l.stelle.id && x.R.stelleOffen(st, l.faelle, x.jetzt) }).map(function (st) {
+    const b = x.R.belegung(st.plaetze, l.faelle.filter(function (f) { return f.stelle_id === st.id }))
+    return { id: st.id, name: st.name, plaetze: st.plaetze.length, frei: b.reduce(function (n, y) { return n + y.frei }, 0) }
   })
 }
 function stelleVerlauf(x) {
@@ -688,15 +711,21 @@ function fallAufnehmen(x) {
     if (!KENNUNG.test(id)) return { f: fehler("id", "Die Kennung ist nicht lesbar.") }
     const schon = finden(y.app, "sanitaet_faelle", id)
     if (schon) {
-      const selbst = ersteVon(y.app, "sanitaet_verlauf", "fall_id = {:f} && art = 'aufnahme' && person_id = {:p}", { f: id, p: x.k.person.id })
-      if (s(schon, "stelle_id") !== l.stelle.id || !selbst) return { f: fehler("kennung", "Diese Kennung ist schon vergeben.") }
+      const selbst = ersteVon(y.app, "sanitaet_verlauf", "fall_id = {:f} && (art = 'aufnahme' || art = 'beginn_draussen') && person_id = {:p}", { f: id, p: x.k.person.id })
+      // Von draußen kann er inzwischen in eine andere Stelle desselben Dienstes unterwegs sein
+      const wo = l.stellen.find(function (st) { return st.id === s(schon, "stelle_id") })
+      if (!wo || !selbst || (wo.id !== l.stelle.id && !body.draussen)) return { f: fehler("kennung", "Diese Kennung ist schon vergeben.") }
+      l.stelle = wo
       return gut(y, { fall: fallAntwort(y, l, alsObjekt(schon, "sanitaet_faelle"), werte), bereits: true })
     }
     const zu = !x.R.stelleOffen(l.stelle, l.faelle, x.jetzt)
     if (zu && !damals) return { f: fehler("beendet", "Diese Behandlungsstelle ist beendet.") }
     const vorher = faelleDer(l)
     if (vorher.length >= FAELLE_MAX) return { f: fehler("zu_viele", "An dieser Stelle sind schon " + FAELLE_MAX + " Fälle. Bitte eine weitere Stelle eröffnen.") }
-    const r = x.R.aufnehmen({ body: body, stelle: l.stelle, faelle: vorher, wer: x.k.wer, jetzt: x.jetzt })
+    // Die Nummer zählt im ganzen Einsatz, deshalb alle seine Fälle
+    const r = x.E.txt(body.draussen) !== ""
+      ? x.R.beginnen({ body: body, stelle: l.stelle, dienst: l.dienst, faelle: l.faelle, wer: x.k.wer, jetzt: x.jetzt })
+      : x.R.aufnehmen({ body: body, stelle: l.stelle, faelle: l.faelle, wer: x.k.wer, jetzt: x.jetzt })
     if (!r.ok) return { f: ausRechnung(r) }
     // Nach dem Dienst nachgetragen: Wer aufgenommen hat, ist zuständig und kann den Fall im Nachlauf fertigschreiben
     const spaet = zu || !l.zugang.arbeiten ? { zustaendig: x.k.person.id, zustaendig_name: x.E.einzeilig(x.k.name).slice(0, 200) } : {}
@@ -771,6 +800,7 @@ function fallHolen(x) {
       uebernehmen: x.R.abschlussUebernehmen(l.fall, l.zugang, x.k.wer, x.jetzt).ok, stornieren: l.zugang.leiten || l.zugang.aufsicht, zugriffe: l.zugang.aufsicht,
     },
     stelle: { id: l.stelle.id, name: l.stelle.name, plaetze: l.stelle.plaetze }, einsatz: { id: l.einsatz.id, nummer: l.einsatz.nummer },
+    vor_ort: l.zugang.arbeiten && x.R.vonDraussen(l.fall) ? vorOrt(x, l) : null, andere_stellen: l.zugang.arbeiten && x.R.istDraussen(l.fall) ? andereStellen(x, l) : [],
   })
 }
 function fallName(x) {
@@ -804,6 +834,19 @@ const SCHRITTE = {
   angaben: { wer: "auch", neu: true, rechne: function (o) { return o.x.R.angabenAendern(o.f, o.body, o.wer, o.x.jetzt) } },
   notiz: { wer: "auch", spaet: true, frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.notieren(o.f, o.body, o.wer, o.x.jetzt) } },
   beenden: { wer: "auch", spaet: true, neu: true, rechne: function (o) { return o.x.R.beenden(o.f, o.body, o.wer, o.x.jetzt) } },
+  // Notfall draußen. Ein Tipp vom Weg füllt nur eine leere Zeit, Ankommen und Freihalten prüfen den Platz selbst: ohne Fassung
+  weg: { wer: "arbeiten", spaet: true, frei: function () { return true }, neu: true, rechne: function (o) { return o.x.R.zeitMelden(o.f, o.body, o.wer, o.x.jetzt) } },
+  angekommen: { wer: "arbeiten", spaet: true, frei: function () { return true }, neu: true, rechne: function (o) { return o.x.R.angekommen(o.f, o.body, o.l.stelle.plaetze, o.l.faelle, o.wer, o.x.jetzt) } },
+  freihalten: { wer: "arbeiten", frei: function () { return true }, neu: true, rechne: function (o) { return o.x.R.freihalten(o.f, o.body, o.l.stelle.plaetze, o.l.faelle, o.wer, o.x.jetzt) } },
+  "zeit-berichtigen": { wer: "auch", spaet: true, neu: true, rechne: function (o) { return o.x.R.zeitBerichtigen(o.f, o.body, o.wer, o.x.jetzt) } },
+  "ort-trupp": { wer: "auch", spaet: true, neu: true, rechne: function (o) { return o.x.R.ortTruppAendern(o.f, o.body, o.l.dienst, o.wer, o.x.jetzt) } },
+  stelle: {
+    wer: "arbeiten", neu: true,
+    rechne: function (o) {
+      const id = o.x.E.txt(o.body.stelle_id)
+      return o.x.R.stelleWechseln(o.f, o.l.stellen.find(function (st) { return st.id === id }) || null, o.l.stelle, o.l.faelle, o.wer, o.x.jetzt)
+    },
+  },
   "beenden-zurueck": {
     wer: "arbeiten", neu: true,
     rechne: function (o) {
@@ -829,6 +872,14 @@ function zustaendigRechnen(o) {
   if (!u || !o.x.R.personAus(userObjekt(u), o.x.jetzt)) return { ok: false, grund: "ziel", fehler: "Diese Person steht gerade nicht im Dienst." }
   return o.x.R.zustaendigSetzen(o.f, { id: id, name: s(u, "name") }, o.wer, o.x.jetzt)
 }
+/** Eine Zeit am Fall wurde berichtigt: Steht im Zwischenstand der Doku noch genau die alte, zieht sie dort mit. */
+function zeitenInDoku(y, l, alt, neu) {
+  const e = { nummer: l.einsatz.nummer }, d = dokuVon(y.app, alt.id)
+  const werte = d.rec ? y.R.zeitenNachziehen(d.werte, y.R.vorbelegungAus(alt, e), y.R.vorbelegungAus(neu, e)) : null
+  if (!werte) return
+  setzen(d.rec, { werte: werte, version: d.version + 1 })
+  y.app.save(d.rec)
+}
 function fallSchritt(x) {
   const schritt = Object.prototype.hasOwnProperty.call(SCHRITTE, x.schritt) ? SCHRITTE[x.schritt] : null
   if (!schritt) return { f: NICHT_GEFUNDEN }
@@ -848,9 +899,13 @@ function fallSchritt(x) {
     const r = schritt.rechne({ x: x, y: y, l: l, f: f, body: body, wer: x.k.wer })
     if (!r.ok) return { f: ausRechnung(r) }
     const vorher = faelleDer(l)
-    const neu = fallSchreiben(y, l, f, r.setzen, v.id, schritt.neu)
+    // Ein später Tipp, der nur noch in den Verlauf kommt, ändert auch die Fassung nicht
+    const neu = fallSchreiben(y, l, f, r.setzen, v.id, schritt.neu && (Object.keys(r.setzen.fall).length > 0 || !schritt.frei))
     l.faelle = mitAenderung(l.faelle, f.id, neu)
+    zeitenInDoku(y, l, f, neu)
     vieleVermerken(y, l, vorher, faelleDer(l), werte)
+    // Andere Behandlungsstelle: Die Antwort zeigt ihn dort
+    l.stelle = l.stellen.find(function (st) { return st.id === neu.stelle_id }) || l.stelle
     // Wer jetzt abgeschlossen oder übernommen hat, darf den Fall danach sehen
     l.zugang = zugang(y, l)
     // vorher: So erkennt ein Gerät, das mehrere Einträge nachreicht, ob dazwischen jemand anderes geändert hat
@@ -1113,7 +1168,7 @@ function vomServer(x, stelleId, fallId) {
     y.k = Object.assign({}, x.k, { person: { id: "", organization_id: l.einsatz.organization_id } })
     const am = x.E.pbZeit(x.jetzt)
     if (auftrag.ohneVerbleib) {
-      const stand = { stand: "beendet", stand_davor: l.fall.stand, beendet_am: am }
+      const stand = { stand: "beendet", stand_davor: l.fall.stand, beendet_am: am, halt_platz_id: "" }
       setzen(l.fallRec[fallId], stand)
       l.fall = Object.assign({}, l.fall, stand)
     }
@@ -1168,7 +1223,7 @@ function takt(app, M, neu, jetzt) {
       if (l.stelle.status !== "offen" || ende === null || jetzt <= ende + R.GRENZEN.UEBERFUEHREN_H * 3600000) return
       imTx(x, function (y) {
         const m = stelleLaden(y, y.app, id)
-        if (m.stelle.status !== "offen" || m.faelle.some(R.istAnwesend)) return gut(y, {})
+        if (m.stelle.status !== "offen" || m.faelle.some(R.istLaufend)) return gut(y, {})
         setzen(m.rec, { status: "beendet", beendet_am: E.pbZeit(jetzt) })
         y.app.save(m.rec)
         bildschirmeTrennen(y.app, id, E.pbZeit(jetzt))
@@ -1202,7 +1257,11 @@ function takt(app, M, neu, jetzt) {
   if (n.ueberfuehrt || n.beendet || n.geloescht || n.fehler) app.logger().info("[sanitaet] Takt", "ueberfuehrt", n.ueberfuehrt, "beendet", n.beendet, "geloescht", n.geloescht, "fehler", n.fehler)
   return n
 }
-function alleDa(app) { return SAMMLUNGEN.every(function (n) { return sammlungDa(app, n) }) }
+/** Alle Sammlungen da, und die Fälle mit den Feldern dieser Fassung? Sonst ginge ein Notfall draußen ohne seine Zeiten verloren. */
+function alleDa(app) {
+  if (!SAMMLUNGEN.every(function (n) { return sammlungDa(app, n) })) return false
+  try { return !!app.findCollectionByNameOrId("sanitaet_faelle").fields.getByName("los_am") } catch (err) { return false }
+}
 
 // ── Routen ──────────────────────────────────────────────────────────────────
 

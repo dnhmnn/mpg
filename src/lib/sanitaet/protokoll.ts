@@ -11,7 +11,8 @@ import { alterText } from './anzeige'
 import { stufeLesen, stufeText } from './stufen'
 import { GRENZEN, type ListenEintrag, type SanFall, type SanStelle, type VerlaufEintrag } from './typen'
 import { verbleibInfo } from './verbleib'
-import { leererWert, VERWALTUNG, type FormularWerte } from './vorbelegung'
+import { FALL_ZEITEN, leererWert, VERWALTUNG, type FormularWerte } from './vorbelegung'
+import { wegFuerProtokoll } from './weg'
 import { bestaetigt } from './zugang'
 
 /** Nimmt der Zwischenstand nie an: was der Server setzt, was zum Abschluss gehört und was gesperrt ist. */
@@ -38,7 +39,7 @@ export function signaturPruefen(roh: unknown): Setzen<{ signature: string }> {
 }
 
 /** Angaben, die nur zusammen einen Sinn ergeben: Ist eine davon im Formular gefüllt, ergänzt der Server keine. */
-const ZUSAMMEN = [['name', 'vorname'], ['gebdatum', 'gebdatum_geschaetzt', 'alter_wert', 'alter_einheit', 'alter_geschaetzt'], ['einsatz_datum'], ['zeit_ankunft_patient']]
+const ZUSAMMEN = [['name', 'vorname'], ['gebdatum', 'gebdatum_geschaetzt', 'alter_wert', 'alter_einheit', 'alter_geschaetzt'], ['einsatz_datum'], ...FALL_ZEITEN.map(k => [k])]
 
 /** Leer Gebliebenes aus dem Fall ergänzen; nichts Geschriebenes überschreiben. */
 export function werteErgaenzen(werte: FormularWerte, vorbelegt: FormularWerte): FormularWerte {
@@ -111,6 +112,8 @@ export function sanitaetSchluessel(o: { fall: SanFall; stelle: Pick<SanStelle, '
     abschluss: o.abschluss.art, abschluss_am: o.abschluss.am, geschrieben: o.geschrieben.map(g => ({ name: g.name, am: g.am })), schreiber: mitschreibende(o.geschrieben, o.dienst), verlauf,
   }
   if (o.abschluss.ohneVerbleib) aus.ohne_verbleib = true
+  const draussen = wegFuerProtokoll(f)
+  if (draussen) aus.draussen = draussen
   if (verlauf.length < o.verlauf.length) aus.verlauf_gekuerzt = o.verlauf.length - verlauf.length
   return aus
 }

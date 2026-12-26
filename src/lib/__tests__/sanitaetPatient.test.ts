@@ -117,7 +117,7 @@ describe('Aufnehmen', () => {
     expect(P.aehnlichFragen(a({ alter_wert: '17' }))).toBe(false)
     expect(P.aehnlichFragen(a({ kennzeichen: 'A 12' }))).toBe(true)
     expect(P.aehnlichFragen(a({ name: 'Muster' }))).toBe(true)
-    expect(P.aehnlichText({ id: 'x', nummer: 13, kurz: 'L. M.', alter: '17 J.', um: '15:12', gleichesKennzeichen: true })).toBe('Nr. 13 · L. M., 17 J., da seit 15:12, gleiches Kennzeichen')
+    expect(P.aehnlichText({ id: 'x', nummer: 13, kurz: 'L. M.', alter: '17 J.', um: '15:12', gleichesKennzeichen: true, draussen: false })).toBe('Nr. 13 · L. M., 17 J., da seit 15:12, gleiches Kennzeichen')
   })
   it('Fehler landen an ihrem Feld', () => {
     expect(P.feldZuGrund('alter_einheit')).toBe('alter')

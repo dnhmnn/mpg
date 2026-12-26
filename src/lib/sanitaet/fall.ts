@@ -12,18 +12,19 @@ import { einzeilig, hat, mehrzeilig, txt, wahr } from '../einsatzdoku/text'
 import type { Setzen } from '../einsatzdoku/typen'
 import { MINUTE, pbZeit, STUNDE, zeitMs } from '../einsatzdoku/zeit'
 import { initialenAus, initialenSauber, standName } from './anzeige'
-import { ankunftMs, istAnwesend } from './fristen'
+import { ankunftMs, istAnwesend, istDraussen, istLaufend, vonDraussen } from './fristen'
 import { platzPruefen } from './plaetze'
 import { stufeInfo, stufeLesen, stufeText } from './stufen'
 import { ANWESEND, GRENZEN, LAENGEN, type Platz, type SanFall, type Stand, type VerlaufEintrag, type Wer } from './typen'
 import { verbleibInfo, verbleibPruefen } from './verbleib'
+import { wegStand } from './weg'
 import type { Zugang } from './zugang'
 
-const nein = (grund: string, fehler: string) => ({ ok: false as const, grund, fehler })
+export const nein = (grund: string, fehler: string) => ({ ok: false as const, grund, fehler })
 
 export interface Schritt { fall: Partial<SanFall>; verlauf: VerlaufEintrag }
 
-function eintrag(art: string, am: number, wer: Wer, rest: Partial<VerlaufEintrag> = {}): VerlaufEintrag {
+export function eintrag(art: string, am: number, wer: Wer, rest: Partial<VerlaufEintrag> = {}): VerlaufEintrag {
   return { art, am: pbZeit(am), person_id: wer.id, person_name: einzeilig(wer.name).slice(0, LAENGEN.PERSON_NAME), ...rest }
 }
 
@@ -38,7 +39,10 @@ export function amLesen(roh: unknown, jetzt: number): Setzen<{ am: number; nachg
   return { ok: true, setzen: { am, nachgetragen: jetzt - am > GRENZEN.UHR_VOR_MIN * MINUTE } }
 }
 
-/** Nächste Nummer in der Stelle. Nummern werden nie neu vergeben, auch nicht nach einem Storno. */
+/**
+ * Nächste Nummer im Einsatz (faelle: alle seine Fälle, auch die anderer Behandlungsstellen). So bleibt sie dieselbe, wenn
+ * jemand in eine andere Stelle kommt. Nummern werden nie neu vergeben, auch nicht nach einem Storno.
+ */
 export function naechsteNummer(faelle: Partial<SanFall>[]): number {
   let n = 0
   for (const f of faelle) if (typeof f.nummer === 'number' && f.nummer > n) n = f.nummer
@@ -92,7 +96,7 @@ function stammdatenPruefen(body: Record<string, unknown>, bisher: Partial<SanFal
   }
 }
 
-/** Aufnehmen. Ein leerer Body ist gültig („Nur Nummer“). Der Stand beginnt immer mit „wartet“. */
+/** Aufnehmen. Ein leerer Body ist gültig („Nur Nummer“). Der Stand beginnt immer mit „wartet“. faelle: alle des Einsatzes. */
 export function aufnehmen(o: {
   body: Record<string, unknown>; stelle: { id: string; organization_id: string; einsatz_id: string; plaetze: Platz[] }
   faelle: Partial<SanFall>[]; wer: Wer; jetzt: number
@@ -112,7 +116,7 @@ export function aufnehmen(o: {
     ok: true,
     setzen: {
       fall: {
-        organization_id: stelle.organization_id, einsatz_id: stelle.einsatz_id, stelle_id: stelle.id, nummer: naechsteNummer(faelle.filter(f => f.stelle_id === stelle.id)),
+        organization_id: stelle.organization_id, einsatz_id: stelle.einsatz_id, stelle_id: stelle.id, nummer: naechsteNummer(faelle),
         ...s.setzen, stufe, stand: 'wartet', platz_id: p.setzen.platz_id, erfasst_am: pbZeit(jetzt),
         // Ohne Netz erfasst: Die Wartezeit beginnt mit der Aufnahme am Gerät, nicht mit dem Übertragen
         ankunft_angegeben: s.setzen.ankunft_angegeben || (nachgetragen ? zeit : ''),
@@ -124,13 +128,17 @@ export function aufnehmen(o: {
 }
 
 /** Gemeinsame Sperre: storniert oder Protokoll schon angelegt → nichts mehr ändern. */
-function offen(f: SanFall): { ok: false; grund: string; fehler: string } | null {
+export function offen(f: SanFall): { ok: false; grund: string; fehler: string } | null {
   if (f.stand === 'storniert') return nein('storniert', 'Dieser Fall ist storniert.')
   if (txt(f.ueberfuehrt_am)) return nein('abgeschlossen', 'Das Protokoll ist schon abgeschlossen.')
   return null
 }
 
 const NICHT_DA = nein('nicht_da', 'Dieser Fall ist schon beendet.')
+/** Das geht nur mit jemandem, der hier ist: noch draußen oder schon fort? */
+export function nichtDa(f: SanFall) {
+  return istDraussen(f) ? nein('noch_draussen', 'Der Patient ist noch draußen. Zuerst „Angekommen“ eintragen.') : NICHT_DA
+}
 
 /** Einschätzen oder neu einschätzen. Die Stufe muss gewählt sein; dieselbe Stufe noch einmal ist eine neue Einschätzung. */
 export function einschaetzen(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
@@ -141,12 +149,12 @@ export function einschaetzen(f: SanFall, body: Record<string, unknown>, wer: Wer
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
   const { am, nachgetragen } = a.setzen
-  if (!istAnwesend(f) && !nachgetragen) return NICHT_DA
+  if (!istLaufend(f) && !nachgetragen) return NICHT_DA
   const letzte = zeitMs(f.eingeschaetzt_am), gesehen = zeitMs(f.letzte_sichtung_am)
-  const gilt = istAnwesend(f) && (letzte === null || am >= letzte)
+  const gilt = istLaufend(f) && (letzte === null || am >= letzte)
   const fall: Partial<SanFall> = {}
   if (gilt) { fall.stufe = neu.id; fall.eingeschaetzt_am = pbZeit(am) }
-  if (istAnwesend(f) && (gesehen === null || am >= gesehen)) { fall.letzte_sichtung_am = pbZeit(am); fall.letzte_sichtung_von = ''; fall.sichtung_davor = '' }
+  if (istLaufend(f) && (gesehen === null || am >= gesehen)) { fall.letzte_sichtung_am = pbZeit(am); fall.letzte_sichtung_von = ''; fall.sichtung_davor = '' }
   return {
     ok: true,
     setzen: { fall, verlauf: eintrag('einschaetzung', am, wer, { ...(gilt ? { von: stufeText(f.stufe) } : {}), nach: stufeText(neu.id), ...(nachgetragen ? { nachgetragen: true } : {}) }) },
@@ -160,10 +168,10 @@ export function nachgesehen(f: SanFall, body: Record<string, unknown>, wer: Wer,
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
   const { am, nachgetragen } = a.setzen
-  if (!istAnwesend(f) && !nachgetragen) return NICHT_DA
-  if (!stufeLesen(f.stufe) && (f.stand === 'wartet' || f.stand === 'transport')) return nein('erst_einschaetzen', 'Noch nicht eingeschätzt: Bitte zuerst eine Stufe wählen.')
+  if (!istLaufend(f) && !nachgetragen) return NICHT_DA
+  if (!stufeLesen(f.stufe) && (f.stand === 'wartet' || f.stand === 'transport' || istDraussen(f))) return nein('erst_einschaetzen', 'Noch nicht eingeschätzt: Bitte zuerst eine Stufe wählen.')
   const gesehen = zeitMs(f.letzte_sichtung_am)
-  const gilt = istAnwesend(f) && (gesehen === null || am >= gesehen)
+  const gilt = istLaufend(f) && (gesehen === null || am >= gesehen)
   return {
     ok: true,
     setzen: {
@@ -194,7 +202,7 @@ export function nachgesehenZurueck(f: SanFall, wer: Wer, jetzt: number): Setzen<
 export function standAendern(f: SanFall, neu: unknown, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
-  if (!istAnwesend(f)) return NICHT_DA
+  if (!istAnwesend(f)) return nichtDa(f)
   const stand = neu as Stand
   if (ANWESEND.indexOf(stand) < 0) return nein('stand', 'Bitte einen Stand wählen. Beenden geht über den Verbleib.')
   if (stand === f.stand) return nein('gleich', 'Daran ändert sich nichts.')
@@ -207,12 +215,12 @@ export function standAendern(f: SanFall, neu: unknown, wer: Wer, jetzt: number):
 export function verlegen(f: SanFall, platzId: unknown, plaetze: Platz[], faelle: Partial<SanFall>[], wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
-  if (!istAnwesend(f)) return NICHT_DA
+  if (!istAnwesend(f)) return nichtDa(f)
   const p = platzPruefen(platzId, f.id, plaetze, faelle.filter(x => x.stelle_id === f.stelle_id))
   if (p.ok === false) return p
   if (p.setzen.platz_id === txt(f.platz_id)) return nein('gleich', 'Daran ändert sich nichts.')
   const name = (id: string) => { const x = plaetze.find(y => y.id === id); return x ? x.name : 'ohne Platz' }
-  return { ok: true, setzen: { fall: p.setzen, verlauf: eintrag('platz', jetzt, wer, { von: name(txt(f.platz_id)), nach: name(p.setzen.platz_id) }) } }
+  return { ok: true, setzen: { fall: { ...p.setzen, ...(p.setzen.platz_id && txt(f.halt_platz_id) ? { halt_platz_id: '' } : {}) }, verlauf: eintrag('platz', jetzt, wer, { von: name(txt(f.platz_id)), nach: name(p.setzen.platz_id) }) } }
 }
 
 /** Zuständigkeit übergeben oder übernehmen. `ziel` ist jemand, der gerade im Dienst steht (prüft der Aufrufer); null: niemand. */
@@ -240,7 +248,10 @@ export function abschlussUebernehmen(f: SanFall, z: Zugang, wer: Wer, jetzt: num
 export function angabenAendern(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
-  const s = stammdatenPruefen(body, f, jetzt, ankunftGrenze(f, jetzt))
+  // Von draußen steht die Ankunft bei den Zeiten des Weges und wird dort berichtigt (draussen.ts)
+  const eingabe = { ...body }
+  if (vonDraussen(f)) delete eingabe.ankunft_angegeben
+  const s = stammdatenPruefen(eingabe, f, jetzt, ankunftGrenze(f, jetzt))
   if (s.ok === false) return s
   const fall: Record<string, unknown> = {}
   const felder: string[] = []
@@ -276,20 +287,25 @@ export function notieren(f: SanFall, body: Record<string, unknown>, wer: Wer, je
   return { ok: true, setzen: { fall: {}, verlauf: eintrag('notiz', a.setzen.am, wer, { text, ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }) } }
 }
 
-/** Beenden mit Verbleib. Der Platz ist danach frei. Ohne Netz erfasst gilt die Zeit am Gerät, nie vor der Ankunft. */
+/**
+ * Beenden mit Verbleib, auch draußen (vor Ort versorgt, der Rettungsdienst übernimmt dort). Der Platz ist danach frei.
+ * Ohne Netz erfasst gilt die Zeit am Gerät, nie vor der Ankunft oder dem letzten Schritt des Weges.
+ */
 export function beenden(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
-  if (!istAnwesend(f)) return NICHT_DA
+  if (!istLaufend(f)) return NICHT_DA
   const v = verbleibPruefen(body, f)
   if (v.ok === false) return v
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
-  const am = Math.min(jetzt, Math.max(a.setzen.am, ankunftMs(f) ?? a.setzen.am))
+  const weg = vonDraussen(f) ? wegStand(f) : null
+  const ab = vonDraussen(f) ? (weg ? weg.ms : null) : ankunftMs(f)
+  const am = Math.min(jetzt, Math.max(a.setzen.am, ab ?? a.setzen.am))
   return {
     ok: true,
     setzen: {
-      fall: { stand: 'beendet', stand_davor: f.stand, beendet_am: pbZeit(am), ...v.setzen },
+      fall: { stand: 'beendet', stand_davor: f.stand, beendet_am: pbZeit(am), ...v.setzen, ...(txt(f.halt_platz_id) ? { halt_platz_id: '' } : {}) },
       verlauf: eintrag('beendet', am, wer, { von: standName(f.stand), nach: verbleibInfo(v.setzen.verbleib).name, ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }),
     },
   }
@@ -300,7 +316,7 @@ export function beendenZurueck(f: SanFall, plaetze: Platz[], faelle: Partial<San
   const zu = offen(f)
   if (zu) return zu
   if (f.stand !== 'beendet') return nein('nicht_beendet', 'Dieser Fall ist nicht beendet.')
-  const stand: Stand = ANWESEND.indexOf(f.stand_davor as Stand) >= 0 ? f.stand_davor as Stand : 'wartet'
+  const stand: Stand = istLaufend({ stand: f.stand_davor }) ? f.stand_davor as Stand : 'wartet'
   const frei = platzPruefen(f.platz_id, f.id, plaetze, faelle.filter(x => x.stelle_id === f.stelle_id)).ok
   return {
     ok: true,

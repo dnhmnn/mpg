@@ -8,7 +8,7 @@
 import { txt } from '../einsatzdoku/text'
 import { istProbe } from '../einsatzdoku/einsatz'
 import { MINUTE, STUNDE, zeitMs } from '../einsatzdoku/zeit'
-import { istAnwesend } from './fristen'
+import { istLaufend } from './fristen'
 import type { Person } from './personen'
 import { BESTAETIGT_ALS, GRENZEN, type BestaetigtAls, type ListenEintrag, type Rolle, type SanEinsatz, type SanFall, type SanStelle } from './typen'
 
@@ -58,7 +58,8 @@ const KEINER: Zugang = {
   nachlauf: [], nachlaufMehr: 0, nachlaufBis: null, grund: 'konto',
 }
 
-const anwesendAn = (stelleId: string, faelle: FallKurz[]) => faelle.some(f => f.stelle_id === stelleId && istAnwesend(f))
+/** Jemand ist noch hier oder draußen unterwegs: Dann braucht das Team seinen Zugang weiter. */
+const anwesendAn = (stelleId: string, faelle: FallKurz[]) => faelle.some(f => f.stelle_id === stelleId && istLaufend(f))
 
 /** Offen und noch im Zeitfenster: 60 min nach `bis`, mit anwesenden Fällen höchstens 12 h nach `bis`. */
 export function stelleOffen(s: SanStelle, faelle: FallKurz[], jetzt: number): boolean {

@@ -9,6 +9,7 @@ import type { Aehnlich } from '../../lib/sanitaet/aehnlich'
 import type { FallAnsicht, FallRoh } from '../../lib/sanitaet/ansicht'
 import { initialenAus, initialenSauber, type Tafel, type TafelPlatz, type TafelZeile } from '../../lib/sanitaet/anzeige'
 import { stufeInfo } from '../../lib/sanitaet/stufen'
+import { helferKurz } from '../../lib/sanitaet/weg'
 import { GRENZEN, STAENDE, type AlterEinheit, type Platz, type SanFall, type SanWerte, type StufeId } from '../../lib/sanitaet/typen'
 import { anWenPflicht, verbleibInfo } from '../../lib/sanitaet/verbleib'
 import { zeitText, type DienstEintrag, type StelleVoll, type VerlaufZeile, type ZugangKurz } from './einrichten'
@@ -53,12 +54,7 @@ export function fallTitel(z: Kurz): string {
   return [nummerText(z.nummer), werText(z)].filter(Boolean).join(' · ')
 }
 
-/** Wer zuständig ist, kurz und klar als Helfer erkennbar: „Lena B.“, nie nur Buchstaben wie bei Patienten. */
-export function helferKurz(name: unknown): string {
-  const t = einzeilig(name).split(' ').filter(Boolean)
-  if (t.length < 2) return t[0] || ''
-  return `${t[0]} ${t[t.length - 1].charAt(0).toUpperCase()}.`
-}
+export { helferKurz }
 
 /** Eine Zeile vorgelesen: Nummer, wer, Stufe als Wort, Beschwerde, Platz, Stand, was fällig ist */
 export function vorlesen(z: TafelZeile): string {

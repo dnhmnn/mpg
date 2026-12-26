@@ -7,12 +7,13 @@
 
 import { einzeilig, txt } from '../einsatzdoku/text'
 import { MINUTE, uhrzeitBerlin, zeitMs } from '../einsatzdoku/zeit'
-import { ankunftMs, erinnerung, istAnwesend, ohneEinschaetzung, zielStand } from './fristen'
+import { ankunftMs, beginnMs, erinnerung, istAnwesend, istDraussen, ohneEinschaetzung, vonDraussen, zielStand } from './fristen'
 import { vieleZugleich, type VieleZugleich } from './manv'
 import { belegung } from './plaetze'
 import { endeHinweis } from './stelle'
 import { stufeLesen, stufeRang, stufeWort } from './stufen'
 import { STAENDE, type Platz, type SanFall, type SanStelle, type SanWerte, type Stand, type Stufe } from './typen'
+import { wegKurz, wegStand, type WegId, type WegKurz } from './weg'
 
 /** „42 min“, ab einer Stunde „1 h 12 min“, glatt „2 h“. Immer mit Einheit. */
 export function dauerText(min: number | null): string {
@@ -67,13 +68,15 @@ export interface TafelZeile {
   stand: Stand
   stand_name: string
   platz: string
-  /** Uhrzeit der Ankunft */
+  /** Uhrzeit der Ankunft; draußen leer */
   seit: string
   /** Wartezeit mit Einheit */
   wartet: string
   zustaendig: string
   /** Texte für „Jetzt fällig“, leer: nichts fällig */
   faellig: string[]
+  /** Nur solange der Patient draußen ist: Schritt, Ort, Trupp */
+  weg: WegKurz | null
   /** Fassung des Falls, damit ein Schritt von der Tafel aus nie einen neueren Stand überschreibt */
   version: number
 }
@@ -102,25 +105,29 @@ export function tafelZeile(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>[
   const platz = plaetze.find(p => p.id === f.platz_id)
   const ini = txt(f.initialen)
   const gleich = ini && istAnwesend(f) ? alle.filter(x => istAnwesend(x) && txt(x.initialen) === ini).length : 0
-  const an = ankunftMs(f)
+  const an = vonDraussen(f) && zeitMs(f.angekommen_am) === null ? null : ankunftMs(f)
   const stufe = stufeLesen(f.stufe)
   return {
     id: f.id, nummer: f.nummer, kennzeichen: txt(f.kennzeichen), kurz: kurzVon(f), gleich: gleich > 1 ? `${gleich} × ${ini}` : '',
     alter: alterText(f), stufe, wort: stufeWort(stufe), beschwerde: txt(f.beschwerde), stand: f.stand, stand_name: standName(f.stand),
     platz: platz ? platz.name : '', seit: an === null ? '' : uhrzeitBerlin(an), wartet: dauerText(zielStand(f, w, jetzt).wartet),
-    zustaendig: txt(f.zustaendig_name), faellig: faelligTexte(f, w, jetzt), version: typeof f.version === 'number' ? f.version : 0,
+    zustaendig: txt(f.zustaendig_name), faellig: faelligTexte(f, w, jetzt), weg: wegKurz(f), version: typeof f.version === 'number' ? f.version : 0,
   }
 }
 
-export interface TafelPlatz { id: string; name: string; art: string; gesperrt: boolean; frei: boolean; faelle: TafelZeile[] }
-export interface TafelBereich { bereich: string; frei: number; belegt: number; gesperrt: number; plaetze: TafelPlatz[] }
+/** Für wen ein freier Platz freigehalten wird, mit dem Stand seines Weges */
+export interface TafelHalt { id: string; nummer: number; schritt: WegId | ''; seit: string }
+export interface TafelPlatz { id: string; name: string; art: string; gesperrt: boolean; frei: boolean; halt: TafelHalt | null; faelle: TafelZeile[] }
+export interface TafelBereich { bereich: string; frei: number; gehalten: number; belegt: number; gesperrt: number; plaetze: TafelPlatz[] }
 
 export interface Tafel {
   stelle: { id: string; name: string; status: string; bis: string }
-  zahlen: { anwesend: number; wartet: number; plaetze: number; frei: number }
+  zahlen: { anwesend: number; wartet: number; plaetze: number; frei: number; gehalten: number; draussen: number }
   hinweis: string
   viele: VieleZugleich
   jetztFaellig: TafelZeile[]
+  /** Noch nicht hier: zuerst, wer schon unterwegs ist, dann wie im Wartebereich nach Stufe, darin nach Beginn */
+  draussen: TafelZeile[]
   /** Eigene Gruppe, damit niemand sie einer Stufe zurechnet */
   nichtEingeschaetzt: TafelZeile[]
   /** Eingeschätzte Wartende: nach Stufe, darin die längste Wartezeit zuerst */
@@ -140,12 +147,25 @@ export function wartendeSortiert(faelle: SanFall[]): SanFall[] {
   return faelle.slice().sort((a, b) => stufeRang(a.stufe) - stufeRang(b.stufe) || an(a) - an(b) || nr(a, b))
 }
 
-/** Die ganze Tafel einer Stelle. Jeder Anwesende steht in mindestens einer der Listen. */
+/** Draußen: Wer schon unterwegs ist, kommt als Nächstes an und steht oben; sonst wie im Wartebereich, dann der Beginn. */
+function draussenSortiert(faelle: SanFall[]): SanFall[] {
+  const kommt = (f: SanFall) => (zeitMs(f.unterwegs_am) === null ? 1 : 0)
+  return faelle.slice().sort((a, b) => kommt(a) - kommt(b) || stufeRang(a.stufe) - stufeRang(b.stufe) || (beginnMs(a) ?? 0) - (beginnMs(b) ?? 0) || nr(a, b))
+}
+
+function haltVon(f: SanFall | null): TafelHalt | null {
+  if (!f) return null
+  const w = wegStand(f)
+  return { id: f.id, nummer: f.nummer, schritt: w ? w.id : '', seit: w ? uhrzeitBerlin(w.ms) : '' }
+}
+
+/** Die ganze Tafel einer Stelle. Jeder Anwesende und jeder draußen steht in mindestens einer der Listen. */
 export function tafel(stelle: SanStelle, faelleAlle: SanFall[], w: SanWerte, jetzt: number): Tafel {
   const faelle = faelleAlle.filter(f => f.stelle_id === stelle.id)
   const da = faelle.filter(istAnwesend)
   const zeile = (f: SanFall) => tafelZeile(f, stelle.plaetze, da, w, jetzt)
-  const bereiche = belegung(stelle.plaetze, da)
+  const weg = faelle.filter(istDraussen)
+  const bereiche = belegung(stelle.plaetze, da.concat(weg))
   const aufPlatz = (f: SanFall) => stelle.plaetze.some(p => p.id === f.platz_id)
   const faellig = (f: SanFall) => {
     const e = erinnerung(f, w, jetzt)
@@ -156,17 +176,18 @@ export function tafel(stelle: SanStelle, faelleAlle: SanFall[], w: SanWerte, jet
     stelle: { id: stelle.id, name: stelle.name, status: stelle.status, bis: t === null ? '' : uhrzeitBerlin(t) },
     zahlen: {
       anwesend: da.length, wartet: da.filter(f => f.stand === 'wartet').length, plaetze: stelle.plaetze.length,
-      frei: bereiche.reduce((s, b) => s + b.frei, 0),
+      frei: bereiche.reduce((s, b) => s + b.frei, 0), gehalten: bereiche.reduce((s, b) => s + b.gehalten, 0), draussen: weg.length,
     },
     hinweis: endeHinweis(stelle, faelle, jetzt),
     viele: vieleZugleich(da, w),
     jetztFaellig: da.filter(f => faelligTexte(f, w, jetzt).length > 0)
       .sort((a, b) => stufeRang(a.stufe) - stufeRang(b.stufe) || faellig(a) - faellig(b) || nr(a, b)).map(zeile),
+    draussen: draussenSortiert(weg).map(zeile),
     nichtEingeschaetzt: wartendeSortiert(da.filter(f => f.stand === 'wartet' && ohneEinschaetzung(f))).map(zeile),
     wartebereich: wartendeSortiert(da.filter(f => f.stand === 'wartet' && !ohneEinschaetzung(f))).map(zeile),
     bereiche: bereiche.map(b => ({
-      bereich: b.bereich, frei: b.frei, belegt: b.belegt, gesperrt: b.gesperrt,
-      plaetze: b.plaetze.map(p => ({ id: p.platz.id, name: p.platz.name, art: p.platz.art, gesperrt: p.platz.gesperrt === true, frei: p.frei, faelle: p.faelle.map(zeile) })),
+      bereich: b.bereich, frei: b.frei, gehalten: b.gehalten, belegt: b.belegt, gesperrt: b.gesperrt,
+      plaetze: b.plaetze.map(p => ({ id: p.platz.id, name: p.platz.name, art: p.platz.art, gesperrt: p.platz.gesperrt === true, frei: p.frei, halt: haltVon(p.halt), faelle: p.faelle.map(zeile) })),
     })),
     ohnePlatz: da.filter(f => f.stand !== 'wartet' && !aufPlatz(f)).sort(nr).map(zeile),
     protokollOffen: faelle.filter(f => f.stand === 'beendet' && !txt(f.ueberfuehrt_am)).sort(nr).map(zeile),

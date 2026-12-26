@@ -50,6 +50,9 @@ export const GRENZEN = {
   ZUGRIFFE_TAGE: 365,
   PLAETZE_MAX: 80,
   BEREICHE_MAX: 12,
+  /** Orte je Standort für „Notfall draußen“ und Personen in einem Trupp */
+  ORTE_MAX: 40,
+  TRUPP_MAX: 8,
   ALTER_JAHRE_MAX: 130,
   ALTER_MONATE_MAX: 36,
   /** Code zum Koppeln eines Bildschirms */
@@ -76,6 +79,8 @@ export const LAENGEN = {
   AN_WEN: 120,
   MANV_TEXT: 200,
   PERSON_NAME: 200,
+  ORT: 40,
+  ORT_GENAU: 120,
 } as const
 
 // ── Stufe und Stand ──────────────────────────────────────────────────────────────────────────────
@@ -84,9 +89,10 @@ export type StufeId = 'rot' | 'orange' | 'gelb' | 'gruen' | 'blau'
 /** Leer: noch nicht eingeschätzt */
 export type Stufe = StufeId | ''
 
-export type Stand = 'wartet' | 'behandlung' | 'beobachtung' | 'transport' | 'beendet' | 'storniert'
+export type Stand = 'draussen' | 'wartet' | 'behandlung' | 'beobachtung' | 'transport' | 'beendet' | 'storniert'
 
 export const STAENDE: { id: Stand; name: string }[] = [
+  { id: 'draussen', name: 'Draußen' },
   { id: 'wartet', name: 'Wartet' },
   { id: 'behandlung', name: 'In Behandlung' },
   { id: 'beobachtung', name: 'Beobachtung' },
@@ -94,7 +100,7 @@ export const STAENDE: { id: Stand; name: string }[] = [
   { id: 'beendet', name: 'Beendet' },
   { id: 'storniert', name: 'Storniert' },
 ]
-/** Stände, in denen der Patient da ist (nur zwischen ihnen wechselt „Stand“) */
+/** Stände, in denen der Patient da ist (nur zwischen ihnen wechselt „Stand“). „Draußen“ gehört nicht dazu: noch nicht hier. */
 export const ANWESEND: Stand[] = ['wartet', 'behandlung', 'beobachtung', 'transport']
 
 export type PlatzArt = 'liege' | 'stuhl' | 'beobachtung' | 'sonstiges'
@@ -168,7 +174,7 @@ export interface SanFall {
   organization_id: string
   einsatz_id: string
   stelle_id: string
-  /** Laufende Nummer in der Stelle, vergibt der Server */
+  /** Laufende Nummer im Einsatz, vergibt der Server; sie bleibt auch beim Wechsel der Behandlungsstelle */
   nummer: number
   kennzeichen?: string
   name?: string
@@ -208,6 +214,16 @@ export interface SanFall {
   /** Protokoll in patients angelegt */
   ueberfuehrt_am?: string
   protokoll_id?: string
+  // Notfall draußen (draussen.ts): vier Zeiten des Weges, Ort, Trupp und der freigehaltene Platz (nur ein Vermerk)
+  los_am?: string
+  patient_am?: string
+  unterwegs_am?: string
+  angekommen_am?: string
+  ort?: string
+  ort_genau?: string
+  /** Wer hingegangen ist: Liste aus Kennung und Name (am Server als JSON-Text), lesen mit truppLesen */
+  trupp?: Wer[] | string
+  halt_platz_id?: string
   /** Zählt der Server bei jeder Änderung hoch */
   version?: number
 }

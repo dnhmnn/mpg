@@ -13,7 +13,9 @@ export * from './stelle'
 export * from './dienstliste'
 export * from './verbleib'
 export * from './anzeige'
+export * from './weg'
 export * from './fall'
+export * from './draussen'
 export * from './aehnlich'
 export * from './vorbelegung'
 export * from './aufbewahrung'
@@ -22,4 +24,4 @@ export * from './bildschirm'
 export * from './protokoll'
 
 /** Fassung dieser Rechnung (der Hook meldet sie, damit App und Server erkennbar zusammenpassen) */
-export const FASSUNG = 1
+export const FASSUNG = 2

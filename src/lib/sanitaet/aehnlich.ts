@@ -5,10 +5,10 @@
 import { einzeilig, txt } from '../einsatzdoku/text'
 import { STUNDE, uhrzeitBerlin } from '../einsatzdoku/zeit'
 import { alterText, initialenAus, initialenSauber } from './anzeige'
-import { ankunftMs } from './fristen'
+import { beginnMs, istDraussen } from './fristen'
 import { GRENZEN, type SanFall } from './typen'
 
-export interface Aehnlich { id: string; nummer: number; kurz: string; alter: string; um: string; gleichesKennzeichen: boolean }
+export interface Aehnlich { id: string; nummer: number; kurz: string; alter: string; um: string; gleichesKennzeichen: boolean; draussen: boolean }
 
 function jahre(f: Partial<SanFall>): number | null {
   const t = einzeilig(f.alter_wert)
@@ -31,9 +31,9 @@ export function aehnlicheFaelle(neu: Partial<SanFall>, faelle: SanFall[], jetzt:
   if (!ini && !kennzeichen) return []
   return faelle
     .filter(f => f.id !== neu.id && f.stand !== 'storniert')
-    .map(f => ({ f, an: ankunftMs(f), k: kennzeichen !== '' && kz(f.kennzeichen) === kennzeichen }))
+    .map(f => ({ f, an: beginnMs(f), k: kennzeichen !== '' && kz(f.kennzeichen) === kennzeichen }))
     .filter(x => x.an !== null && jetzt - x.an <= GRENZEN.AEHNLICH_H * STUNDE && (x.k || (ini !== '' && txt(x.f.initialen) === ini && alterPasst(neu, x.f))))
     .sort((a, b) => Number(b.k) - Number(a.k) || b.an - a.an || b.f.nummer - a.f.nummer)
     .slice(0, GRENZEN.AEHNLICH_MAX)
-    .map(x => ({ id: x.f.id, nummer: x.f.nummer, kurz: txt(x.f.initialen), alter: alterText(x.f), um: uhrzeitBerlin(x.an), gleichesKennzeichen: x.k }))
+    .map(x => ({ id: x.f.id, nummer: x.f.nummer, kurz: txt(x.f.initialen), alter: alterText(x.f), um: uhrzeitBerlin(x.an), gleichesKennzeichen: x.k, draussen: istDraussen(x.f) }))
 }

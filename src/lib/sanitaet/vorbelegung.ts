@@ -5,8 +5,8 @@
 // Kurzbeschwerde füllt nicht das Pflichtfeld „Notfallgeschehen“, sonst gälte es mit zwei Wörtern als ausgefüllt.
 
 import { einzeilig, txt } from '../einsatzdoku/text'
-import { berlinTeile, uhrzeitBerlin } from '../einsatzdoku/zeit'
-import { ankunftMs } from './fristen'
+import { berlinTeile, uhrzeitBerlin, zeitMs } from '../einsatzdoku/zeit'
+import { ankunftMs, beginnMs, vonDraussen } from './fristen'
 import type { SanFall } from './typen'
 
 export type FormularWerte = Record<string, unknown>
@@ -15,11 +15,16 @@ export function vorbelegungAus(f: Partial<SanFall>, einsatz: { nummer: string })
   const w: FormularWerte = {}
   const setze = (k: string, v: string) => { if (v !== '') w[k] = v }
   setze('einsatz_nr', einzeilig(einsatz.nummer))
-  const an = ankunftMs(f)
-  if (an !== null) {
-    w.einsatz_datum = berlinTeile(an).tag
-    w.zeit_ankunft_patient = uhrzeitBerlin(an)
-  }
+  const beginn = beginnMs(f)
+  if (beginn !== null) w.einsatz_datum = berlinTeile(beginn).tag
+  const uhr = (k: string, ms: number | null) => { if (ms !== null) w[k] = uhrzeitBerlin(ms) }
+  if (vonDraussen(f)) {
+    // Die Zeiten des Weges sind dieselben Felder wie im Einsatz. „Angekommen“ hat dort keines und steht nur im Verlauf.
+    uhr('zeit_uebernahme', zeitMs(f.los_am))
+    uhr('zeit_ankunft_patient', zeitMs(f.patient_am))
+    uhr('zeit_abfahrt', zeitMs(f.unterwegs_am))
+  } else uhr('zeit_ankunft_patient', ankunftMs(f))
+  if (f.stand === 'beendet' && f.verbleib === 'rettungsdienst') uhr('zeit_uebergabe', zeitMs(f.beendet_am))
   setze('name', einzeilig(f.name))
   setze('vorname', einzeilig(f.vorname))
   const alter = einzeilig(f.alter_wert)
@@ -29,6 +34,27 @@ export function vorbelegungAus(f: Partial<SanFall>, einsatz: { nummer: string })
     if (f.alter_geschaetzt) w.alter_geschaetzt = true
   }
   return w
+}
+
+/** Zeiten im Protokoll, die am Fall stehen */
+export const FALL_ZEITEN = ['zeit_uebernahme', 'zeit_ankunft_patient', 'zeit_abfahrt', 'zeit_uebergabe']
+
+/**
+ * Eine Zeit am Fall wurde berichtigt oder zurückgenommen: Im gespeicherten Zwischenstand zieht sie mit, solange dort noch
+ * genau die alte steht. Was jemand im Protokoll selbst geändert hat, bleibt. null: Es ändert sich nichts.
+ */
+export function zeitenNachziehen(werte: FormularWerte | null, vorher: FormularWerte, nachher: FormularWerte): FormularWerte | null {
+  if (!werte) return null
+  const aus: FormularWerte = { ...werte }
+  let anders = false
+  for (const k of FALL_ZEITEN) {
+    const alt = txt(vorher[k]), neu = txt(nachher[k])
+    if (alt === neu || alt === '' || txt(werte[k]) !== alt) continue
+    if (neu === '') delete aus[k]
+    else aus[k] = neu
+    anders = true
+  }
+  return anders ? aus : null
 }
 
 /**

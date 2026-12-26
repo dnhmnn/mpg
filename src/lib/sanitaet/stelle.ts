@@ -6,7 +6,7 @@ import { istProbe } from '../einsatzdoku/einsatz'
 import type { Setzen } from '../einsatzdoku/typen'
 import { MINUTE, pbZeit, STUNDE, TAG, uhrzeitBerlin, zeitMs } from '../einsatzdoku/zeit'
 import type { SanEinstellungen } from './einstellungen'
-import { istAnwesend } from './fristen'
+import { istAnwesend, istDraussen } from './fristen'
 import { darfStandorte, type Person } from './personen'
 import { plaetzePruefen } from './plaetze'
 import { GRENZEN, LAENGEN, type SanEinsatz, type SanFall, type SanStelle } from './typen'
@@ -67,7 +67,8 @@ export function endeAendern(s: SanStelle, neu: unknown, z: Zugang, jetzt: number
 export function stelleBeenden(s: SanStelle, faelle: Partial<SanFall>[], z: Zugang, jetzt: number): Setzen<{ status: 'beendet'; beendet_am: string }> {
   if (!z.leiten) return nein('recht', 'Beenden dürfen die Leitung der Stelle, die Führung oder die Leitung.')
   if (s.status !== 'offen') return nein('beendet', 'Diese Behandlungsstelle ist schon beendet.')
-  const da = faelle.filter(f => f.stelle_id === s.id && istAnwesend(f)).length
+  const da = faelle.filter(f => f.stelle_id === s.id && istAnwesend(f)).length, weg = faelle.filter(f => f.stelle_id === s.id && istDraussen(f)).length
+  if (!da && weg) return nein('anwesend', `${weg === 1 ? 'Ein Notfall ist' : weg + ' Notfälle sind'} noch draußen. Zuerst „Angekommen“ oder den Verbleib eintragen.`)
   if (da) return nein('anwesend', `${da === 1 ? 'Ein Patient ist' : da + ' Patienten sind'} noch anwesend. Zuerst den Verbleib eintragen.`)
   return { ok: true, setzen: { status: 'beendet', beendet_am: pbZeit(jetzt) } }
 }
@@ -77,7 +78,8 @@ export function endeHinweis(s: SanStelle, faelle: Partial<SanFall>[], jetzt: num
   const bis = zeitMs(s.bis)
   if (s.status !== 'offen' || bis === null || jetzt < bis - GRENZEN.HINWEIS_ENDE_MIN * MINUTE) return ''
   if (jetzt < bis) return `Dienst endet um ${uhrzeitBerlin(bis)}, verlängern?`
-  const da = faelle.filter(f => f.stelle_id === s.id && istAnwesend(f)).length
+  const da = faelle.filter(f => f.stelle_id === s.id && istAnwesend(f)).length, weg = faelle.filter(f => f.stelle_id === s.id && istDraussen(f)).length
+  if (weg) return `Dienst überzogen: ${[da ? `${da === 1 ? '1 Patient' : da + ' Patienten'} anwesend` : '', `${weg} draußen`].filter(Boolean).join(', ')}. Verlängern oder Verbleib eintragen.`
   if (!da) return `Dienst endete um ${uhrzeitBerlin(bis)}. Verlängern oder beenden.`
   return `Dienst überzogen: ${da === 1 ? '1 Patient' : da + ' Patienten'} anwesend. Verlängern oder Verbleib eintragen.`
 }

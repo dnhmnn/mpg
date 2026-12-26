@@ -20,11 +20,13 @@ export function sanitaetFaelle(anzahl: number, saat = 4711): Fall[] {
     const plaetze = PLATZ.map((p, n) => ({ id: p, name: 'Platz ' + n, bereich: aus(['Zelt A', 'Zelt B']), art: aus(['liege', 'stuhl', 'beobachtung', 'sofa']), gesperrt: z() < 0.2 }))
     const faelle = Array.from({ length: Math.floor(z() * 7) }, (_, n) => ({
       id: id('f' + i + 'x' + n), organization_id: ORG, einsatz_id: EINSATZ, stelle_id: aus(STELLEN), nummer: n + 1, stufe: aus(['', 'rot', 'orange', 'gelb', 'gruen', 'blau', 'lila']),
-      stand: aus(['wartet', 'behandlung', 'beobachtung', 'transport', 'beendet', 'storniert']), stand_davor: aus(['', 'wartet', 'behandlung']), platz_id: aus(['', ...PLATZ]), erfasst_am: zeit(5), ankunft_angegeben: aus(['', zeit(5)]),
+      stand: aus(['draussen', 'draussen', 'wartet', 'behandlung', 'beobachtung', 'transport', 'beendet', 'storniert']), stand_davor: aus(['', 'wartet', 'behandlung', 'draussen']), platz_id: aus(['', ...PLATZ]), erfasst_am: zeit(5), ankunft_angegeben: aus(['', zeit(5)]),
       eingeschaetzt_am: zeit(3), letzte_sichtung_am: zeit(2), letzte_sichtung_von: aus(['', ...PERSONEN]), sichtung_davor: zeit(3), behandlung_ab: aus(['', zeit(2)]), beendet_am: zeit(30), storniert_am: zeit(30),
       ueberfuehrt_am: aus(['', '', zeit(900)]), zustaendig: aus(['', ...PERSONEN]), zustaendig_name: aus(['', 'Jonas Weber']), abschluss_durch: aus(['', ...PERSONEN]), kennzeichen: aus(['', 'A-17', 'a 17', 'Ü 4']),
       vorname: aus(['', 'Erika', 'özlem']), name: aus(['', 'Mustermann', 'ßtest', 'Ω']), initialen: aus(['', 'E. M.', 'Ö. M.']), unbekannt: z() < 0.2, alter_wert: aus(['', '8', '17', '34', 'alt']),
       alter_einheit: aus(['', 'jahre', 'monate']), alter_geschaetzt: z() < 0.3, beschwerde: aus(['', 'Sturz']),
+      los_am: aus(['', zeit(3)]), patient_am: aus(['', zeit(3)]), unterwegs_am: aus(['', zeit(2)]), angekommen_am: aus(['', zeit(1)]), ort: aus(['', 'Bühne 2']), ort_genau: aus(['', 'links']),
+      trupp: aus(['', '[]', [{ id: PERSONEN[0], name: 'Lena Berger' }], JSON.stringify([{ id: PERSONEN[1], name: 'Jonas Weber' }, { id: '' }, 3])]), halt_platz_id: aus(['', ...PLATZ]), verbleib: aus(['', 'rettungsdienst']),
     }))
     const zahl = (max: number) => aus([null, '', 0, 5, String(Math.floor(z() * max)), Math.floor(z() * max), 'x', 1.5])
     const zeiten = (voll: boolean, max: number) => Object.fromEntries(['rot', 'orange', 'gelb', 'gruen', 'blau'].map(k => [k, voll ? 5 + Math.floor(z() * max) : zahl(500)]))
@@ -38,7 +40,7 @@ export function sanitaetFaelle(anzahl: number, saat = 4711): Fall[] {
     const zugang = { tafel: true, namen: true, arbeiten: z() < 0.7, leiten: z() < 0.5, verwalten: z() < 0.3, aufsicht: z() < 0.3, abschliessen: z() < 0.8, nachlauf: faelle.slice(0, 1).map(f => f.id), nachlaufMehr: 0, nachlaufBis: null, grund: '' }
     const wer = { id: konto.id, name: ' Lena  Berger ' }
     const f = faelle[0] || { stand: 'wartet', erfasst_am: zeit(1) }
-    const body = { stufe: aus(['', 'rot', 'gelb', 'lila']), am: aus(['', zeit(30)]), platz_id: aus(['', ...PLATZ, id('weg')]), vorname: aus(['', 'erika']), name: aus(['', 'Muster']), initialen: aus(['', 'em', 'Ö.ß']), unbekannt: aus([true, 'true', false]), alter_wert: aus(['', 8, '034', '200', 'x']), alter_einheit: aus(['', 'jahre', 'monate', 'tage']), alter_geschaetzt: z() < 0.5, beschwerde: aus(['', ' Sturz  Knie ']), kennzeichen: aus(['', 'A-17']), ankunft_angegeben: aus(['', zeit(4)]), verbleib: aus(['entlassen', 'abgelehnt', 'sorgeberechtigte', 'rettungsdienst', 'x']), verbleib_an: aus(['', 'Mutter']), verbleib_text: aus(['', 'aufgeklärt\r\nabgelehnt']), rolle: aus(['', 'helfer', 'leitung']), wirksam_ab: zeit(3), bis: zeit(4), von: zeit(3), plaetze }
+    const body = { stufe: aus(['', 'rot', 'gelb', 'lila']), am: aus(['', zeit(30)]), platz_id: aus(['', ...PLATZ, id('weg')]), vorname: aus(['', 'erika']), name: aus(['', 'Muster']), initialen: aus(['', 'em', 'Ö.ß']), unbekannt: aus([true, 'true', false]), alter_wert: aus(['', 8, '034', '200', 'x']), alter_einheit: aus(['', 'jahre', 'monate', 'tage']), alter_geschaetzt: z() < 0.5, beschwerde: aus(['', ' Sturz  Knie ']), kennzeichen: aus(['', 'A-17']), ankunft_angegeben: aus(['', zeit(4)]), verbleib: aus(['entlassen', 'abgelehnt', 'sorgeberechtigte', 'rettungsdienst', 'x']), verbleib_an: aus(['', 'Mutter']), verbleib_text: aus(['', 'aufgeklärt\r\nabgelehnt']), rolle: aus(['', 'helfer', 'leitung']), wirksam_ab: zeit(3), bis: zeit(4), von: zeit(3), plaetze, draussen: aus(['los', 'patient', 'x', '']), zeit: aus(['los', 'patient', 'unterwegs', 'angekommen', 'x']), um: aus(['', zeit(3)]), ort: aus(['', ' Eingang  Nord ', 'x'.repeat(50)]), trupp: aus([[], [PERSONEN[0], PERSONEN[2]], [konto.id, id('fremd')]]) }
     const einst = { gueltig: aus([null, { werte: W, bestaetigt_von: 'x', bestaetigt_name: '', bestaetigt_am: pbZeit(jetzt) }]), entwurf: aus([null, werte(false)]) }
     const e = eintraege[0]
     const dazu = (fn: string, ...args: unknown[]) => { aus3.push({ fn, args }) }
@@ -60,6 +62,18 @@ export function sanitaetFaelle(anzahl: number, saat = 4711): Fall[] {
     dazu('verlegen', f, body.platz_id, plaetze, faelle, wer, jetzt)
     dazu('angabenAendern', f, body, wer, jetzt)
     dazu('beenden', f, body, wer, jetzt)
+    dazu('beginnen', { body, stelle: stellen[0], dienst: eintraege, faelle, wer, jetzt })
+    dazu('zeitMelden', f, body, wer, jetzt)
+    dazu('angekommen', f, body, plaetze, faelle, wer, jetzt)
+    dazu('zeitBerichtigen', f, body, wer, jetzt)
+    dazu('ortTruppAendern', f, body, eintraege, wer, jetzt)
+    dazu('freihalten', f, body, plaetze, faelle, wer, jetzt)
+    dazu('stelleWechseln', { organization_id: ORG, einsatz_id: EINSATZ, stelle_id: STELLEN[0], ...f }, aus([stellen[1], stellen[0], null]), stellen[0], faelle, wer, jetzt)
+    dazu('stelleBeenden', stellen[0], faelle, { ...zugang, leiten: true }, jetzt)
+    dazu('fallFuerGeraet', f)
+    dazu('ortePruefen', aus([['Bühne 1', ' bühne 1'], ['Bühne 1', '', 'Eingang'], 'x', ['x'.repeat(41)]]))
+    dazu('orteLesen', aus(['["Bühne 1","","bühne 1"]', '', null, [1, 'B']]))
+    dazu('zeitenNachziehen', { zeit_abfahrt: '10:00', zeit_uebernahme: '09:00' }, { zeit_abfahrt: '10:00', zeit_uebernahme: aus(['09:00', '08:00']) }, { zeit_abfahrt: aus(['', '10:01', '10:00']), zeit_uebernahme: '09:05' })
     dazu('beendenZurueck', f, plaetze, faelle, wer, jetzt)
     dazu('stornieren', f, aus(['', 'doppelt']), z() < 0.5, zugang, wer, jetzt)
     dazu('aehnlicheFaelle', body, faelle, jetzt)

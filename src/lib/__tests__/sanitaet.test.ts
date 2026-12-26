@@ -111,7 +111,7 @@ describe('Fristen', () => {
   it('alle Stände mal alle Stufen haben eine Regel', () => {
     const erwartet: Record<string, (s: Stufe) => [string, number] | null> = {
       wartet: s => (s ? ['nachsichtung', W.takt[s]] : ['ersteinschaetzung', 9]), transport: s => (s ? ['nachsichtung', W.takt[s]] : ['ersteinschaetzung', 9]),
-      behandlung: () => ['behandlung', 23], beobachtung: () => ['beobachtung', 37], beendet: () => null, storniert: () => null,
+      behandlung: () => ['behandlung', 23], beobachtung: () => ['beobachtung', 37], beendet: () => null, storniert: () => null, draussen: () => null,
     }
     for (const stand of STAENDE) for (const stufe of STUFEN) {
       const e = S.erinnerung(seit(0, { stand, stufe }), W, JETZT)
@@ -501,8 +501,8 @@ describe('Aufnehmen', () => {
   it('Pflicht ist nur der Tipp', () => {
     expect(f()).toMatchObject({ nummer: 1, stand: 'wartet', stufe: '', platz_id: '', erfasst_am: pb(JETZT), ankunft_angegeben: '', letzte_sichtung_am: '', initialen: '', unbekannt: false })
   })
-  it('Nummern werden nie neu vergeben und zählen je Stelle', () => {
-    expect(f({}, [fall({ nummer: 4, stand: 'storniert' }), fall({ nummer: 9, stelle_id: id('andere') })]).nummer).toBe(5)
+  it('Nummern werden nie neu vergeben und zählen im ganzen Einsatz, damit sie beim Wechsel der Stelle bleiben', () => {
+    expect(f({}, [fall({ nummer: 4, stand: 'storniert' }), fall({ nummer: 9, stelle_id: id('andere') })]).nummer).toBe(10)
   })
   it('keine Stufe ohne Eingabe, auch nicht bei schwerer Beschwerde; Unbekanntes wird abgelehnt', () => {
     expect(f({ beschwerde: 'Bewusstlos, keine Atmung', alter_wert: '80' }).stufe).toBe('')
@@ -698,6 +698,7 @@ describe('Tafel mit 400 zufälligen Lagen', () => {
     stand: aus(STAENDE), stufe: aus(STUFEN), platz_id: aus(PLATZ), vorname: 'Geheimvorname', name: 'Geheimname', initialen: aus(['', 'G. G.', 'L. M.']), beschwerde: aus(['', 'Sturz']),
     alter_wert: aus(['', '3', '80']), alter_einheit: 'jahre', erfasst_am: aus([pb(JETZT - Math.floor(zufall() * 300) * MINUTE), '']), verbleib_an: 'Geheimkontakt', verbleib_text: 'Geheimtext', storno_grund: 'Geheimgrund',
     letzte_sichtung_am: aus(['', pb(JETZT - Math.floor(zufall() * 90) * MINUTE)]), ueberfuehrt_am: aus(['', '', pb(JETZT)]), stelle_id: aus([STELLE, STELLE, STELLE, id('andere')]),
+    los_am: aus(['', pb(JETZT - Math.floor(zufall() * 60) * MINUTE)]), ort: 'Bühne 2', ort_genau: 'Geheimort', trupp: [{ id: KIM.id, name: 'Kim Geheimnachname' }], halt_platz_id: aus(PLATZ),
   })))
   const alleIds = (t: S.Tafel) => new Set([...t.nichtEingeschaetzt, ...t.wartebereich, ...t.ohnePlatz, ...t.bereiche.flatMap(b => b.plaetze.flatMap(p => p.faelle))].map(z => z.id))
   it('jeder Anwesende der Stelle steht auf der Tafel, sonst niemand', () => {
@@ -707,7 +708,11 @@ describe('Tafel mit 400 zufälligen Lagen', () => {
       expect(t.zahlen.anwesend).toBe(da.length)
       expect(t.jetztFaellig.every(z => da.some(f => f.id === z.id))).toBe(true)
       expect(t.protokollOffen.map(z => z.id)).toEqual(l.filter(f => f.stelle_id === STELLE && f.stand === 'beendet' && !f.ueberfuehrt_am).map(f => f.id))
-      expect(t.zahlen.frei).toBe(PLAETZE.filter(p => !p.gesperrt && !da.some(f => f.platz_id === p.id)).length)
+      expect(t.zahlen.frei + t.zahlen.gehalten).toBe(PLAETZE.filter(p => !p.gesperrt && !da.some(f => f.platz_id === p.id)).length)
+      const weg = l.filter(f => f.stelle_id === STELLE && S.istDraussen(f))
+      expect(t.draussen.map(z => z.id).sort()).toEqual(weg.map(f => f.id).sort())
+      expect(t.zahlen.draussen).toBe(weg.length)
+      expect(t.draussen.every(z => z.faellig.length === 0 && z.wartet === '' && z.weg !== null)).toBe(true)
     }
   })
   it('nie ein Name, ein Verbleib oder ein Grund auf der Tafel', () => {
@@ -731,7 +736,7 @@ describe('Ähnliche Fälle', () => {
     const a = f({}), b = f({ alter_wert: '60' }), c = f({ initialen: 'X. Y.', kennzeichen: 'A-17' })
     const r = S.aehnlicheFaelle({ vorname: 'Erika', name: 'Muster', alter_wert: '35', alter_einheit: 'jahre', kennzeichen: 'a 17' }, [a, b, c], JETZT)
     expect(r.map(x => [x.id, x.gleichesKennzeichen])).toEqual([[c.id, true], [a.id, false]])
-    expect(r[1]).toEqual({ id: a.id, nummer: a.nummer, kurz: 'E. M.', alter: '34 J.', um: '14:30', gleichesKennzeichen: false })
+    expect(r[1]).toEqual({ id: a.id, nummer: a.nummer, kurz: 'E. M.', alter: '34 J.', um: '14:30', gleichesKennzeichen: false, draussen: false })
     expect(JSON.stringify(r)).not.toMatch(/rot|Geheim|stand/)
   })
   it('ohne Angaben kein Hinweis; storniert und zu alt zählt nicht; höchstens drei', () => {

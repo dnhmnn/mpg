@@ -5,6 +5,7 @@
 import { einzeilig, kennungOk, txt } from '../einsatzdoku/text'
 import type { Setzen } from '../einsatzdoku/typen'
 import { istAnwesend } from './fristen'
+import { gehaltenFuer } from './weg'
 import { GRENZEN, LAENGEN, PLATZ_ARTEN, type Platz, type PlatzArt, type SanFall } from './typen'
 
 function liste(x: unknown): unknown[] | null {
@@ -99,28 +100,35 @@ export function platzPruefen(platzId: unknown, fallId: string, plaetze: Platz[],
 export interface Belegung<T> {
   platz: Platz
   faelle: T[]
+  /** Lässt sich belegen, auch wenn er freigehalten wird */
   frei: boolean
+  /** Für wen er freigehalten wird (kommt von draußen); nur bei einem freien Platz */
+  halt: T | null
 }
 
 export interface BereichBelegung<T> {
   bereich: string
   plaetze: Belegung<T>[]
+  /** Frei und für niemanden freigehalten */
   frei: number
+  gehalten: number
   belegt: number
   gesperrt: number
 }
 
-/** Belegung je Bereich, in der Reihenfolge der Vorlage. Frei heißt: nicht belegt und nicht gesperrt. */
+/** Belegung je Bereich, in der Reihenfolge der Vorlage. faelle: alle laufenden der Stelle, auch die draußen. */
 export function belegung<T extends Partial<SanFall>>(plaetze: Platz[], faelle: T[]): BereichBelegung<T>[] {
   const aus: BereichBelegung<T>[] = []
   for (const platz of plaetze) {
     let b = aus.find(x => x.bereich.toLowerCase() === platz.bereich.toLowerCase())
-    if (!b) { b = { bereich: platz.bereich, plaetze: [], frei: 0, belegt: 0, gesperrt: 0 }; aus.push(b) }
+    if (!b) { b = { bereich: platz.bereich, plaetze: [], frei: 0, gehalten: 0, belegt: 0, gesperrt: 0 }; aus.push(b) }
     const drauf = belegtVon(platz.id, faelle)
     const frei = !drauf.length && !platz.gesperrt
-    b.plaetze.push({ platz, faelle: drauf, frei })
+    const halt = frei ? gehaltenFuer(platz.id, faelle) : null
+    b.plaetze.push({ platz, faelle: drauf, frei, halt })
     if (drauf.length) b.belegt++
     else if (platz.gesperrt) b.gesperrt++
+    else if (halt) b.gehalten++
     else b.frei++
   }
   return aus

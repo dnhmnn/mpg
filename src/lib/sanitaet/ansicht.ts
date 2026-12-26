@@ -4,8 +4,9 @@
 
 import { einzeilig, txt } from '../einsatzdoku/text'
 import { tafelZeile, type Tafel, type TafelZeile } from './anzeige'
-import { istAnwesend } from './fristen'
-import type { AlterEinheit, Platz, SanFall, SanWerte, VerlaufEintrag } from './typen'
+import { istLaufend, vonDraussen } from './fristen'
+import type { AlterEinheit, Platz, SanFall, SanWerte, VerlaufEintrag, Wer } from './typen'
+import { truppLesen } from './weg'
 
 export interface FallAnsicht extends TafelZeile {
   stelle_id: string
@@ -32,6 +33,16 @@ export interface FallAnsicht extends TafelZeile {
   storniert_am: string
   storno_grund: string
   ueberfuehrt_am: string
+  /** Begann als Notfall draußen, auch wenn der Patient inzwischen hier ist */
+  von_draussen: boolean
+  los_am: string
+  patient_am: string
+  unterwegs_am: string
+  angekommen_am: string
+  ort: string
+  ort_genau: string
+  trupp: Wer[]
+  halt_platz_id: string
 }
 
 export function fallAnsicht(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>[], w: SanWerte, jetzt: number): FallAnsicht {
@@ -44,24 +55,28 @@ export function fallAnsicht(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>
     behandlung_ab: txt(f.behandlung_ab), zustaendig_id: txt(f.zustaendig), abschluss_durch: txt(f.abschluss_durch),
     beendet_am: txt(f.beendet_am), verbleib: txt(f.verbleib), verbleib_an: txt(f.verbleib_an), verbleib_text: txt(f.verbleib_text),
     storniert_am: txt(f.storniert_am), storno_grund: txt(f.storno_grund), ueberfuehrt_am: txt(f.ueberfuehrt_am),
+    von_draussen: vonDraussen(f), los_am: txt(f.los_am), patient_am: txt(f.patient_am), unterwegs_am: txt(f.unterwegs_am), angekommen_am: txt(f.angekommen_am),
+    ort: txt(f.ort), ort_genau: txt(f.ort_genau), trupp: truppLesen(f.trupp), halt_platz_id: txt(f.halt_platz_id),
   }
 }
 
 /** Was ein Gerät im Dienst von einem Fall behält, um ohne Netz weiterzurechnen: alles für die Tafel, nie den Namen. */
 const FELDER_GERAET = ['id', 'stelle_id', 'nummer', 'version', 'kennzeichen', 'initialen', 'unbekannt', 'alter_wert', 'alter_einheit', 'alter_geschaetzt', 'beschwerde',
   'stufe', 'stand', 'platz_id', 'erfasst_am', 'ankunft_angegeben', 'eingeschaetzt_am', 'letzte_sichtung_am', 'behandlung_ab', 'zustaendig_name', 'beendet_am', 'verbleib',
-  'verbleib_an'] as const
-export type FallRoh = Pick<SanFall, (typeof FELDER_GERAET)[number]> & { hat_name: boolean }
+  'verbleib_an', 'los_am', 'patient_am', 'unterwegs_am', 'angekommen_am', 'ort', 'ort_genau', 'halt_platz_id'] as const
+export type FallRoh = Pick<SanFall, (typeof FELDER_GERAET)[number]> & { hat_name: boolean; trupp?: Wer[] }
 
 export function fallFuerGeraet(f: SanFall): FallRoh {
   const aus: Record<string, unknown> = { hat_name: einzeilig(f.name) !== '' || einzeilig(f.vorname) !== '' }
   for (const k of FELDER_GERAET) { const v = f[k]; if (v !== undefined && v !== '' && v !== false) aus[k] = v }
+  const trupp = truppLesen(f.trupp)
+  if (trupp.length) aus.trupp = trupp
   return aus as unknown as FallRoh
 }
 
-/** Für die Tafel auf dem Gerät: wer da ist, dazu Beendete mit offenem Protokoll */
+/** Für die Tafel auf dem Gerät: wer da oder draußen ist, dazu Beendete mit offenem Protokoll */
 export function faelleFuerGeraet(stelleId: string, faelle: SanFall[]): FallRoh[] {
-  return faelle.filter(f => f.stelle_id === stelleId && (istAnwesend(f) || (f.stand === 'beendet' && !txt(f.ueberfuehrt_am)))).map(fallFuerGeraet)
+  return faelle.filter(f => f.stelle_id === stelleId && (istLaufend(f) || (f.stand === 'beendet' && !txt(f.ueberfuehrt_am)))).map(fallFuerGeraet)
 }
 
 /** Die Tafel für den Bildschirm der Stelle: ohne Patienten, die nicht mehr da sind (offene Protokolle gehen ihn nichts an). */
