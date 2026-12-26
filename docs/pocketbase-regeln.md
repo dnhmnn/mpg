@@ -3589,7 +3589,7 @@ löscht keinen echten Einsatz und keinen fremden, Supervisor löscht samt ausgef
 
 ## Sanitätsdienst: Sammlungen und Routen
 
-Stand 25.12.2026, Paket P4 (`docs/entwuerfe/sanitaetsdienst/plan.md`, 7.2). Vor dem ersten echten Dienst müssen P5 bis P8
+Stand 26.12.2026 (`docs/entwuerfe/sanitaetsdienst/plan.md`, 7.2 und 7.7). Vor dem ersten echten Dienst müssen P5 bis P8
 fertig, die Medizinprodukte-Frage fachkundig geklärt und Zahlen und Texte von der ärztlichen Leitung bestätigt sein.
 
 Neun Sammlungen `sanitaet_*`, alle vom Typ **Base**, **alle API-Regeln gesperrt** (Schloss, `null`). Gelesen und
@@ -3599,7 +3599,7 @@ Anlegen, Ändern und Löschen über die API ab, auch als Superuser, und lässt k
 | Sammlung | Inhalt | Wie lange |
 |---|---|---|
 | `sanitaet_einstellungen` | Ziele und Takte (gültiger Stand und Entwurf), PIN des Bildschirms als Hash | bleibt |
-| `sanitaet_standorte` | Vorlagen der Plätze; archivieren statt löschen | bleibt |
+| `sanitaet_standorte` | Vorlagen der Plätze, dazu die Orte draußen (`orte`); archivieren statt löschen | bleibt |
 | `sanitaet_stellen` | Behandlungsstelle eines Einsatzes | bleibt; ohne Einsatz und Fälle ein Jahr |
 | `sanitaet_dienstliste` | Wer im Dienst steht (Zugang zu Patienten) | ein Jahr |
 | `sanitaet_faelle`, `sanitaet_dokus`, Verlauf je Fall | Patienten während des Dienstes | 30 Tage nach dem Protokoll oder Storno |
@@ -3632,10 +3632,19 @@ PocketBase darf nicht mit `--dev` laufen: Dann schreibt es jede Datenbankanweisu
 
 ### Nachgereichte Einträge (P8, ohne Netz)
 
-Aufnehmen, Einschätzen, Nachgesehen, Notiz und Beenden nehmen die Uhrzeit der Eingabe an (`am`, höchstens 24 h zurück, nie
+Aufnehmen, Einschätzen, Nachgesehen, Notiz, Angaben, die Schritte draußen und Beenden nehmen die Uhrzeit der Eingabe an (`am`, höchstens 24 h zurück, nie
 in der Zukunft); im Verlauf steht „nachgetragen“. Sie gelten auch, wenn die Person inzwischen ausgetragen ist, solange sie
 zu dieser Uhrzeit im Dienst stand; nach entzogenem Zugang nie. Jeder Vorgang zählt über seine Kennung einmal, und die Antwort nennt mit
 `vorher` die Fassung davor. Auf dem Gerät liegt alles verschlüsselt, der Tafel-Stand höchstens 6 h, Einträge höchstens 24 h.
+
+### Notfall draußen (26.12.2026, Fassung 2 der Sammlungen)
+
+`sanitaet_faelle` hat dazu den Stand `draussen` und die Felder `los_am`, `patient_am`, `unterwegs_am`, `angekommen_am`, `ort`,
+`ort_genau`, `trupp`, `halt_platz_id`. Schritte unter `faelle/{id}/`: `weg`, `angekommen`, `freihalten` (ohne Fassung, ändern
+sie aber), `zeit-berichtigen`, `ort-trupp`, `stelle` (mit Fassung). Begonnen wird mit `stellen/{id}/faelle` und `draussen`
+(`los` oder `patient`). Der Trupp kommt aus der Dienstliste, der Server setzt die Namen. `freihalten` sperrt nichts.
+Die Fallnummer ist jetzt je Einsatz eindeutig (Index `idx_san_faelle_nr_einsatz`), nicht mehr je Stelle.
+`sanitaet-einrichten.py anwenden` ergänzt Felder und Auswahlwerte und nimmt nie etwas weg.
 
 ### Was der Hook an anderen Stellen sperrt
 
@@ -3648,7 +3657,7 @@ zu dieser Uhrzeit im Dienst stand; nach entzogenem Zugang nie. Jeder Vorgang zä
 ### Geprüft
 
 `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` richtet ein leeres PocketBase ein und geht einen
-Dienst mit erfundenen Daten durch: 251 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
+Dienst mit erfundenen Daten durch: 297 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
 Darin: ohne Zugang, angefragt, abgelehnt, ausgetragen, entzogen, fremde Organisation, Modul aus, Probealarm; Nachlauf;
 zwei Geräte auf einen Platz; veralteter Stand bei Fall, Plätzen und Doku; dreimal Abschließen, ein Protokoll; Übernahme nach
 24 h; Nachtragen nach dem Abschluss (wer mitgeschrieben hat, sonst niemand; vier im selben Augenblick, genau einer; nicht

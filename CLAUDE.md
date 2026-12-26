@@ -450,7 +450,9 @@ npm run test:watch # beim Entwickeln
   gekoppeltes Gerät ohne Anmeldung mit eigenem Schlüssel; jeder Schritt am Patienten geht über `useSchritt` (Fassung und
   Kennung). Ohne Netz (P8, plan.md 7.6): `geraet.ts` (Warteschlange 24 h, Tafel-Stand 6 h, im Tresor, je Person), reine
   Rechnung `ohneNetz.ts`; ohne Netz geht nur, was niemandem etwas wegnimmt (nie Platz, Stand, Übergabe, Abschluss), die
-  Nummer vergibt nur der Server; Papier `druck.ts`, `papier.tsx`. Modul nur ausdrücklich buchbar und nur mit Einsätze und
+  Nummer vergibt nur der Server; Papier `druck.ts`, `papier.tsx`. „Notfall draußen“ (Owner, 26.12.2026, plan.md 7.7): das
+  Protokoll beginnt beim Losgehen (`draussen.ts`, `weg.ts`, Seite `draussen.tsx`), Stand `draussen` ist nie „fällig“ und nicht
+  anwesend, Platz freihalten ist ein Vermerk und sperrt nichts, Nummern zählen je Einsatz; Responda ruft niemanden. Modul nur ausdrücklich buchbar und nur mit Einsätze und
   Patienten (`nurAusdruecklich`, `braucht` in `src/lib/freigabe.ts`, gleich in `formular-regeln.js` und `push-regeln.js`).
   Daten nur über `san()` (`api.ts`), was jemand darf, sagt der Server. Arbeitsdaten
   gehen 30 Tage nach dem Protokoll, Nachweise nach einem Jahr (`docs/pocketbase-regeln.md`, „Sanitätsdienst“). Die Stufe setzt immer ein Mensch: nichts schlägt sie vor, belegt sie vor oder sortiert nach Messwerten;

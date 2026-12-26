@@ -43,6 +43,17 @@ kann, mit Triage-Management, Dokumentation wie in der Patientendoku mit dem glei
 19.12.2026: Reihenfolge P1 → P3 → P2; Zwischenstände auf dem Arbeitszweig `claude/sanitaetsdienst` sichern (Netlify
 veröffentlicht nur `main`; auf `main` nur nach „Pushen“).
 
+26.12.2026:
+- **Notfall draußen:** „Wenn draußen auf dem Sanitätsdienst ein Notfall ist, soll ab da schon ein lückenloses Protokoll
+  erstellt werden, das dann automatisch gleich mit übertragen wird.“ Entwürfe gezeigt, „bau es so“: siehe 7.7. Responda ruft
+  weiterhin niemanden, Funk bleibt Pflicht.
+- **Protokolle an andere Organisationen** (Schritt 2, noch nicht freigegeben, erst nach einem weiteren Ja und dem Blick auf
+  den Datenschutz): in der App per QR (einmalig, rund 15 Minuten, dazu ein kurzer Code) oder online an eine Partnerorganisation,
+  die beide Leitungen bestätigt haben. Die Empfänger bekommen ein eigenes, vorausgefülltes Protokoll als Kopie, ohne
+  Unterschriften, Besatzung, Einsatznummer und Freigabe, mit dem Vermerk „übernommen von …“; beide sehen, wer wann was
+  übergeben hat. Im Eingang und in Push steht kein Patientenname; zurückziehen geht, bis es geöffnet ist, sonst Ablauf nach
+  24 h. Vor jeder Übergabe tippt ein Mensch.
+
 ## Kurzfassung
 
 - Neue App **„Sanitätsdienst“** (Modul `sanitaetsdienst`, Pfad `/sanitaetsdienst`). Je Einsatz eine oder mehrere
@@ -200,6 +211,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte, Stelle eröffnen, Dienstliste. Gebaut am 25.12.2026, siehe 7.4. Offen: Ampelwerte je Organisation anpassen |
 | P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band. Gebaut am 25.12.2026, siehe 7.5 |
 | P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen. Gebaut am 26.12.2026, siehe 7.6 |
+| Notfall draußen | Protokoll ab dem Losgehen, Zeiten des Weges, Ort und Trupp, Platz freihalten, andere Behandlungsstelle. Gebaut am 26.12.2026, siehe 7.7 |
 | P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
 
 Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
@@ -325,7 +337,7 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
 ### 7.6 Ohne Netz und Papier (P8), gebaut am 26.12.2026
 
 - **Was ohne Netz geht:** Tafel und Patienten lesen (letzter Stand, höchstens 6 h alt, mit Uhrzeit), aufnehmen, einschätzen,
-  nachsehen, Notiz, Angaben, beenden, Protokoll schreiben. **Nur mit Netz:** Platz, Stand, Übergabe, Name aufdecken (außer
+  nachsehen, Notiz, Angaben, beenden, Protokoll schreiben. **Nur mit Netz:** Platz, Stand, Übergabe an eine andere Person, Name aufdecken (außer
   dem selbst eingegebenen), Protokoll abschließen, stornieren, zurücknehmen; zwei Geräte legten sonst Verschiedenes fest.
 - **Nummer:** Die vergibt nur der Server. Bis dahin steht groß die Uhrzeit da und auf der Tafel „neu“; kommt die Nummer, sagt
   das Gerät „bitte aufs Bändchen schreiben“, bis es jemand bestätigt. War der gewählte Platz inzwischen belegt, steht der
@@ -350,6 +362,36 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
   Abläufe mit zwei Geräten); im Browser gegen PocketBase 0.23.4: Neustart ganz ohne Netz mit Service Worker, zwei Fenster,
   fremde Änderung dazwischen, belegter Platz, Dienstende vor dem Übertragen, Abmelden und andere Person am Gerät, 5,5 und 7 h
   später, 320 px bis Computer, Druck auf eine Seite. Am iPhone noch auszuprobieren (Flugmodus im echten Dienstablauf).
+
+### 7.7 Notfall draußen, gebaut am 26.12.2026
+
+- **Ein Patient, ein Protokoll, nur früher:** „Notfall draußen“ auf der Tafel, dann „Wir gehen los“ oder „Wir sind schon beim
+  Patienten“. Pflicht ist nur der Tipp; Ort, Genauer und Trupp gehen später. Es ist dasselbe Formular wie sonst, ausgefüllt
+  wird es von selbst: Losgegangen → `zeit_uebernahme`, Beim Patienten → `zeit_ankunft_patient`, Unterwegs → `zeit_abfahrt`,
+  an den Rettungsdienst übergeben → `zeit_uebergabe`. „Angekommen“ hat im Formular kein Feld und steht im Verlauf. Was jemand
+  im Formular selbst geändert hat, bleibt. Unterschrieben wird einmal am Schluss.
+- **Stand `draussen`:** zählt nicht als anwesend, belegt keinen Platz und wird nie „fällig“. Wartezeit und Erinnerungen
+  beginnen mit der Ankunft. Die Tafel zeigt den Abschnitt „Draußen, noch nicht hier“ über dem Wartebereich, der große
+  Bildschirm denselben Streifen: Ort und Trupp („Lena B.“), nie einen Patientennamen, nie „Genauer“, kein Ton.
+- **Zeiten:** Jeder Tipp setzt eine leere Zeit, nichts wird überschrieben. Vergessen: Uhrzeit antippen, berichtigen, nachtragen
+  oder entfernen; sie muss zwischen den Nachbarn liegen, und im Verlauf stehen alte und neue Zeit. „Doch noch draußen“ nimmt
+  eine versehentliche Ankunft zurück. „Schon hier? Angekommen“ überspringt vergessene Schritte.
+- **Platz freihalten ist ein Vermerk, keine Sperre:** Wer den Platz dringender braucht, belegt ihn trotzdem; dann fällt der
+  Vermerk weg und beide Seiten sehen es. Bei der Ankunft reicht „Angekommen, auf Liege 4“.
+- **Andere Behandlungsstelle** desselben Dienstes: solange der Patient draußen ist, mit allem, was schon eingetragen ist. Dafür
+  zählen die Nummern jetzt **je Einsatz** durch, nicht je Stelle; die Nummer am Bändchen bleibt also dieselbe.
+- **Ohne Ankunft:** „Vor Ort versorgt“ und „Rettungsdienst übernimmt hier“ führen zum Beenden mit vorgewähltem Verbleib, den
+  man noch ändern kann (die einzige Vorwahl, sie kommt vom Tipp eines Menschen).
+- **Orte** hinterlegt die Leitung am Standort (eine Zeile je Ort, höchstens 40); eigener Text geht immer.
+- **Ohne Netz** gehen Beginnen, Zeiten, Einschätzung, Angaben, Ort, Trupp, Ankunft (in den Wartebereich) und Protokoll. Nur mit
+  Netz: Platz, Freihalten, andere Stelle.
+- Wer darf: alle in der Dienstliste. Rechnung in `src/lib/sanitaet/draussen.ts` und `weg.ts`, Seiten in
+  `src/pages/sanitaet/draussen.tsx`.
+- Dabei gefunden und behoben (seit P8, nur auf dem Arbeitszweig): Beim Beenden landete unter „Fahrzeug, Ziel“ bzw. „An wen?“ die
+  Ankunftszeit statt der Eingabe; damit griff auch die Pflicht „Unter 18: An wen?“ nicht.
+- Geprüft: Prüffälle (`sanitaetDraussen.test.ts`, `sanitaetGeraet.test.ts`, `sanitaetPatient.test.ts`), Hook-Lauf auf drei
+  Versionen, im Browser gegen PocketBase 0.23.4 der ganze Weg mit und ohne Netz, verlorene Antwort, großer Bildschirm von
+  1920 px bis Telefon, 320 px, dunkle Darstellung. Am iPhone noch auszuprobieren.
 
 ## 8. Fragen und Antworten
 
