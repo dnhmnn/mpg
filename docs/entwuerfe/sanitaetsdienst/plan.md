@@ -56,6 +56,7 @@ veröffentlicht nur `main`; auf `main` nur nach „Pushen“).
   Entwürfe gezeigt (neun Ansichten) und 16 Fragen an den Datenschutz geschrieben: `uebergabe-datenschutz.md`. Fragen 1 bis 6
   müssen vor dem Bauen beantwortet sein. Aus den Fragen kämen dazu: Widerspruch des Patienten eintragen (sperrt die
   Übergabe) und einzelne Abschnitte abwählen; beides ist noch nicht gezeichnet. Vorschlag: erst QR, dann online.
+  Der Owner hat den Entwürfen zugestimmt (26.12.2026). Gebaut wird erst, wenn die Fragen 1 bis 6 beantwortet sind.
 
 ## Kurzfassung
 
