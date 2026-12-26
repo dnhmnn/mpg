@@ -6,17 +6,20 @@
 // - Die Stufe setzt immer ein Mensch, Zielzeiten gibt Responda nicht vor, Responda alarmiert nie.
 // Seiten in der Adresse: ?seite=dienst&id=<Einsatz>, eintragen&id, eintrag&id&e=<Eintrag>, eroeffnen&id,
 // stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p), draussen&s (Notfall draußen),
-// nachtrag&s (vom Papier), papier&s, wartet (noch auf dem Gerät, geraet.ts), bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f(&v=<Verbleib>). Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
+// auswertung&id(&s), jahr&jahr (Nachbereitung, auswertung.tsx), nachtrag&s (vom Papier), papier&s, wartet (noch auf dem Gerät, geraet.ts), bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f(&v=<Verbleib>). Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
 // Bildschirm (gekoppeltes Gerät, ohne Anmeldung): /sanitaetsdienst/bildschirm.
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useStatusleiste } from '../hooks/useStatusleiste'
+import { appFrei } from '../lib/freigabe'
 import Zwischenschirm from '../components/Zwischenschirm'
 import { Toast } from './benutzer/bausteine'
 import { BV_CSS } from './benutzer/stil'
 import { EZA_CSS } from './einsaetze/stil'
+import { berlinTeile } from '../lib/einsatzdoku/zeit'
 import { AufnahmeSeite } from './sanitaet/aufnahme'
+import { AuswertungSeite, JahrSeite, NB_CSS } from './sanitaet/auswertung'
 import { BildschirmeSeite } from './sanitaet/bildschirme'
 import { DienstSeite, Eintragen, EintragSeite } from './sanitaet/dienst'
 import { BeginnenSeite, DR_CSS } from './sanitaet/draussen'
@@ -32,18 +35,24 @@ import { SD_CSS, type SdProps } from './sanitaet/teile'
 import { useGeraet } from './sanitaet/useGeraet'
 import { Ziele } from './sanitaet/ziele'
 
-const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + DR_CSS + NETZ_CSS
+const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + DR_CSS + NETZ_CSS + NB_CSS
 const MIT_LEISTE = ['eintragen', 'eroeffnen', 'standort', 'standort-neu', 'ziele', 'aufnahme', 'nachtrag', 'angaben', 'beenden']
 const scrollOben = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0 }
+
+/** Jahr aus der Adresse; sonst das laufende */
+function jahrAus(roh: string | null): number {
+  const heute = berlinTeile(Date.now()).jahr, j = Number(roh)
+  return Number.isInteger(j) && j >= 2020 && j <= heute + 1 ? j : heute
+}
 
 export default function Sanitaetsdienst() {
   const { user, loading } = useAuth()
   useStatusleiste('--lbf-kopf', { kopf: '.bv-kopf' })
   if (loading || !user) return <><style>{STIL}</style><Zwischenschirm /></>
-  return <Seiten key={user.id} wer={{ id: user.id, name: user.name || '' }} orgName={user.organization_name || 'Responda'} />
+  return <Seiten key={user.id} wer={{ id: user.id, name: user.name || '' }} orgName={user.organization_name || 'Responda'} org={user.organization} />
 }
 
-function Seiten({ wer, orgName }: { wer: SdProps['wer']; orgName: string }) {
+function Seiten({ wer, orgName, org }: { wer: SdProps['wer']; orgName: string; org: unknown }) {
   const g = useGeraet(wer)
   const navigate = useNavigate()
   const ort = useLocation()
@@ -56,7 +65,8 @@ function Seiten({ wer, orgName }: { wer: SdProps['wer']; orgName: string }) {
     const uhr = setTimeout(() => setMeldung(null), meldung.fehler ? 7000 : 3500)
     return () => clearTimeout(uhr)
   }, [meldung])
-  useLayoutEffect(() => { scrollOben() }, [seite, id, e, s, f, platz])
+  const jahr = jahrAus(adr.get('jahr'))
+  useLayoutEffect(() => { scrollOben() }, [seite, id, e, s, f, platz, jahr])
 
   const p: SdProps = {
     g, wer, orgName,
@@ -64,7 +74,9 @@ function Seiten({ wer, orgName }: { wer: SdProps['wer']; orgName: string }) {
     ersetze: (z, q = {}) => navigate({ search: z ? `?${new URLSearchParams({ seite: z, ...q })}` : '' }, { replace: true, state: ort.state }),
     zurueck: () => { if ((ort.state as { sdUnter?: boolean } | null)?.sdUnter) navigate(-1); else navigate({ search: '' }, { replace: true }) },
     zurHub: () => navigate('/hub'),
-    geheZu: pfad => navigate(pfad),
+    // In eine andere App: „Zurück“ führt von dort wieder hierher
+    geheZu: pfad => navigate(pfad, { state: { ezUnter: true } }),
+    einsatzFrei: appFrei(org, 'einsaetze'),
     melden,
   }
   let inhalt: ReactNode
@@ -82,6 +94,8 @@ function Seiten({ wer, orgName }: { wer: SdProps['wer']; orgName: string }) {
     case 'platz': inhalt = <PlatzSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
     case 'aufnahme': inhalt = <AufnahmeSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
     case 'draussen': inhalt = <BeginnenSeite key={s} {...p} stelleId={s} />; break
+    case 'auswertung': inhalt = <AuswertungSeite key={id} {...p} id={id} stelleId={s} />; break
+    case 'jahr': inhalt = <JahrSeite {...p} jahr={jahr} />; break
     case 'nachtrag': inhalt = <AufnahmeSeite key={'papier' + s} {...p} stelleId={s} platzId="" papier />; break
     case 'papier': inhalt = <PapierSeite key={s} {...p} stelleId={s} />; break
     case 'wartet': inhalt = <WartetSeite {...p} />; break

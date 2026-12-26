@@ -9,7 +9,7 @@
 //   „Besatzung eintragen“ im Gruppenführer-Modus, Fahrzeuge am Einsatz mit Funkrufnamen, Herkunft FE2 und Probe.
 // Seiten in der Adresse: ?seite=einsatz&id=…(&teil=anwesenheit|fahrzeuge|bericht), neu, bearbeiten&id, alarm,
 // bericht&id, anwesenheit&id (Eintrag prüfen), dabei&id(&eintrag|&fuer=1&person&protokoll=1), besatzung&id, meine,
-// stunden&jahr, uebersicht&jahr(&person), einstellungen. Rechnung in src/lib/einsatzdoku/ und
+// stunden&jahr, uebersicht&jahr(&person), einstellungen, zeiten&id (Sanitätsdienst: Zeiten gegen die Dienstliste, sanitaet.tsx). Rechnung in src/lib/einsatzdoku/ und
 // src/pages/einsaetze/rechnung.ts, Stile EZ_CSS.
 // Entwurf A mit Tiefe (Owner, 11.12.2026: „A sehr deutlich“): Aufmacher, Reihen mit Karten, Tiefe Ton in Ton; nur unter
 // der Klasse .eza an diesem Rahmen (display: contents), Stile EZA_CSS, Bausteine einsaetze/tiefe.tsx, Rechnung einsaetze/start.ts
@@ -32,10 +32,11 @@ import { KraftEinsatz, KraftStart, Stunden } from './einsaetze/kraft'
 import { Uebersicht } from './einsaetze/uebersicht'
 import { BesatzungSeite } from './einsaetze/besatzung'
 import { EinstellungenSeite } from './einsaetze/einstellungen'
+import { EZ_SAN_CSS, ZeitenSeite } from './einsaetze/sanitaet'
 import type { EzProps } from './einsaetze/teile'
 import Zwischenschirm from '../components/Zwischenschirm'
 
-const STIL = BV_CSS + EZ_CSS + EZA_CSS
+const STIL = BV_CSS + EZ_CSS + EZA_CSS + EZ_SAN_CSS
 const scrollOben = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0 }
 
 function jahrAus(roh: string | null): number {
@@ -82,7 +83,9 @@ export default function Einsaetze() {
     )
   }
 
-  const p: EzProps = { d, user, r, orgName, oeffne, ersetze, zurueck, zurHub: () => navigate('/hub'), geheZu: (pfad) => navigate(pfad) }
+  const p: EzProps = { d, user, r, orgName, oeffne, ersetze, zurueck, zurHub: () => navigate('/hub'), 
+    // In den Sanitätsdienst: „Zurück“ führt von dort wieder hierher
+    geheZu: (pfad) => navigate(pfad, pfad.startsWith('/sanitaetsdienst') ? { state: { sdUnter: true } } : undefined) }
   const dabei = {
     einsatzId: id, eintragId: adr.get('eintrag') || '', fuer: adr.get('fuer') === '1', person: adr.get('person') || '',
     protokoll: adr.get('protokoll') === '1', funktion: adr.get('funktion') || '', atemschutz: adr.get('as') === '1',
@@ -109,6 +112,7 @@ export default function Einsaetze() {
       case 'bericht': inhalt = <BerichtSeite key={id} {...p} einsatz={einsatz} einsatzId={id} />; break
       case 'anwesenheit': inhalt = <PruefSeite key={id} {...p} eintragId={id} />; break
       case 'dabei': inhalt = <DabeiSeite {...p} a={dabei} />; break
+      case 'zeiten': inhalt = einsatz ? <ZeitenSeite key={einsatz.id} {...p} einsatz={einsatz} /> : nichtDa('Einsatzzeiten'); break
       case 'besatzung': inhalt = <BesatzungSeite key={id} {...p} einsatzId={id} />; break
       case 'einstellungen': inhalt = <EinstellungenSeite {...p} />; break
       case 'meine': inhalt = <KraftStart {...p} eigeneSicht />; break

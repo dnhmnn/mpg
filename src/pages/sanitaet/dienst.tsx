@@ -9,6 +9,8 @@ import {
   bestaetigtText, dienstGruppen, dienstTitel, eigenerStand, plaetzeText, rolleName, STATUS_NAME, stelleZeit, zeitText, type DienstEintrag, type EinsatzAntwort,
 } from './einrichten'
 import { san } from './api'
+import { LOESCH_TEXT, NachbereitungKarte } from './auswertung'
+import type { Nachbereitung } from './nachbereitung'
 import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useTun, Veraltet, type SdProps } from './teile'
 
 export function DienstSeite(p: SdProps & { id: string }) {
@@ -16,6 +18,9 @@ export function DienstSeite(p: SdProps & { id: string }) {
   const { d, fehler, laden } = useLaden<EinsatzAntwort>(`einsatz/${encodeURIComponent(id)}`, TAKT_MS)
   const { tun, laeuft } = useTun(melden, laden)
   const [vorbeiAuf, setVorbeiAuf] = useState(false)
+  // Alle Behandlungsstellen beendet: was noch offen ist, für Führung, ärztliche Leitung und Leitung
+  const vorbei = !!d && d.stellen.length > 0 && d.stellen.every(s => s.status !== 'offen')
+  const { d: nach } = useLaden<Nachbereitung>(vorbei && (d.zugang.verwalten || d.zugang.aufsicht) ? `einsatz/${encodeURIComponent(id)}/nachbereitung` : '', TAKT_MS)
   const jetzt = Date.now()
   if (!d) return <Seite titel="Sanitätsdienst" unter={orgName} zurueck={zurueck}>{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />}</Seite>
 
@@ -39,7 +44,8 @@ export function DienstSeite(p: SdProps & { id: string }) {
     <Seite titel={dienstTitel(einsatz)} unter={orgName} zurueck={zurueck}
       reiter={<KopfMeta marken={[laeuftNoch ? 'Läuft' : 'Abgeschlossen', einsatz.nummer]} zeit={einsatz.beginn ? `Beginn ${zeitText(einsatz.beginn, jetzt)}` : undefined} />}>
       <Veraltet f={fehler} />
-      {laeuftNoch && (
+      {nach && <NachbereitungKarte n={nach} id={id} nummer={einsatz.nummer} laeuftNoch={laeuftNoch} einsatzFrei={p.einsatzFrei && zugang.verwalten} jetzt={jetzt} oeffne={oeffne} geheZu={p.geheZu} />}
+      {laeuftNoch && !nach && (
         <Aufmacher kicker="Dein Zugang" zusatz={st.art === 'abgelehnt' || st.art === 'ausgetragen' || st.art === 'entzogen' ? st.marke : undefined} code="" label="Dein Zugang"
           rest={st.art === 'dienst' ? 'Im Dienst' : st.art === 'spaeter' ? 'Eingeplant' : st.art === 'angefragt' ? 'Anfrage wartet' : 'Nicht im Dienst'}
           zeile={!eigen && d.zugang.verwalten ? 'Du verwaltest den Dienst. Wer am Patienten arbeitet, braucht trotzdem einen Eintrag in der Dienstliste.' : st.art === 'dienst' && !zugang.arbeiten && zugang.text ? zugang.text : st.text}
@@ -67,8 +73,8 @@ export function DienstSeite(p: SdProps & { id: string }) {
         </Buendel>
       </>}
 
-      <AbKopf titel={offen.length === 1 ? 'Behandlungsstelle' : 'Behandlungsstellen'} zahl={offen.length > 1 ? offen.length : undefined} />
-      {offen.length > 0 ? (
+      {!nach && <AbKopf titel={offen.length === 1 ? 'Behandlungsstelle' : 'Behandlungsstellen'} zahl={offen.length > 1 ? offen.length : undefined} />}
+      {nach ? null : offen.length > 0 ? (
         <Buendel className="umbruch">
           {offen.map(s => (
             <BuendelZeile key={s.id} vorn={<ZeilenIcon><Sym n="stelle" /></ZeilenIcon>} titel={s.name} unter={[s.hinweis || stelleZeit(s, jetzt), plaetzeText(s.plaetze)].join(' · ')} akzent={!!s.hinweis}
@@ -76,11 +82,11 @@ export function DienstSeite(p: SdProps & { id: string }) {
           ))}
         </Buendel>
       ) : (
-        <div className="bv-notiz"><b>Noch keine eröffnet</b><p>{zugang.verwalten ? (laeuftNoch ? 'Die Dienstliste kannst du schon vorher füllen.' : 'Der Einsatz ist abgeschlossen.') : 'Eröffnen kann sie, wer Einsätze verwaltet, oder die Leitung.'}</p></div>
+        <div className="bv-notiz"><b>{beendet.length ? 'Alle beendet' : 'Noch keine eröffnet'}</b><p>{zugang.verwalten ? (laeuftNoch ? 'Die Dienstliste kannst du schon vorher füllen.' : 'Der Einsatz ist abgeschlossen.') : 'Eröffnen kann sie, wer Einsätze verwaltet, oder die Leitung.'}</p></div>
       )}
       {zugang.verwalten && laeuftNoch && <PlusWeg sym={<Icon n="plus" />} text="Behandlungsstelle eröffnen" onClick={() => oeffne('eroeffnen', { id })} />}
 
-      <AbKopf titel="Dienstliste" zahl={g.da.length ? `${g.da.length} im Dienst` : undefined} />
+      <AbKopf titel="Dienstliste" zahl={g.da.length ? (vorbei ? g.da.length : `${g.da.length} im Dienst`) : undefined} />
       {g.da.length > 0 ? <Gruppe label="Im Dienst">{g.da.map(person)}</Gruppe>
         : <div className="bv-notiz"><p>{bestaetigen ? 'Noch niemand eingetragen. Nur wer hier steht, sieht die Patienten und kann dokumentieren.' : 'Wer im Dienst ist, sehen alle, die selbst eingetragen sind.'}</p></div>}
       {bestaetigen && laeuftNoch && <PlusWeg sym={<Icon n="personplus" />} text="Personen eintragen" unter="Auch vorab, mit Beginn" onClick={() => oeffne('eintragen', { id })} />}
@@ -94,6 +100,7 @@ export function DienstSeite(p: SdProps & { id: string }) {
         <AbKopf titel="Beendet" zahl={beendet.length} />
         <Buendel className="umbruch">{beendet.map(s => <BuendelZeile key={s.id} aus vorn={<ZeilenIcon><Sym n="stelle" /></ZeilenIcon>} titel={s.name} unter={stelleZeit(s, jetzt)} onClick={() => oeffne('stelle', { id, s: s.id })} />)}</Buendel>
       </>}
+      {nach && <p className="eza-fuss">{LOESCH_TEXT}</p>}
     </Seite>
   )
 }

@@ -213,3 +213,72 @@ describe('Zeiten aus der Dienstliste', () => {
     expect(S.zeitenAbgleich([alt, { ...alt, id: id('x2'), status: 'offen' }], z).gleich.length).toBe(1)
   })
 })
+
+// ── Seiten (src/pages/sanitaet/nachbereitung.ts) ─────────────────────────────────────────────────
+import { ausserdem, dienstOffen, dienstUnter, jahrTabelle, nachText, offeneZeiten, protokolleTitel, saeulenBild, SAEULE_HOCH, stundenText, uhrBis, wartezeitText, zeitraum, type Nachbereitung } from '../../pages/sanitaet/nachbereitung'
+import { dienste as jeDienst, type AuswertungSatz, type AuswertungZahlen } from '../sanitaet/auswertung'
+
+const Z0: AuswertungZahlen = { patienten: 0, nur_gesamt: false, draussen: 0, draussen_min: null, uebergeben: 0, unter18: 0, ohne_alter: 0, ohne_beginn: 0, schritt: 1, saeulen: [], stufen: [], verbleib: [], voll: null }
+const nachb = (o: { p?: number; g?: number; z?: number | null; f?: number }): Nachbereitung => ({
+  fertig: true, stellen: [], darf_protokolle: false, jetzt: '', protokolle: { gesamt: o.g ?? 5, fertig: (o.g ?? 5) - (o.p ?? 0), offen: Array.from({ length: o.p ?? 0 }, (_, i) => ({ fall_id: 'f' + i, nummer: i + 1, zustaendig: '', bis: '' })) },
+  zeiten: o.z === null ? null : { offen: o.z ?? 0, fehlt: o.f ?? 0, liste: [] },
+})
+
+describe('Nachbereitung: Texte der Seiten', () => {
+  it('Zeitraum: über Mitternacht ohne Tag, mehrere Tage mit', () => {
+    expect(zeitraum('2026-09-12 15:30:00.000Z', '2026-09-12 21:30:00.000Z')).toBe('Sa 12.09., 17:30 bis 23:30')
+    expect(uhrBis('2026-09-12 15:30:00.000Z', '2026-09-12 23:15:00.000Z')).toBe('17:30 bis 01:15')
+    expect(uhrBis('2026-09-12 15:30:00.000Z', '2026-09-13 15:00:00.000Z')).toBe('17:30 bis So 13.09., 17:00')
+    expect(zeitraum('', 'x')).toBe('')
+  })
+  it('Dauer auf eine halbe Stunde', () => {
+    expect([45, 60, 90, 360, 375].map(m => stundenText(m * 60000))).toEqual(['45 Minuten', '1 Stunde', '1 ½ Stunden', '6 Stunden', '6 ½ Stunden'])
+  })
+  it('Was offen ist', () => {
+    expect(nachText(nachb({ p: 1, z: 5 }))).toEqual({ titel: 'Noch zwei Dinge offen', zeile: 'Ein Protokoll fertigschreiben, 5 Zeiten prüfen.', offen: 2 })
+    expect(nachText(nachb({ z: 1 }))).toMatchObject({ titel: 'Noch eins offen', zeile: 'Eine Zeit prüfen.' })
+    expect(nachText(nachb({ f: 2 }))).toMatchObject({ titel: 'Alles erledigt', zeile: 'Alle Protokolle sind fertig. 2 Personen haben noch keine Zeit eingetragen.' })
+    expect(nachText(nachb({ z: null, g: 0 }))).toMatchObject({ titel: 'Alles erledigt', zeile: 'Es gab keine Patienten.' })
+    expect(protokolleTitel(nachb({ p: 1, g: 23 }).protokolle)).toBe('22 von 23 Protokollen fertig')
+    expect(dienstOffen({ einsatz: { id: '', nummer: '', stichwort: '', beginn: '' }, patienten: 3, protokolle_offen: 1, zeiten_offen: 2 })).toBe('1 Protokoll offen, 2 Zeiten zu prüfen')
+  })
+  it('Säulen: enge Beschriftung lässt jede zweite weg, der Tag steht beim ersten Balken eines Tages', () => {
+    const s = (n: number) => Array.from({ length: n }, (_, i) => ({ tag: i < 2 ? '2026-09-12' : '2026-09-13', h: (22 + i) % 24, n: i }))
+    const eng = saeulenBild({ ...Z0, saeulen: s(12) }), weit = saeulenBild({ ...Z0, saeulen: s(3) })
+    expect(eng.l.map(x => x.uhr)).toEqual(['22', '', '00', '', '02', '', '04', '', '06', '', '08', ''])
+    expect(weit.l.map(x => [x.uhr, x.tag])).toEqual([['22 Uhr', '12.09.'], ['23 Uhr', ''], ['00 Uhr', '13.09.']])
+    expect(weit.l.map(x => x.hoehe)).toEqual([0, Math.round(SAEULE_HOCH / 2), SAEULE_HOCH])
+    expect(weit.label).toBe('Patienten je Stunde: 12.09. 22 Uhr 0, 23 Uhr 1, 13.09. 00 Uhr 2')
+    expect(saeulenBild({ ...Z0, schritt: 24, saeulen: [{ tag: '2026-09-12', h: 0, n: 3 }] })).toMatchObject({ titel: 'Patienten je Tag', l: [{ uhr: '12.09.', tag: '' }] })
+  })
+  it('Wartezeit sagt, was fehlt', () => {
+    const w = (o: object) => wartezeitText({ stufe: 'gelb', n: 6, gemessen: 6, schnitt: 11, ziel: 30, im_ziel: 5, ...o })
+    expect(w({})).toBe('im Schnitt 11 min gewartet, 5 von 6 in eurem Ziel')
+    expect(w({ gemessen: 4, im_ziel: 4 })).toBe('im Schnitt 11 min gewartet, 4 von 4 in eurem Ziel, 2 ohne Beginn')
+    expect(w({ gemessen: 2, schnitt: null, ziel: null, im_ziel: null })).toBe('Zeiten zeigt Responda erst ab 3 Patienten')
+    expect(w({ gemessen: 0, schnitt: null })).toBe('Beginn der Behandlung nicht eingetragen')
+    expect(w({ schnitt: 0, ziel: null, im_ziel: null })).toBe('im Schnitt sofort behandelt')
+  })
+  it('Außerdem nennt fehlende Angaben', () => {
+    expect(ausserdem({ ...Z0, draussen: 2, unter18: 1, ohne_alter: 3 })).toEqual([
+      { art: 'draussen', titel: '2 Notfälle draußen', unter: 'Zeiten zeigt Responda erst ab 3 Notfällen' }, { art: 'alter', titel: 'Einer war unter 18', unter: 'bei 3 fehlt das Alter' }])
+    expect(ausserdem(Z0)).toEqual([])
+    expect(ausserdem({ ...Z0, patienten: 9, ohne_alter: 2 })).toEqual([{ art: 'alter', titel: 'Bei 2 fehlt das Alter', unter: 'von den übrigen war niemand unter 18' }])
+    expect(ausserdem({ ...Z0, patienten: 9, ohne_alter: 9 })[0].titel).toBe('Alter bei niemandem eingetragen')
+  })
+  it('Tabelle: unter 5 Patienten bleibt alles außer der Gesamtzahl leer', () => {
+    const satz = (id: string, zahlen: AuswertungZahlen): AuswertungSatz => ({ einsatz_id: id, einsatz_nummer: 'SAN-' + id, einsatz_titel: 'Volkslauf', stelle_id: 's' + id, stelle_name: 'UHS', von: `2026-0${id}-12 08:00:00.000Z`, bis: `2026-0${id}-12 13:00:00.000Z`, personen: 4, zahlen })
+    const l = jeDienst([satz('5', { ...Z0, patienten: 6, draussen: 1, uebergeben: 1, stufen: [{ stufe: 'gelb', n: 6, gemessen: 6, schnitt: 9, ziel: 30, im_ziel: 6 }], verbleib: [{ id: 'entlassen', n: 5 }, { id: 'rettungsdienst', n: 1 }] }), satz('7', { ...Z0, patienten: 3, nur_gesamt: true })])
+    const [kopf, a, b] = jahrTabelle(l), spalte = (z: string[], n: string) => z[kopf.indexOf(n)]
+    expect([a.length, b.length]).toEqual([kopf.length, kopf.length])
+    expect([spalte(a, 'Datum'), spalte(a, 'Patienten'), spalte(a, 'Dringend (gelb)'), spalte(a, 'Sofort (rot)'), spalte(a, 'Wartezeit gelb (min)'), spalte(a, 'Wartezeit rot (min)'), spalte(a, 'Anderes')]).toEqual(['12.05.2026', '6', '6', '0', '9', '', '0'])
+    expect(spalte(b, 'Patienten')).toBe('3')
+    expect(b.slice(kopf.indexOf('Patienten') + 1).every(x => x === '')).toBe(true)
+    expect(dienstUnter(l[1])).toEqual(['6 Patienten, 1 an den Rettungsdienst', '4 im Dienst, 5 Stunden'])
+    expect(dienstUnter(l[0])[0]).toBe('3 Patienten')
+  })
+  it('Vorschlag nur ohne eigenen Eintrag', () => {
+    const z = ['a', 'b'].map(id => ({ einsatz_id: id, nummer: '', stichwort: '', beginn: '', von: '', bis: '' }))
+    expect(offeneZeiten(z, [{ einsatz_id: 'a' }]).map(x => x.einsatz_id)).toEqual(['b'])
+  })
+})

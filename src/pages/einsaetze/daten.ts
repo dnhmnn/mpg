@@ -9,6 +9,7 @@
 // 0.23.4 ersetzt dort die deutschen Meldungen des Hooks), mit Kennung vom Gerät: erneut senden legt nichts doppelt an.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { pb } from '../../lib/pocketbase'
+import { appFrei } from '../../lib/freigabe'
 import { pbFehlerText } from '../../lib/pbFehler'
 import { pbOptionen, pbSchreiber, schreibeZusammen, SchreibFehler, type Anfrage, type Server } from '../../lib/mpg/schreiben'
 import { einsatzKurz } from '../../lib/einsatzdoku/einsatz'
@@ -18,6 +19,8 @@ import { wirksameFahrten, type WirksameFahrt } from '../../lib/einsatzdoku/kilom
 import type { EdRechte } from '../../lib/einsatzdoku/rechte'
 import type { EdAnwesenheit, EdBericht, EdEinsatz, EdEinsatzKurz, EdFahrt, EdFahrzeug, VerlaufEintrag } from '../../lib/einsatzdoku/typen'
 import type { User } from '../../types'
+import { san } from '../sanitaet/api'
+import type { MeineZeit } from '../sanitaet/nachbereitung'
 import type { Einsatz } from './logik'
 import { berichtSuchtext, istProbe, kurzAlsEinsatz, kurzAusEintrag } from './rechnung'
 import { EINSTELLUNGEN_VORGABE, einstellungenLesen, geoFehlerAusCode, type AnwModus, type EdEinstellungen, type GeoFehler } from './einstellung'
@@ -326,9 +329,18 @@ export function useEinsatzDaten(user: User | null, r: EdRechte) {
     else setEinstellungenStand(s => (r.stand === 'fehlt' ? 'fehlt' : s === 'ok' ? 'ok' : 'fehler'))
   }, [org, zugang])
 
+  // Eigene Zeiten aus der Dienstliste des Sanitätsdienstes: nur ein Vorschlag, eingetragen wird erst beim Tippen
+  const mitSanitaet = appFrei(user?.organization, 'sanitaetsdienst')
+  const [dienstzeiten, setDienstzeiten] = useState<MeineZeit[]>([])
+  const ladeDienstzeiten = useCallback(async () => {
+    if (!org || !zugang || !mitSanitaet) { setDienstzeiten([]); return }
+    const r = await san<{ zeiten?: MeineZeit[] }>('GET', 'meine-zeiten')
+    if (r.ok === true) setDienstzeiten(Array.isArray(r.d?.zeiten) ? r.d.zeiten : [])
+  }, [org, zugang, mitSanitaet])
+
   const laden = useCallback(async () => {
-    await Promise.all([ladeEinsaetze(), ladeAnwesenheit(), ladeRoute(), ladeFahrzeuge(), ladeOrte(), ladeEinstellungen()])
-  }, [ladeEinsaetze, ladeAnwesenheit, ladeRoute, ladeFahrzeuge, ladeOrte, ladeEinstellungen])
+    await Promise.all([ladeEinsaetze(), ladeAnwesenheit(), ladeRoute(), ladeFahrzeuge(), ladeOrte(), ladeEinstellungen(), ladeDienstzeiten()])
+  }, [ladeEinsaetze, ladeAnwesenheit, ladeRoute, ladeFahrzeuge, ladeOrte, ladeEinstellungen, ladeDienstzeiten])
 
   useEffect(() => {
     if (!uid) return
@@ -424,7 +436,7 @@ export function useEinsatzDaten(user: User | null, r: EdRechte) {
     einsatzRoh, probeIds,
     einsaetze, setEinsaetze, einsaetzeLaedt, ladeEinsaetze,
     offene, eigene, anwesenheit, ladeAnwesenheit, version,
-    route, routeStand, kurz, einsatzFuer,
+    route, routeStand, kurz, einsatzFuer, dienstzeiten,
     fahrzeuge, fahrzeugeAlle, fahrzeugeStand,
     orte, berichte, ladeOrte,
     mitglieder, mitgliederLaden,

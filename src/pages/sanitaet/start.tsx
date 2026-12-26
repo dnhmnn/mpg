@@ -6,6 +6,7 @@ import { AbKopf, Aufmacher, Buendel, BuendelZeile, KopfZahlen, TagFeld, Werkzeug
 import { tagTeile } from '../einsaetze/start'
 import { zeitMs } from '../../lib/einsatzdoku/zeit'
 import { dienstTitel, dienstZeile, eigenerStand, startAnsicht, stelleZeit, zeitText, type DienstKurz, type Uebersicht } from './einrichten'
+import { dienstOffen, patientenText, type NachDienst } from './nachbereitung'
 import { WartetBand } from './netz'
 import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useLangsam, useTun, Veraltet, type SdProps } from './teile'
 
@@ -28,6 +29,8 @@ export function Start(p: SdProps) {
   const d = frisch ?? (fehler?.grund === 'netz' || langsam ? g.startStand() : null)
   const { tun, laeuft } = useTun(melden, laden)
   const [ohneAlle, setOhneAlle] = useState(false)
+  const auswerten = !!d && (d.person.leitung || d.person.fuehrung || d.person.aerztlich)
+  const { d: nach } = useLaden<{ dienste: NachDienst[] }>(auswerten ? 'nachbereitung' : '')
   const jetzt = Date.now()
 
   const offene = d ? (d.person.leitung || d.person.aerztlich ? d.offene_protokolle.length : d.nachlauf.length) : 0
@@ -109,6 +112,15 @@ export function Start(p: SdProps) {
           </Buendel>
           <p className="eza-fuss">Behandlung beendet, Protokoll noch offen. 24 Stunden nach dem Ende der Behandlungsstelle übernimmt der Server es als „nicht abgeschlossen“.</p>
         </>}
+        {!!nach?.dienste.length && <>
+          <AbKopf titel="Nach dem Dienst" zahl="letzte 30 Tage" />
+          <Buendel className="umbruch">
+            {nach.dienste.map(x => {
+              const t = tagTeile(zeitMs(x.einsatz.beginn)), offen = dienstOffen(x)
+              return <BuendelZeile key={x.einsatz.id} vorn={<TagFeld wochentag={t?.wochentag} tag={t?.tag} />} titel={dienstTitel(x.einsatz)} unter={offen || patientenText(x.patienten)} akzent={!!offen} wert={offen ? undefined : 'fertig'} wertStill onClick={() => oeffne('dienst', { id: x.einsatz.id })} />
+            })}
+          </Buendel>
+        </>}
         {ohne.length > 0 && <>
           <AbKopf titel={d.person.darf_standorte ? 'Einsätze ohne Behandlungsstelle' : 'Du bist eingeplant'} zahl={ohne.length} />
           <Buendel className="umbruch">
@@ -121,6 +133,7 @@ export function Start(p: SdProps) {
             {d.person.darf_standorte && <Werkzeug sym={<Sym n="einsatz" />} text="Dienst anlegen" onClick={() => geheZu('/einsaetze?seite=neu')} />}
             {d.person.darf_standorte && <Werkzeug sym={<Sym n="ort" />} text="Standorte" onClick={() => oeffne('standorte')} />}
             <Werkzeug sym={<Sym n="uhr" />} text="Ziele und Takte" onClick={() => oeffne('ziele')} />
+            <Werkzeug sym={<Sym n="liste" />} text="Auswertung" onClick={() => oeffne('jahr')} />
             <Werkzeug sym={<Sym n="papier" />} text="Papiervorlagen" onClick={() => oeffne('papier')} />
           </Werkzeuge>
         )}

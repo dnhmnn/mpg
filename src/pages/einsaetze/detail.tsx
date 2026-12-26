@@ -31,6 +31,8 @@ import {
 } from './rechnung'
 import { istEntwurf } from '../fahrzeuge/rechnung'
 import { BerichtTeil } from './bericht'
+import type { Nachbereitung } from '../sanitaet/nachbereitung'
+import { SanitaetTeil, useNachbereitung } from './sanitaet'
 import { KeineVerbindung, NichtEingerichtet, ProbeBand, Sym, type EzProps } from './teile'
 import {
   anzahlWert, einsatzKopf, endeHinweis, fahrtZeile, fahrzeugeImEinsatz, gruppeKopf, karteFahrzeug, namenKurz, personZeile, staerkeFolge, tagVon,
@@ -117,6 +119,9 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
     return () => { aus = true }
   }, [d.org, einsatz.id, fahrtNr, d.version])
 
+  // Sanitätsdienst zu diesem Einsatz (nur mit gebuchtem Modul)
+  const { n: nach } = useNachbereitung(einsatz.id, appFrei(user?.organization, 'sanitaetsdienst'), d.version)
+
   const roh = einsatz as unknown as Record<string, unknown>
   const offen = eintraege.filter(e => zustand(e) === 'offen').length
   const marke = herkunftMarke(roh)
@@ -147,7 +152,7 @@ export function Detail(p: EzProps & { einsatz: Einsatz; teil: Teil; geloescht: (
       reiter={reiter}>
       {marke === 'Probe' && <ProbeBand text="Probealarm: zählt in keiner Stunden-Übersicht, Bescheinigung oder Statistik. Leitung und Supervisor löschen ihn samt Einträgen und automatischen Fahrten." />}
       {teil === 'ueberblick' && <Ueberblick {...p} {...gemeinsam} protokolle={protokolle} ausgaben={ausgaben} cirs={cirs} cirsFrei={cirsFrei} ladeDetails={ladeDetails}
-        zuAnwesenheit={zu('anwesenheit')} zuFahrzeuge={zu('fahrzeuge')} />}
+        nach={nach} zuAnwesenheit={nach?.fertig && nach.zeiten?.offen ? () => oeffne('zeiten', { id: einsatz.id }) : zu('anwesenheit')} zuFahrzeuge={zu('fahrzeuge')} />}
       {teil === 'anwesenheit' && <AnwesenheitTeil {...p} eintraege={eintraege} stand={anwStand} neu={ladeEintraege} personen={personen} protokolle={protokolle} ladeDetails={ladeDetails} bezugTag={bezugTag} />}
       {teil === 'fahrzeuge' && <FahrzeugeTeil {...p} {...gemeinsam} />}
       {teil === 'bericht' && <BerichtTeil {...p} einsatz={einsatz} />}
@@ -162,9 +167,9 @@ interface Gemeinsam {
   amEinsatz: { unbekannt: string[] }; bezugTag: string; neuFahrten: () => void
 }
 
-function Ueberblick({ d, user, einsatz, geloescht, geheZu, protokolle, ausgaben, cirs, cirsFrei, ladeDetails, eintraege, anwStand, fahrten, fahrtStand, fz, amEinsatz, bezugTag, zuAnwesenheit, zuFahrzeuge }: EzProps & Gemeinsam & {
+function Ueberblick({ d, user, einsatz, geloescht, geheZu, protokolle, ausgaben, cirs, cirsFrei, ladeDetails, eintraege, anwStand, fahrten, fahrtStand, fz, amEinsatz, bezugTag, nach, zuAnwesenheit, zuFahrzeuge }: EzProps & Gemeinsam & {
   einsatz: Einsatz; geloescht: () => void; protokolle: Dok[]; ausgaben: Dok[]; cirs: Cirs[]; cirsFrei: Cirs[]; ladeDetails: () => Promise<void>
-  zuAnwesenheit: () => void; zuFahrzeuge: () => void
+  nach: Nachbereitung | null; zuAnwesenheit: () => void; zuFahrzeuge: () => void
 }) {
   const org = user?.organization_id || ''
   const probe = istProbe(einsatz as unknown as Record<string, unknown>)
@@ -335,6 +340,8 @@ function Ueberblick({ d, user, einsatz, geloescht, geheZu, protokolle, ausgaben,
         </>
       )}
       {amEinsatz.unbekannt.length > 0 && <p className="eza-fuss">Nicht zugeordnet: In den Fahrzeugen den Funkrufnamen so eintragen, wie FE2 ihn meldet, dann ordnet Responda beim nächsten Alarm zu.</p>}
+
+      {nach && <SanitaetTeil n={nach} einsatzId={einsatz.id} geheZu={geheZu} />}
 
       <AbKopf titel="Dazu gehört" />
       <Buendel>

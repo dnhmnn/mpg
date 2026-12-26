@@ -13,6 +13,7 @@ import { appFrei } from '../../lib/freigabe'
 import { Hinweis, Icon, Seite } from '../benutzer/bausteine'
 import { STATUS_TEXT, type EinsatzStatus } from './logik'
 import { einsatzFahrzeuge, fahrzeugAnzeige, fuehrerEintrag, istProbe, kurzAusEintrag, kurzTitel, ohneProbe, stundenKurz } from './rechnung'
+import { DienstVorschlag, vorschlagVon } from './sanitaet'
 import { FahrzeugeAmEinsatz, KeineVerbindung, NichtEingerichtet, ProbeBand, StandMarke, STATUS_NAME, Sym, type EzProps } from './teile'
 import { aufmacherText, beginnTeile, deineZeile, eintragenBis, karteDeine, karteEintragen, kraftReihen, kraftStart, REIHE_MAX, seitText } from './start'
 import { eigeneZeile, nachMonat, tagVon, zeitspanne } from './ansicht'
@@ -63,9 +64,12 @@ export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSi
   const echte = useMemo(() => ohneProbe(d.eigene, d.probeIds), [d.eigene, d.probeIds])
   const s = useMemo(() => stundenJeJahr(echte, jahr), [echte, jahr])
   const offen = echte.filter(e => zustand(e) === 'offen').length
-  const eintragen = useMemo(() => zumEintragen(d.kurz, d.eigene, jetzt, uid), [d.kurz, d.eigene, uid]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Der Vorschlag aus der Dienstliste steht oben für sich; sein Einsatz dann nicht noch einmal darunter
+  const vorschlag = vorschlagVon(d)
+  const kurz = useMemo(() => (vorschlag ? d.kurz.filter(k => k.id !== vorschlag.einsatz_id) : d.kurz), [d.kurz, vorschlag?.einsatz_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const eintragen = useMemo(() => zumEintragen(kurz, d.eigene, jetzt, uid), [kurz, d.eigene, uid]) // eslint-disable-line react-hooks/exhaustive-deps
   const zeilen = useMemo(() => [...eigeneEinsaetze(d.eigene, jahr), ...eigeneEinsaetze(d.eigene, jahr - 1)].slice(0, 30), [d.eigene, jahr])
-  const m = useMemo(() => kraftStart({ kurz: d.kurz, eigene: d.eigene, eintragen, uid, jetzt, probeIds: d.probeIds }), [d.kurz, d.eigene, eintragen, uid, d.probeIds]) // eslint-disable-line react-hooks/exhaustive-deps
+  const m = useMemo(() => kraftStart({ kurz, eigene: d.eigene, eintragen, uid, jetzt, probeIds: d.probeIds }), [kurz, d.eigene, eintragen, uid, d.probeIds]) // eslint-disable-line react-hooks/exhaustive-deps
   const geladen = d.anwesenheit === 'ok'
   const einsaetzeLaden = !geladen || (!d.fuehrung && d.routeStand === 'laedt') || (d.fuehrung && d.einsaetzeLaedt)
   const einsaetzeFehler = !d.fuehrung && d.routeStand === 'fehler'
@@ -74,7 +78,7 @@ export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSi
   const istProbeZ = (zl: EinsatzZeile) => d.probeIds.has(zl.einsatz_id) || zl.eintraege.some(e => (e as { einsatz_probe?: unknown }).einsatz_probe === true)
   const zumEinsatz = (id: string) => oeffne('einsatz', { id, ...(d.fuehrung ? { teil: 'anwesenheit' } : {}) })
   const aufmacherZeigen = !einsaetzeLaden && !einsaetzeFehler && !!m.aufmacher
-  const reihen = kraftReihen({ zumEintragen: m.zumEintragen.length, deine: zeilen.length, aufmacherOffen: aufmacherZeigen && !m.eingetragen })
+  const reihen = kraftReihen({ zumEintragen: m.zumEintragen.length, deine: zeilen.length, aufmacherOffen: !!vorschlag || (aufmacherZeigen && !m.eingetragen) })
 
   const kopf = (
     <KopfZahlen zahlen={[
@@ -107,6 +111,7 @@ export function KraftStart({ d, user, orgName, oeffne, zurueck, zurHub, eigeneSi
     <Seite titel={eigeneSicht ? 'Ich war dabei' : 'Einsätze'} unter={`${orgName} · ${jahr}`} zurueck={eigeneSicht ? zurueck : zurHub} zurueckLabel={eigeneSicht ? 'Zurück' : 'Zurück zur Übersicht'} reiter={kopf}>
       {d.anwesenheit === 'fehlt' || routeFehlt ? <NichtEingerichtet was="„Ich war dabei“" oben /> : d.anwesenheit === 'fehler' && !d.eigene.length ? <KeineVerbindung nochmal={() => { void d.laden() }} /> : (
         <>
+          {vorschlag && <DienstVorschlag key={vorschlag.einsatz_id} d={d} user={user} oeffne={oeffne} z={vorschlag} />}
           {aufmacher}
 
           {einsaetzeLaden ? <><AbKopf titel="Zum Eintragen" /><Hinweis>Wird geladen …</Hinweis></>

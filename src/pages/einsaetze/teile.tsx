@@ -94,7 +94,7 @@ export function KeineVerbindung({ nochmal }: { nochmal: () => void }) {
   )
 }
 
-type SymName = 'alarm' | 'plus' | 'person' | 'stunden' | 'fahrzeug' | 'pruefen' | 'liste' | 'bericht' | 'karte' | 'druck' | 'datei'
+type SymName = 'alarm' | 'plus' | 'person' | 'stunden' | 'fahrzeug' | 'pruefen' | 'liste' | 'bericht' | 'karte' | 'druck' | 'datei' | 'stelle'
 
 /** Kleine Linien-Symbole der Einsätze */
 export function Sym({ n }: { n: SymName }) {
@@ -105,6 +105,7 @@ export function Sym({ n }: { n: SymName }) {
     stunden: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     fahrzeug: <><path d="M3 16V8h11v8" /><path d="M14 11h4l3 3v2h-7" /><circle cx="7" cy="17" r="2" /><circle cx="17" cy="17" r="2" /></>,
     pruefen: <><path d="M9 11l2 2 4-4" /><rect x="4" y="4" width="16" height="16" rx="3" /></>,
+    stelle: <><path d="M3 11l9-7 9 7" /><path d="M5 11v9h14v-9" /><path d="M10 20v-5h4v5" /></>,
     liste: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h.01M4 12h.01M4 18h.01" /></>,
     bericht: <><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4" /><path d="M10 12h5M10 16h5" /></>,
     karte: <><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z" /><circle cx="12" cy="11" r="2" /></>,

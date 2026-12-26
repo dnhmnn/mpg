@@ -18,6 +18,8 @@ export interface SdProps {
   zurueck: () => void
   zurHub: () => void
   geheZu: (pfad: string) => void
+  /** App „Einsätze“ gebucht */
+  einsatzFrei: boolean
   melden: (text: string, fehler?: boolean) => void
 }
 

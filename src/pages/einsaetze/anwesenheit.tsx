@@ -26,6 +26,7 @@ import {
   kurzAusEintrag, kurzTitel, vomGruppenfuehrer, zeitpunktText, zeitraumText, type FormFeld,
 } from './rechnung'
 import { geoFehlerText, standorteText } from './einstellung'
+import { offeneZeiten } from '../sanitaet/nachbereitung'
 import { NichtEingerichtet, ProbeBand, STATUS_NAME, type EzProps } from './teile'
 import { beginnTeile } from './start'
 import { zeitspanne } from './ansicht'
@@ -160,7 +161,7 @@ export function WerteListe({ w, vergleich, bemerkung }: { w: Partial<Anwesenheit
 }
 
 const FUNKTION_MERKER = (uid: string) => `einsaetze_funktion:${uid}`
-function funktionGemerkt(uid: string): string {
+export function funktionGemerkt(uid: string): string {
   try { const v = localStorage.getItem(FUNKTION_MERKER(uid)) || ''; return FUNKTIONEN.some(f => f.id === v) ? v : '' } catch { return '' }
 }
 function funktionMerken(uid: string, f: string) {
@@ -209,15 +210,25 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, 
   const fuer = a.fuer && r.fuehrung && !alt
   const [person, setPerson] = useState(() => (fuer ? a.person : uid))
   const selbst = person === uid
+  // Sanitätsdienst: Beginn und Ende wie in der Dienstliste, solange es zu diesem Einsatz noch keinen eigenen Eintrag gibt
+  const ausListe = !alt && !fuer ? offeneZeiten(d.dienstzeiten, d.eigene).find(z => z.einsatz_id === einsatz.id) ?? null : null
   const [f, setF] = useState<WerteForm>(() => {
-    const v = alt ? null : vorbelegung(einsatz, Date.now())
+    const v = alt ? null : ausListe ?? vorbelegung(einsatz, Date.now())
     const basis = formAus(alt, v || undefined)
+    if (ausListe) basis.ohne_fahrzeug = 'sonstiges'
     if (!alt) {
       basis.funktion = a.funktion && FUNKTIONEN.some(x => x.id === a.funktion) ? a.funktion : (fuer ? '' : funktionGemerkt(uid))
       basis.atemschutz = a.atemschutz
     }
     return basis
   })
+  // Kommt die Dienstliste erst nach dem Öffnen an: nur, solange noch niemand etwas geändert hat
+  const [angefasst, setAngefasst] = useState(!!ausListe)
+  useEffect(() => {
+    if (!ausListe || angefasst) return
+    setAngefasst(true)
+    setF(x => ({ ...x, von: fuerEingabe(ausListe.von), bis: fuerEingabe(ausListe.bis), ohne_fahrzeug: x.fahrzeug_id ? '' : 'sonstiges' }))
+  }, [ausListe, angefasst])
   const [funktionAngefasst, setFunktionAngefasst] = useState(!!alt || !!a.funktion)
   const [bestaetigen, setBestaetigen] = useState(() => fuer && a.person !== uid)
   const [fehler, setFehler] = useState<Fehler>(null)
@@ -267,6 +278,7 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, 
 
   function setzeWerte(neu: WerteForm) {
     if (neu.funktion !== f.funktion) setFunktionAngefasst(true)
+    setAngefasst(true)
     setF(neu)
     setFehler(null)
   }
@@ -336,6 +348,7 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, 
         laeuftText={ortet ? 'Standort …' : undefined} />}>
       {probe && <ProbeBand />}
       {gfModus && !r.fuehrung && selbst && !alt && <Hinweis oben>{TEXT_MODUS_GF} Führst du ein Fahrzeug, trägst du danach seine Besatzung ein.</Hinweis>}
+      {ausListe && <Hinweis oben>Beginn und Ende stehen wie in der Dienstliste des Sanitätsdienstes. Stimmt etwas nicht, ändere es.</Hinweis>}
       <fieldset disabled={!!gesendet || d.busy || ortet} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {fuer && (
           <Feld label="Person" gruppe erst fehler={fehlerAnzeige?.feld === 'person' ? fehlerAnzeige.text : undefined}>
