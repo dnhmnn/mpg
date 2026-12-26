@@ -604,6 +604,8 @@ describe('Am Fall', () => {
     expect(s.verlauf.text).toBe('Vorname, Initialen, Alter')
     expect(JSON.stringify(s.verlauf)).not.toMatch(/Erika|Mustermann|34/)
     expect(grund(S.angabenAendern(f, { vorname: ' Max ' }, LENA, JETZT))).toBe('gleich')
+    // Ohne Netz eingetippt: Im Verlauf steht die Uhrzeit von damals
+    expect(wert(S.angabenAendern(f, { beschwerde: 'Sturz', am: pb(JETZT - 20 * MINUTE) }, LENA, JETZT)).verlauf).toMatchObject({ am: pb(JETZT - 20 * MINUTE), nachgetragen: true })
     // Name gelöscht: auch die Initialen daraus
     expect(wert(S.angabenAendern(f, { name: '', vorname: '' }, LENA, JETZT)).fall).toEqual({ name: '', vorname: '', initialen: '' })
     expect(grund(S.angabenAendern(fall({ initialen: 'A. B.' }), { beschwerde: 'Schnittwunde' }, LENA, JETZT))).toBe('ok')

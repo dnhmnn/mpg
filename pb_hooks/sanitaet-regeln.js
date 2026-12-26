@@ -1674,6 +1674,8 @@ function abschlussUebernehmen(f, z, wer, jetzt) {
 function angabenAendern(f, body, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
+  const a = amLesen(body.am, jetzt);
+  if (a.ok === false) return a;
   const eingabe = __spreadValues({}, body);
   if (vonDraussen(f)) delete eingabe.ankunft_angegeben;
   const s = stammdatenPruefen(eingabe, f, jetzt, ankunftGrenze(f, jetzt));
@@ -1687,7 +1689,7 @@ function angabenAendern(f, body, wer, jetzt) {
     if (felder.indexOf(FELD_NAMEN[k]) < 0) felder.push(FELD_NAMEN[k]);
   }
   if (!felder.length) return nein3("gleich", "Daran ändert sich nichts.");
-  return { ok: true, setzen: { fall, verlauf: eintrag("angaben", jetzt, wer, { text: felder.join(", ") }) } };
+  return { ok: true, setzen: { fall, verlauf: eintrag("angaben", a.setzen.am, wer, __spreadValues({ text: felder.join(", ") }, a.setzen.nachgetragen ? { nachgetragen: true } : {})) } };
 }
 function ankunftGrenze(f, jetzt) {
   var _a;

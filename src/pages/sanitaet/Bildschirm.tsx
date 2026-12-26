@@ -51,6 +51,8 @@ const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + `
 .sdb-kommt .sd-fz{ height: 100%; }
 .sdb .bv-pfeil{ display: none; }
 .sdb .dicht .sdb-kommt{ gap: 8px; padding: 10px; margin-bottom: 14px; }
+@media (min-width: 760px){ .sdb .dicht .sdb-kommt .tx{ display: flex; flex-flow: row wrap; align-items: center; gap: 4px 12px; } }
+@media (max-width: 759px){ .sdb .eza-zahlen > div{ padding-left: 9px; } .sdb .eza-zahlen > div:first-child{ padding-left: 0; } .sdb .eza-zahlen small{ font-size: 9px; letter-spacing: 0.01em; } }
 .sdb-spalte{ min-width: 0; }
 .sdb-spalte > h2{ margin: 0 2px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lbf-akzent); overflow-wrap: anywhere; }
 .sdb-spalte > h2 i{ margin-left: 8px; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--eza-text-2); }
@@ -224,7 +226,14 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
       const zoom = (z: number) => r.style.setProperty('--gross', String(z))
       r.classList.remove('dicht')
       const stufe = r.clientWidth >= 1500 ? [1.4, 1.3, 1.2, 1.1].find(z => { zoom(z); return passt() }) : undefined
-      if (!stufe) { zoom(1); if (!passt()) r.classList.add('dicht') }
+      if (!stufe) {
+        zoom(1)
+        if (!passt()) {
+          r.classList.add('dicht')
+          // Enger, aber am Fernseher trotzdem so groß wie möglich
+          if (r.clientWidth < 1500 || ![1.3, 1.2, 1.1].some(z => { zoom(z); return passt() })) zoom(1)
+        }
+      }
       zaehlen()
     }
     messen()

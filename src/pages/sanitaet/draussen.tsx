@@ -253,11 +253,11 @@ export const DR_CSS = `
 .dr-zeiten small{ margin-left: auto; font-size: 13px; font-style: italic; font-weight: 400; }
 .eza .bv .dr-zeiten li > button time, .eza .bv .dr-zeiten li > button small{ text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: rgba(var(--lbf-grau-rgb), 0.55); }
 .dr-zeit{ margin: 10px 0 4px; padding: 14px; border-radius: 14px; background: var(--eza-papier); }
-.eza .bv .dr-gross{ width: 100%; min-height: 76px; border-radius: 18px; font-size: 20px; line-height: 1.2; justify-content: center; text-align: center; }
-.dr-lang{ display: grid; gap: 10px; margin-top: 18px; }
+.eza .bv .dr-gross{ width: 100%; min-height: 76px; border-radius: 18px; font-size: 20px; line-height: 1.2; white-space: normal; justify-content: center; text-align: center; }
+.dr-lang{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 18px; }
 .eza .bv .dr-lang .eza-klein{ width: 100%; justify-content: center; min-height: 50px; }
 .eza .bv .dr-schon{ min-height: 44px; margin-top: 8px; }
-.dr-paar{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dr-paar{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .eza .bv .dr-paar .eza-klein{ white-space: normal; line-height: 1.2; padding: 6px 10px; text-align: center; }
 .sd-wahl.dr-eng{ padding-top: 0; }
 .dr-auf{ padding: 4px 14px 16px; }

@@ -198,7 +198,7 @@ export const PT_CSS = `
 .sd-ka.zu i{ font-size: 14px; font-style: normal; }
 /* Für jemanden von draußen freigehalten: ein Vermerk, belegen geht trotzdem */
 .eza .bv .sd-ka.leer.halt{ border-color: var(--lbf-akzent); border-width: 1.5px; }
-.sd-ka.leer.halt i{ color: var(--lbf-akzent); font-size: 16px; line-height: 1.2; }
+.sd-ka.leer.halt i{ margin-top: auto; color: var(--lbf-akzent); font-size: 16px; line-height: 1.2; }
 .sd-ka.leer.halt small{ font-size: 12px; font-style: italic; color: var(--eza-papier-text); }
 .sd-fz .dr-weg{ font-size: 14px; line-height: 1.3; font-weight: 700; color: var(--lbf-text); }
 

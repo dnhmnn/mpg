@@ -69,7 +69,8 @@ export function vorlesen(z: TafelZeile): string {
 
 /** Wo jemand von draußen gerade ist: „Kommt, unterwegs seit 21:27“, „Trupp geht hin, seit 21:29“ */
 export function wegText(w: Pick<WegKurz, 'schritt' | 'seit'>): string {
-  const seit = w.seit && ` seit ${w.seit}`
+  // Geschützt, damit die Uhrzeit nie allein in der nächsten Zeile steht
+  const seit = w.seit && ` seit\u00a0${w.seit}`
   if (w.schritt === 'los') return `Trupp geht hin${seit && `,${seit}`}`
   if (w.schritt === 'patient') return `Trupp beim Patienten${seit && `,${seit}`}`
   if (w.schritt === 'unterwegs') return `Kommt, unterwegs${seit}`

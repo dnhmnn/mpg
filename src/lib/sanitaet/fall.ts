@@ -248,6 +248,8 @@ export function abschlussUebernehmen(f: SanFall, z: Zugang, wer: Wer, jetzt: num
 export function angabenAendern(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
+  const a = amLesen(body.am, jetzt)
+  if (a.ok === false) return a
   // Von draußen steht die Ankunft bei den Zeiten des Weges und wird dort berichtigt (draussen.ts)
   const eingabe = { ...body }
   if (vonDraussen(f)) delete eingabe.ankunft_angegeben
@@ -262,7 +264,7 @@ export function angabenAendern(f: SanFall, body: Record<string, unknown>, wer: W
     if (felder.indexOf(FELD_NAMEN[k]) < 0) felder.push(FELD_NAMEN[k])
   }
   if (!felder.length) return nein('gleich', 'Daran ändert sich nichts.')
-  return { ok: true, setzen: { fall: fall as Partial<SanFall>, verlauf: eintrag('angaben', jetzt, wer, { text: felder.join(', ') }) } }
+  return { ok: true, setzen: { fall: fall as Partial<SanFall>, verlauf: eintrag('angaben', a.setzen.am, wer, { text: felder.join(', '), ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }) } }
 }
 
 /**

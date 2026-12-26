@@ -129,7 +129,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
       {f.stand !== 'storniert' && <>
         <AbKopf titel="Protokoll" />
         <Buendel className="umbruch">
-          <BuendelZeile vorn={<ZeilenIcon><Sym n="protokoll" /></ZeilenIcon>} titel={f.ueberfuehrt_am ? 'Abgeschlossen' : d.doku.leer ? 'Noch leer' : 'Protokoll'} akzent={!f.ueberfuehrt_am}
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="protokoll" /></ZeilenIcon>} titel={f.ueberfuehrt_am ? 'Abgeschlossen' : d.doku.leer ? (f.von_draussen ? 'Begonnen, Zeiten ausgefüllt' : 'Noch leer') : 'Protokoll'} akzent={!f.ueberfuehrt_am}
             unter={f.ueberfuehrt_am ? zeitText(f.ueberfuehrt_am, jetzt) : d.doku.bearbeitet_am ? `zuletzt ${zeitText(d.doku.bearbeitet_am, jetzt)}, ${d.doku.bearbeitet_von}` : 'Dasselbe Formular wie sonst, alle schreiben gemeinsam'} onClick={protokoll} />
           {offen && !alt && darf.uebernehmen && f.abschluss_durch !== wer.id && <BuendelZeile vorn={<ZeilenIcon><Icon n="haken" /></ZeilenIcon>} titel="Ich schließe das Protokoll ab" unter="Dann geht das auch nach deinem Dienst noch, bis 24 Stunden" disabled={!!laeuft} onClick={() => { void tu('uebernehmen', {}, 'Eingetragen: Du schließt das Protokoll ab.') }} />}
         </Buendel>
@@ -241,10 +241,10 @@ export function BeendenSeite(p: SdProps & { fallId: string; vorwahl?: string }) 
   }
   const felder = verbleibFelder(v, { alter_wert: f.alter_wert, alter_einheit: f.alter_einheit })
   async function beenden() {
-    const am = ankunftPb(zeit, g.serverJetzt()), an = f.von_draussen ? f.angekommen_am || f.unterwegs_am || f.patient_am || f.los_am : f.ankunft_angegeben || f.erfasst_am
+    const am = ankunftPb(zeit, g.serverJetzt()), gekommen = f.von_draussen ? f.angekommen_am || f.unterwegs_am || f.patient_am || f.los_am : f.ankunft_angegeben || f.erfasst_am
     if (am === null) { setFeldFehler({ feld: 'am', text: 'Die Uhrzeit ist nicht lesbar.' }); return }
     // Eine Uhrzeit, die heute noch kommt, meint gestern: Vor der Ankunft kann niemand gegangen sein
-    if (am && (zeitMs(am) ?? 0) < Math.floor((zeitMs(an) ?? 0) / 60000) * 60000) { setFeldFehler({ feld: 'am', text: `Das liegt vor ${f.von_draussen && !f.angekommen_am ? 'dem letzten Schritt' : 'der Ankunft'} (${zeitText(an, g.serverJetzt())}).` }); return }
+    if (am && (zeitMs(am) ?? 0) < Math.floor((zeitMs(gekommen) ?? 0) / 60000) * 60000) { setFeldFehler({ feld: 'am', text: `Das liegt vor ${f.von_draussen && !f.angekommen_am ? 'dem letzten Schritt' : 'der Ankunft'} (${zeitText(gekommen, g.serverJetzt())}).` }); return }
     const r = await schritt(f.id, 'beenden', { verbleib: v, verbleib_an: felder.an ? an : '', verbleib_text: felder.text ? text : '', version: f.version, ...(am ? { am } : {}) }, `${nummerText(f.nummer)} beendet.`)
     if (r?.ok) zurueck()
     else if (r?.ok === false && r.grund !== 'netz') setFeldFehler({ feld: r.grund, text: r.text })

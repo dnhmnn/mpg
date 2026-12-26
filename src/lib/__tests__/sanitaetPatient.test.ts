@@ -231,8 +231,8 @@ describe('Notfall draußen', () => {
   const weg = (x: Partial<SanFall> = {}) => fall({ nummer: 12, stand: 'draussen', erfasst_am: um(14, 30), los_am: um(14, 30), ort: 'Bühne 2', trupp: [DANA, EMIL], ...x })
   it('auf der Tafel in Worten, vorgelesen mit Ort', () => {
     const t = tafel([weg(), weg({ nummer: 13, patient_am: um(14, 35), unterwegs_am: um(14, 45), halt_platz_id: id('l1') }), fall({ nummer: 14 })])
-    expect(t.draussen.map(z => [z.nummer, P.wegText(z.weg!)])).toEqual([[13, 'Kommt, unterwegs seit 14:45'], [12, 'Trupp geht hin, seit 14:30']])
-    expect(P.vorlesen(t.draussen[0])).toContain('Kommt, unterwegs seit 14:45, Bühne 2')
+    expect(t.draussen.map(z => [z.nummer, P.wegText(z.weg!)])).toEqual([[13, 'Kommt, unterwegs seit\u00a014:45'], [12, 'Trupp geht hin, seit\u00a014:30']])
+    expect(P.vorlesen(t.draussen[0])).toContain('Kommt, unterwegs seit\u00a014:45, Bühne 2')
     expect(P.wartende(t).map(z => z.nummer)).toEqual([14])
     expect(P.bereichText(t.bereiche[0])).toBe('1 frei, 1 freigehalten, 1 gesperrt')
     // Belegen geht trotzdem; dabei steht, für wen freigehalten ist
