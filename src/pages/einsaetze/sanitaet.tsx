@@ -138,7 +138,7 @@ export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
             : !n?.zeiten || !n.fertig ? <div className="bv-notiz"><b>{n && n.stellen.length ? 'Der Dienst läuft noch' : 'Keine Dienstliste'}</b><p>{n && n.stellen.length ? 'Die Zeiten lassen sich vergleichen, sobald alle Behandlungsstellen beendet sind.' : 'Zu diesem Einsatz gibt es keinen Sanitätsdienst. Die Einsatzzeiten stehen im Einsatz unter Anwesenheit.'}</p></div> : (
               <>
                 {!a.gleich.length && !a.anders.length && (
-                  <div className="bv-notiz"><b>{a.fertig ? 'Alles geprüft' : 'Noch keine Zeiten'}</b><p>{a.fertig ? `${a.fertig === 1 ? 'Eine Einsatzzeit ist' : `${a.fertig} Einsatzzeiten sind`} geprüft. ${fehltText(a.fehlt.length)}.` : 'Sobald sich jemand einträgt, steht die Zeit hier zum Prüfen.'}</p></div>
+                  <div className="bv-notiz"><b>{a.fertig ? 'Alles geprüft' : 'Noch keine Zeiten'}</b><p>{a.fertig ? `${a.fertig === 1 ? 'Eine Einsatzzeit ist' : `${a.fertig} Einsatzzeiten sind`} geprüft. ${fehltText(a.fehlt.length)}.` : 'Eingetragene Zeiten erscheinen hier zur Prüfung.'}</p></div>
                 )}
                 {a.gleich.length > 0 && <>
                   <AbKopf titel="Übereinstimmend" zahl={a.gleich.length} erst />
@@ -164,7 +164,7 @@ export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
                   <AbKopf titel="Ausstehend" zahl={a.fehlt.length} />
                   <Gruppe label="Ausstehend">{a.fehlt.map(x => <PersonEintrag key={x.user_id} ton="still" name={x.name || 'Ohne Namen'} unter={`Dienstliste: ${zeitVon(x)}`} />)}</Gruppe>
                 </>}
-                {(a.gleich.length > 0 || a.anders.length > 0) && a.fertig > 0 && <p className="eza-fuss">{a.fertig === 1 ? 'Eine Zeit ist' : `${a.fertig} Zeiten sind`} schon geprüft, sie stehen im Einsatz unter Anwesenheit.</p>}
+                {(a.gleich.length > 0 || a.anders.length > 0) && a.fertig > 0 && <p className="eza-fuss">{a.fertig === 1 ? 'Eine Zeit ist bereits geprüft und steht' : `${a.fertig} Zeiten sind bereits geprüft und stehen`} im Einsatz unter Anwesenheit.</p>}
                 <p className="eza-fuss">Als übereinstimmend gilt eine Abweichung bis {GLEICH_MIN} Minuten. Einsatzzeiten werden nicht automatisch eingetragen: Die Dienstliste regelt den Zugang zu Patientendaten, die Einsatzzeit gibt jede Person selbst an.</p>
               </>
             )}

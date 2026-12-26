@@ -138,7 +138,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
 
       <AbKopf titel="Angaben" />
       <Buendel className="umbruch">
-        <BuendelZeile titel={f.beschwerde || 'Keine Beschwerde eingetragen'} unter={[f.kennzeichen && `Kennzeichen ${f.kennzeichen}`, f.alter, f.seit && `gekommen ${f.seit}`].filter(Boolean).join(' · ')}
+        <BuendelZeile titel={f.beschwerde || 'Keine Beschwerde eingetragen'} unter={[f.kennzeichen && `Kennzeichen ${f.kennzeichen}`, f.alter, f.seit && `Ankunft ${f.seit}`].filter(Boolean).join(' · ')}
           wert={offen && darf.dokumentieren ? 'Ändern' : undefined} onClick={offen && darf.dokumentieren ? () => oeffne('angaben', { f: f.id }) : undefined} />
       </Buendel>
 

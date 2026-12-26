@@ -33,7 +33,7 @@ export interface FallAnsicht extends TafelZeile {
   storniert_am: string
   storno_grund: string
   ueberfuehrt_am: string
-  /** Begann als Notfall draußen, auch wenn der Patient inzwischen hier ist */
+  /** Begann als Außeneinsatz, auch wenn der Patient inzwischen hier ist */
   von_draussen: boolean
   los_am: string
   patient_am: string

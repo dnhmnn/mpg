@@ -249,7 +249,7 @@ var GRENZEN = {
   /** Längste Dauer einer Stelle überhaupt (Führung, Leitung) */
   STELLE_MAX_TAGE: 7,
   HINWEIS_ENDE_MIN: 30,
-  /** „Angekommen um …“ höchstens so weit zurück */
+  /** „Ankunft um …“ höchstens so weit zurück */
   ANKUNFT_RUECK_H: 3,
   /** Uhr eines Geräts darf so viel vorgehen */
   UHR_VOR_MIN: 2,
@@ -267,7 +267,7 @@ var GRENZEN = {
   ZUGRIFFE_TAGE: 365,
   PLAETZE_MAX: 80,
   BEREICHE_MAX: 12,
-  /** Orte je Standort für „Notfall draußen“ und Personen in einem Trupp */
+  /** Orte je Standort für Außeneinsatz und Personen in einem Trupp */
   ORTE_MAX: 40,
   TRUPP_MAX: 8,
   ALTER_JAHRE_MAX: 130,
@@ -793,7 +793,7 @@ function vieleZugleich(faelle, w) {
 var WEG = [
   { id: "los", feld: "los_am", name: "Ausgerückt" },
   { id: "patient", feld: "patient_am", name: "Beim Patienten" },
-  { id: "unterwegs", feld: "unterwegs_am", name: "Unterwegs" },
+  { id: "unterwegs", feld: "unterwegs_am", name: "Transportbeginn" },
   { id: "angekommen", feld: "angekommen_am", name: "Eingetroffen" }
 ];
 function liste(x) {
@@ -1361,7 +1361,7 @@ function rolleAendern(o) {
   if (o.eintrag.status !== "aktiv") return nein2("status", "Diese Person steht nicht in der Dienstliste.");
   const rolle = o.rolle;
   if (ROLLEN.indexOf(rolle) < 0) return nein2("rolle", "Bitte Helfer oder Leitung der Stelle wählen.");
-  if (rolle === rolleVon(o.eintrag)) return nein2("schon", "Daran ändert sich nichts.");
+  if (rolle === rolleVon(o.eintrag)) return nein2("schon", "Keine Änderung gegenüber dem bisherigen Stand.");
   if (rolle === "helfer" && o.stelleOffen && !andereLeitung(o.eintrag, o.liste, o.jetzt)) return nein2("letzte_leitung", "Zuerst eine andere Leitung der Stelle ernennen.");
   return { ok: true, setzen: { rolle, bestaetigt_von: o.person.id, bestaetigt_als: als, bestaetigt_am: pbZeit(o.jetzt) } };
 }
@@ -1734,7 +1734,7 @@ function standAendern(f, neu, wer, jetzt) {
   if (!istAnwesend(f)) return nichtDa(f);
   const stand = neu;
   if (ANWESEND.indexOf(stand) < 0) return nein3("stand", "Bitte einen Status wählen. Beendet wird über den Verbleib.");
-  if (stand === f.stand) return nein3("gleich", "Daran ändert sich nichts.");
+  if (stand === f.stand) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   const fall = { stand };
   if (stand === "wartet") fall.behandlung_ab = "";
   else if (stand !== "transport" && zeitMs(f.behandlung_ab) === null) fall.behandlung_ab = pbZeit(jetzt);
@@ -1746,7 +1746,7 @@ function verlegen(f, platzId, plaetze, faelle, wer, jetzt) {
   if (!istAnwesend(f)) return nichtDa(f);
   const p = platzPruefen(platzId, f.id, plaetze, faelle.filter((x) => x.stelle_id === f.stelle_id));
   if (p.ok === false) return p;
-  if (p.setzen.platz_id === txt(f.platz_id)) return nein3("gleich", "Daran ändert sich nichts.");
+  if (p.setzen.platz_id === txt(f.platz_id)) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   const name = (id) => {
     const x = plaetze.find((y) => y.id === id);
     return x ? x.name : "ohne Platz";
@@ -1756,7 +1756,7 @@ function verlegen(f, platzId, plaetze, faelle, wer, jetzt) {
 function zustaendigSetzen(f, ziel, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
-  if (txt(f.zustaendig) === (ziel ? ziel.id : "")) return nein3("gleich", "Daran ändert sich nichts.");
+  if (txt(f.zustaendig) === (ziel ? ziel.id : "")) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   const name = ziel ? einzeilig(ziel.name).slice(0, LAENGEN.PERSON_NAME) : "";
   return {
     ok: true,
@@ -1767,7 +1767,7 @@ function abschlussUebernehmen(f, z, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
   if (!z.abschliessen || !(z.arbeiten || z.aufsicht)) return nein3("recht", "Übernehmen kann, wer im Dienst steht, dazu Leitung und ärztliche Leitung.");
-  if (f.abschluss_durch === wer.id) return nein3("gleich", "Daran ändert sich nichts.");
+  if (f.abschluss_durch === wer.id) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   return { ok: true, setzen: { fall: { abschluss_durch: wer.id }, verlauf: eintrag("abschluss_uebernommen", jetzt, wer) } };
 }
 function angabenAendern(f, body, wer, jetzt) {
@@ -1787,7 +1787,7 @@ function angabenAendern(f, body, wer, jetzt) {
     fall[k] = neu;
     if (felder.indexOf(FELD_NAMEN[k]) < 0) felder.push(FELD_NAMEN[k]);
   }
-  if (!felder.length) return nein3("gleich", "Daran ändert sich nichts.");
+  if (!felder.length) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   return { ok: true, setzen: { fall, verlauf: eintrag("angaben", a.setzen.am, wer, __spreadValues({ text: felder.join(", ") }, a.setzen.nachgetragen ? { nachgetragen: true } : {})) } };
 }
 function ankunftGrenze(f, jetzt) {
@@ -1965,7 +1965,7 @@ function zeitBerichtigen(f, body, wer, jetzt) {
   if (a.ok === false) return a;
   const rest = __spreadValues({ text: w.name, von: alt === null ? "noch offen" : uhrzeitBerlin(alt) }, a.setzen.nachgetragen ? NACH : {});
   if (txt(body.um).trim() === "") {
-    if (alt === null) return nein3("gleich", "Daran ändert sich nichts.");
+    if (alt === null) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
     if (hier) {
       if (f.stand !== "wartet" || zeitMs(f.behandlung_ab) !== null) return nein3("in_behandlung", "Entfernen ist nur möglich, solange der Patient im Wartebereich ist. Die Uhrzeit lässt sich berichtigen.");
       return { ok: true, setzen: { fall: { stand: "draussen", angekommen_am: "", platz_id: "" }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: "entfernt, wieder im Außeneinsatz" })) } };
@@ -1977,7 +1977,7 @@ function zeitBerichtigen(f, body, wer, jetzt) {
   if (t === null) return nein3("um", "Die Uhrzeit ist nicht lesbar.");
   if (t > jetzt + GRENZEN.UHR_VOR_MIN * MINUTE) return nein3("um", "Die Uhrzeit liegt in der Zukunft.");
   if (t < ((_a = zeitMs(f.erfasst_am)) != null ? _a : jetzt) - GRENZEN.NACHTRAG_H * STUNDE) return nein3("um", `Höchstens ${GRENZEN.NACHTRAG_H} Stunden vor dem Beginn.`);
-  if (alt !== null && Math.floor(alt / MINUTE) === Math.floor(t / MINUTE)) return nein3("gleich", "Daran ändert sich nichts.");
+  if (alt !== null && Math.floor(alt / MINUTE) === Math.floor(t / MINUTE)) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   for (let k = 0; k < WEG.length; k++) {
     const x = zeitMs(f[WEG[k].feld]);
     if (x === null || k === i) continue;
@@ -2012,14 +2012,14 @@ function ortTruppAendern(f, body, dienst, wer, jetzt) {
     fall.trupp = t.setzen;
     was.push(`Trupp: ${t.setzen.map((x) => x.name).filter(Boolean).join(", ") || "niemand eingetragen"}`);
   }
-  if (!was.length) return nein3("gleich", "Daran ändert sich nichts.");
+  if (!was.length) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   return { ok: true, setzen: { fall, verlauf: eintrag("ort_trupp", a.setzen.am, wer, __spreadValues({ text: was.join(". ") }, a.setzen.nachgetragen ? NACH : {})) } };
 }
 function freihalten(f, body, plaetze, faelle, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
   const id = txt(body.platz_id), alt = txt(f.halt_platz_id);
-  if (id === alt) return nein3("gleich", "Daran ändert sich nichts.");
+  if (id === alt) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   if (id === "") return { ok: true, setzen: { fall: { halt_platz_id: "" }, verlauf: eintrag("freihalten", jetzt, wer, { von: platzName(alt, plaetze, "Platz"), nach: "" }) } };
   if (!istDraussen(f)) return NICHT_DRAUSSEN;
   const hier = faelle.filter((x) => x.stelle_id === f.stelle_id);
@@ -2034,7 +2034,7 @@ function stelleWechseln(f, ziel, von, alle, wer, jetzt) {
   if (zu) return zu;
   if (!istDraussen(f)) return istAnwesend(f) ? nein3("nicht_draussen", "Der Patient ist bereits in der Behandlungsstelle. Zur Übergabe bitte beenden mit „An eine andere Behandlungsstelle“.") : nichtDa(f);
   if (!ziel || ziel.einsatz_id !== f.einsatz_id || ziel.organization_id !== f.organization_id) return nein3("stelle", "Diese Behandlungsstelle gibt es in diesem Dienst nicht.");
-  if (ziel.id === f.stelle_id) return nein3("gleich", "Daran ändert sich nichts.");
+  if (ziel.id === f.stelle_id) return nein3("gleich", "Keine Änderung gegenüber dem bisherigen Stand.");
   if (!stelleOffen(ziel, alle, jetzt)) return nein3("stelle_zu", `${ziel.name} ist nicht mehr offen.`);
   const belegt = alle.some((x) => x.id !== f.id && x.stelle_id === ziel.id && x.nummer === f.nummer);
   return {
@@ -2307,7 +2307,7 @@ function dokuWertePruefen(roh) {
 function signaturPruefen(roh) {
   const s = txt(roh);
   if (s === "") return { ok: true, setzen: { signature: "" } };
-  if (!/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(s) || s.length > GRENZEN.SIGNATUR_ZEICHEN) return { ok: false, grund: "signatur", fehler: "Die Unterschrift ist nicht lesbar. Bitte noch einmal unterschreiben." };
+  if (!/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(s) || s.length > GRENZEN.SIGNATUR_ZEICHEN) return { ok: false, grund: "signatur", fehler: "Die Unterschrift ist nicht lesbar. Bitte erneut unterschreiben." };
   return { ok: true, setzen: { signature: s } };
 }
 var ZUSAMMEN = [["name", "vorname"], ["gebdatum", "gebdatum_geschaetzt", "alter_wert", "alter_einheit", "alter_geschaetzt"], ["einsatz_datum"], ...FALL_ZEITEN.map((k) => [k])];

@@ -1,4 +1,4 @@
-// Notfall draußen, der lesende Teil: die vier Zeiten des Weges, Ort, Trupp und die Orte eines Standorts. Die Schritte
+// Außeneinsatz, der lesende Teil: die vier Zeiten des Weges, Ort, Trupp und die Orte eines Standorts. Die Schritte
 // dazu stehen in draussen.ts. „Draußen“ heißt: Das Protokoll läuft schon, der Patient ist noch nicht hier. Er belegt
 // keinen Platz, wartet nicht und wird nicht angemahnt; Responda ruft niemanden.
 
@@ -15,7 +15,7 @@ export type WegFeld = 'los_am' | 'patient_am' | 'unterwegs_am' | 'angekommen_am'
 export const WEG: { id: WegId; feld: WegFeld; name: string }[] = [
   { id: 'los', feld: 'los_am', name: 'Ausgerückt' },
   { id: 'patient', feld: 'patient_am', name: 'Beim Patienten' },
-  { id: 'unterwegs', feld: 'unterwegs_am', name: 'Unterwegs' },
+  { id: 'unterwegs', feld: 'unterwegs_am', name: 'Transportbeginn' },
   { id: 'angekommen', feld: 'angekommen_am', name: 'Eingetroffen' },
 ]
 

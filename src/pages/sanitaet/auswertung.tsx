@@ -191,7 +191,7 @@ export const NB_CSS = `
 .nb-l .z > span{ min-width: 0; overflow-wrap: anywhere; }
 .nb-l .z b{ font-size: 20px; font-weight: 800; font-style: italic; font-variant-numeric: tabular-nums; }
 .nb-l .bk{ display: block; height: 8px; margin-top: 9px; border-radius: 0 4px 4px 0; background: var(--lbf-akzent-grund); }
-.nb-l small{ display: block; margin-top: 7px; font-size: 13px; line-height: 1.35; font-style: italic; color: var(--eza-text-2); }
+.nb-l small{ display: block; margin-top: 7px; white-space: pre-line; font-size: 13px; line-height: 1.35; font-style: italic; color: var(--eza-text-2); }
 /* Säulen je Stunde */
 .nb-st{ display: grid; gap: 2px; align-items: end; height: 142px; margin: 0 14px; border-bottom: 1px solid var(--bv-feldrand); }
 .nb-st > span{ position: relative; display: block; width: min(22px, 100%); margin: 0 auto; border-radius: 4px 4px 0 0; background: var(--lbf-akzent-grund); }

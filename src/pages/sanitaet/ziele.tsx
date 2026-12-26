@@ -1,4 +1,4 @@
-// Ziele und Takte der Organisation. Responda gibt keine Zahlen vor (Owner, F13): Alles ist leer, bis Leitung oder
+// Zielzeiten und Intervalle der Organisation. Responda gibt keine Zahlen vor (Owner, F13): Alles ist leer, bis Leitung oder
 // ärztliche Leitung es einträgt. Ein Entwurf ändert nichts; erst „Bestätigen“ macht die Zahlen gültig, mit Name und
 // Zeit. Führung sieht die Zahlen nur an.
 import { useState } from 'react'
@@ -23,8 +23,8 @@ export function Ziele(p: SdProps) {
 
 const WEITERE: { pfad: string; name: string; text: string }[] = [
   { pfad: 'erst', name: 'Ersteinschätzung binnen', text: 'Nach der Aufnahme, solange keine Dringlichkeitsstufe gesetzt ist' },
-  { pfad: 'behandlung', name: 'In Behandlung: Kontrolle alle', text: 'Solange jemand in Behandlung ist' },
-  { pfad: 'beobachtung', name: 'Beobachtung: Kontrolle alle', text: 'Solange jemand zur Beobachtung da ist' },
+  { pfad: 'behandlung', name: 'In Behandlung: Kontrolle alle', text: 'Während der Behandlung' },
+  { pfad: 'beobachtung', name: 'Beobachtung: Kontrolle alle', text: 'Während der Beobachtung' },
 ]
 
 function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { start: EinstellungenAntwort; darf: boolean }) {
@@ -70,8 +70,8 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
   return (
     <Seite titel="Zielzeiten und Intervalle" unter={orgName} zurueck={zurueck}
       reiter={<KopfMeta marken={[g ? 'Bestätigt' : 'Noch nicht bestätigt', stand.entwurf ? 'Entwurf offen' : '']} zeit={g ? `von ${g.bestaetigt_name}, ${zeitText(g.bestaetigt_am, jetzt)}` : undefined} />}
-      leiste={darf ? <Leiste titel={wieGueltig ? 'Gilt gerade' : leer.length || !werte ? 'Noch unvollständig' : 'Bereit zum Bestätigen'} unter={wieGueltig ? undefined : leer.length ? `${leer.length} ${leer.length === 1 ? 'Angabe fehlt' : 'Angaben fehlen'}` : 'Gilt erst nach dem Bestätigen'} knopf="Bestätigen" onClick={() => { void speichern(true) }} laeuft={laeuft === 'gueltig'} disabled={wieGueltig || !!laeuft} /> : undefined}>
-      <Hinweis oben>{darf ? 'Responda gibt keine Zahlen vor. Trage ein, was bei euch gilt, am besten mit der ärztlichen Leitung. Alle Zeiten in Minuten.' : 'Eintragen und bestätigen können die Leitung und die ärztliche Leitung. Alle Zeiten in Minuten.'}</Hinweis>
+      leiste={darf ? <Leiste titel={wieGueltig ? 'Aktuell gültig' : leer.length || !werte ? 'Noch unvollständig' : 'Bereit zum Bestätigen'} unter={wieGueltig ? undefined : leer.length ? `${leer.length} ${leer.length === 1 ? 'Angabe fehlt' : 'Angaben fehlen'}` : 'Gilt erst nach dem Bestätigen'} knopf="Bestätigen" onClick={() => { void speichern(true) }} laeuft={laeuft === 'gueltig'} disabled={wieGueltig || !!laeuft} /> : undefined}>
+      <Hinweis oben>{darf ? 'Responda gibt keine Werte vor. Bitte die Vorgaben der Organisation in Abstimmung mit der ärztlichen Leitung eintragen. Alle Zeiten in Minuten.' : 'Eintragen und bestätigen können die Leitung und die ärztliche Leitung. Alle Zeiten in Minuten.'}</Hinweis>
       {fehler && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
       <Abschnitt titel="Je Dringlichkeitsstufe" />
       <div className="bv-flaeche sd-ziele">
@@ -85,8 +85,8 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
           </div>
         ))}
       </div>
-      {hinweise.length > 0 && <div className="bv-notiz" style={{ marginTop: 12, marginBottom: 12 }}><b>Bitte noch einmal ansehen</b>{hinweise.map(h => <p key={h}>{h}</p>)}</div>}
-      <Hinweis>Ist eine Zeit abgelaufen, steht das an der Tafel. Es gibt keinen Alarm und keine Nachricht.</Hinweis>
+      {hinweise.length > 0 && <div className="bv-notiz" style={{ marginTop: 12, marginBottom: 12 }}><b>Bitte prüfen</b>{hinweise.map(h => <p key={h}>{h}</p>)}</div>}
+      <Hinweis>Abgelaufene Zeiten werden auf der Tafel angezeigt, ohne Alarm und ohne Nachricht.</Hinweis>
 
       <Abschnitt titel="Weitere Zeiten" />
       <div className="bv-flaeche sd-ziele">
@@ -111,7 +111,7 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
         <textarea className="bv-eingabe" value={f.manv_text} maxLength={LAENGEN.MANV_TEXT} disabled={!darf} onChange={setze('manv_text')} placeholder={darf ? 'z. B. Einsatzleitung verständigen, Aufnahme mit eigener Person besetzen' : ''} />
       </Feld>
       {andersText('manv_text')}
-      {darf && <PlusWeg sym={<Sym n="protokoll" />} text={laeuft === 'entwurf' ? 'Speichert…' : 'Als Entwurf speichern'} unter={g ? 'Die bestätigten Zahlen gelten weiter.' : 'Zum Weiterausfüllen, gilt noch nicht.'} disabled={!!laeuft} onClick={() => { void speichern(false) }} />}
+      {darf && <PlusWeg sym={<Sym n="protokoll" />} text={laeuft === 'entwurf' ? 'Speichert…' : 'Als Entwurf speichern'} unter={g ? 'Die bestätigten Werte bleiben gültig.' : 'Zum Weiterausfüllen, gilt noch nicht.'} disabled={!!laeuft} onClick={() => { void speichern(false) }} />}
       <PinFeld an={stand.pin} darf={darf} melden={melden} geaendert={pin => setStand(v => ({ ...v, pin }))} />
     </Seite>
   )

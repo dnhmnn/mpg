@@ -19,7 +19,7 @@ export function vorbelegungAus(f: Partial<SanFall>, einsatz: { nummer: string })
   if (beginn !== null) w.einsatz_datum = berlinTeile(beginn).tag
   const uhr = (k: string, ms: number | null) => { if (ms !== null) w[k] = uhrzeitBerlin(ms) }
   if (vonDraussen(f)) {
-    // Die Zeiten des Weges sind dieselben Felder wie im Einsatz. „Angekommen“ hat dort keines und steht nur im Verlauf.
+    // Die Zeiten des Weges sind dieselben Felder wie im Einsatz. „Eingetroffen“ hat dort keines und steht nur im Verlauf.
     uhr('zeit_uebernahme', zeitMs(f.los_am))
     uhr('zeit_ankunft_patient', zeitMs(f.patient_am))
     uhr('zeit_abfahrt', zeitMs(f.unterwegs_am))

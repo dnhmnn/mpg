@@ -82,7 +82,7 @@ export function rolleAendern(o: { eintrag: ListenEintrag; rolle: unknown; liste:
   if (o.eintrag.status !== 'aktiv') return nein('status', 'Diese Person steht nicht in der Dienstliste.')
   const rolle = o.rolle as Rolle
   if (ROLLEN.indexOf(rolle) < 0) return nein('rolle', 'Bitte Helfer oder Leitung der Stelle wählen.')
-  if (rolle === rolleVon(o.eintrag)) return nein('schon', 'Daran ändert sich nichts.')
+  if (rolle === rolleVon(o.eintrag)) return nein('schon', 'Keine Änderung gegenüber dem bisherigen Stand.')
   if (rolle === 'helfer' && o.stelleOffen && !andereLeitung(o.eintrag, o.liste, o.jetzt)) return nein('letzte_leitung', 'Zuerst eine andere Leitung der Stelle ernennen.')
   return { ok: true, setzen: { rolle, bestaetigt_von: o.person.id, bestaetigt_als: als, bestaetigt_am: pbZeit(o.jetzt) } }
 }

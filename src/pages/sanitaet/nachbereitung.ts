@@ -121,7 +121,7 @@ export function saeulenBild(z: AuswertungZahlen): SaeulenBild {
   }
 }
 
-/** Wartezeit unter einer Stufe */
+/** Wartezeit unter einer Stufe, je Angabe eine Zeile */
 export function wartezeitText(s: StufeZahl): string {
   if (!s.stufe) return ''
   if (!s.gemessen) return 'Behandlungsbeginn nicht dokumentiert'
@@ -130,8 +130,8 @@ export function wartezeitText(s: StufeZahl): string {
   return [
     `Mittlere Wartezeit ${s.schnitt ? `${s.schnitt} min` : 'unter 1 min'}`,
     s.ziel !== null && s.im_ziel !== null ? `Zielzeit (${s.ziel ? `${s.ziel} min` : 'sofort'}) bei ${s.im_ziel} von ${s.gemessen} eingehalten` : '',
-    ohne ? `bei ${ohne} kein Behandlungsbeginn dokumentiert` : '',
-  ].filter(Boolean).join(', ')
+    ohne ? `Behandlungsbeginn bei ${ohne} nicht dokumentiert` : '',
+  ].filter(Boolean).join('\n')
 }
 
 /** Was unter „Weitere Kennzahlen“ steht */

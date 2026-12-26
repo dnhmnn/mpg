@@ -1,7 +1,7 @@
-// Notfall draußen (Owner, 26.12.2026): Mit „Wir gehen los“ beginnt das Protokoll, lange bevor der Patient in der
+// Außeneinsatz (Owner, 26.12.2026): Mit „Wir gehen los“ beginnt das Protokoll, lange bevor der Patient in der
 // Behandlungsstelle ist. Es ist derselbe Fall und dasselbe eine Protokoll wie sonst; es beginnt nur früher.
 //
-// - Vier Zeiten: Losgegangen, Beim Patienten, Unterwegs, Angekommen. Ein Tipp füllt nur eine leere Zeit und nimmt
+// - Vier Zeiten: Ausgerückt, Beim Patienten, Transportbeginn, Eingetroffen. Ein Tipp füllt nur eine leere Zeit und nimmt
 //   niemandem etwas weg; zwei Geräte dürfen dasselbe melden, die erste Zeit gilt. Berichtigen steht im Verlauf mit
 //   vorher und nachher.
 // - Ein Tipp vom Weg darf auch spät ankommen (ohne Netz): Er füllt seine Zeit, ändert aber keinen neueren Stand.
@@ -81,7 +81,7 @@ function dazwischen(f: SanFall, i: number, t: number): number {
   return am
 }
 
-/** Ein Tipp von unterwegs: „Beim Patienten“ oder „Unterwegs“. Nur eine leere Zeit wird gefüllt. */
+/** Ein Tipp von unterwegs: „Beim Patienten“ oder „Transportbeginn“. Nur eine leere Zeit wird gefüllt. */
 export function zeitMelden(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
@@ -99,7 +99,7 @@ export function zeitMelden(f: SanFall, body: Record<string, unknown>, wer: Wer, 
 }
 
 /**
- * Angekommen: Ab jetzt ist der Patient hier und wartet, auch wenn er gleich auf einen Platz kommt. Ohne Platz (ohne Netz
+ * Eingetroffen: Ab jetzt ist der Patient hier und wartet, auch wenn er gleich auf einen Platz kommt. Ohne Platz (ohne Netz
  * immer) bleibt ein freigehaltener für ihn stehen, bis ihn jemand dorthin legt.
  */
 export function angekommen(f: SanFall, body: Record<string, unknown>, plaetze: Platz[], faelle: Partial<SanFall>[], wer: Wer, jetzt: number): Setzen<Schritt> {
@@ -128,7 +128,7 @@ export function angekommen(f: SanFall, body: Record<string, unknown>, plaetze: P
 
 /**
  * Eine Zeit berichtigen, nachtragen oder (leer) entfernen, bis das Protokoll abgeschlossen ist. Die Reihenfolge des
- * Weges bleibt gewahrt. „Angekommen“ entfernen heißt: Der Patient ist doch noch draußen (vertippt), nur solange hier
+ * Weges bleibt gewahrt. „Eingetroffen“ entfernen heißt: Der Patient ist doch noch draußen (vertippt), nur solange hier
  * noch keine Behandlung begonnen hat.
  */
 export function zeitBerichtigen(f: SanFall, body: Record<string, unknown>, wer: Wer, jetzt: number): Setzen<Schritt> {
@@ -144,7 +144,7 @@ export function zeitBerichtigen(f: SanFall, body: Record<string, unknown>, wer: 
   const rest = { text: w.name, von: alt === null ? 'noch offen' : uhrzeitBerlin(alt), ...(a.setzen.nachgetragen ? NACH : {}) }
 
   if (txt(body.um).trim() === '') {
-    if (alt === null) return nein('gleich', 'Daran ändert sich nichts.')
+    if (alt === null) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
     if (hier) {
       if (f.stand !== 'wartet' || zeitMs(f.behandlung_ab) !== null) return nein('in_behandlung', 'Entfernen ist nur möglich, solange der Patient im Wartebereich ist. Die Uhrzeit lässt sich berichtigen.')
       return { ok: true, setzen: { fall: { stand: 'draussen', angekommen_am: '', platz_id: '' }, verlauf: eintrag('zeit_berichtigt', a.setzen.am, wer, { ...rest, nach: 'entfernt, wieder im Außeneinsatz' }) } }
@@ -157,7 +157,7 @@ export function zeitBerichtigen(f: SanFall, body: Record<string, unknown>, wer: 
   if (t === null) return nein('um', 'Die Uhrzeit ist nicht lesbar.')
   if (t > jetzt + GRENZEN.UHR_VOR_MIN * MINUTE) return nein('um', 'Die Uhrzeit liegt in der Zukunft.')
   if (t < (zeitMs(f.erfasst_am) ?? jetzt) - GRENZEN.NACHTRAG_H * STUNDE) return nein('um', `Höchstens ${GRENZEN.NACHTRAG_H} Stunden vor dem Beginn.`)
-  if (alt !== null && Math.floor(alt / MINUTE) === Math.floor(t / MINUTE)) return nein('gleich', 'Daran ändert sich nichts.')
+  if (alt !== null && Math.floor(alt / MINUTE) === Math.floor(t / MINUTE)) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   // Verglichen wird auf die Minute: Eingetippt werden nur Stunde und Minute, die gemeldeten Zeiten haben Sekunden
   for (let k = 0; k < WEG.length; k++) {
     const x = zeitMs(f[WEG[k].feld])
@@ -195,7 +195,7 @@ export function ortTruppAendern(f: SanFall, body: Record<string, unknown>, diens
     fall.trupp = t.setzen
     was.push(`Trupp: ${t.setzen.map(x => x.name).filter(Boolean).join(', ') || 'niemand eingetragen'}`)
   }
-  if (!was.length) return nein('gleich', 'Daran ändert sich nichts.')
+  if (!was.length) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   return { ok: true, setzen: { fall, verlauf: eintrag('ort_trupp', a.setzen.am, wer, { text: was.join('. '), ...(a.setzen.nachgetragen ? NACH : {}) }) } }
 }
 
@@ -204,7 +204,7 @@ export function freihalten(f: SanFall, body: Record<string, unknown>, plaetze: P
   const zu = offen(f)
   if (zu) return zu
   const id = txt(body.platz_id), alt = txt(f.halt_platz_id)
-  if (id === alt) return nein('gleich', 'Daran ändert sich nichts.')
+  if (id === alt) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   if (id === '') return { ok: true, setzen: { fall: { halt_platz_id: '' }, verlauf: eintrag('freihalten', jetzt, wer, { von: platzName(alt, plaetze, 'Platz'), nach: '' }) } }
   if (!istDraussen(f)) return NICHT_DRAUSSEN
   const hier = faelle.filter(x => x.stelle_id === f.stelle_id)
@@ -221,7 +221,7 @@ export function stelleWechseln(f: SanFall, ziel: SanStelle | null, von: SanStell
   if (zu) return zu
   if (!istDraussen(f)) return istAnwesend(f) ? nein('nicht_draussen', 'Der Patient ist bereits in der Behandlungsstelle. Zur Übergabe bitte beenden mit „An eine andere Behandlungsstelle“.') : nichtDa(f)
   if (!ziel || ziel.einsatz_id !== f.einsatz_id || ziel.organization_id !== f.organization_id) return nein('stelle', 'Diese Behandlungsstelle gibt es in diesem Dienst nicht.')
-  if (ziel.id === f.stelle_id) return nein('gleich', 'Daran ändert sich nichts.')
+  if (ziel.id === f.stelle_id) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   if (!stelleOffen(ziel, alle, jetzt)) return nein('stelle_zu', `${ziel.name} ist nicht mehr offen.`)
   const belegt = alle.some(x => x.id !== f.id && x.stelle_id === ziel.id && x.nummer === f.nummer)
   return {

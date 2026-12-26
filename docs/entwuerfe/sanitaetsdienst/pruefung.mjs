@@ -383,7 +383,7 @@ await sch(F9, 'beenden', { verbleib: 'gegangen', version: 1 }); r = await p(`fae
 T('Alter Einsatz: kein zweiter', r.s === 200 && lesen('SELECT count(*) n FROM einsaetze WHERE organization_id=?', A)[0].n === 3, r)
 r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
 
-// ── Notfall draußen (Owner, 26.12.2026) ──
+// ── Außeneinsatz (Owner, 26.12.2026) ──
 {
   const E3 = await einsatz(A, 'SAN-26-0003'), S3 = V(), S4 = V(), uhr = (x) => new Date(String(x).replace(' ', 'T')).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
   r = await p('standorte', { id: SO.id, name: 'Marktplatz', plaetze: PL, orte: ['Bühne 2', ' Eingang  Nord '], version: 1 }, 'fuehrung'); T('Orte am Standort', r.s === 200 && r.d.standort.orte.join() === 'Bühne 2,Eingang Nord', r)
@@ -417,7 +417,7 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
   r = await p(`stellen/${S3}/faelle`, { id: V(), platz_id: plaetze[1].id }, 'h1'); const dr = r.d.fall; T('Belegen geht trotzdem', r.s === 200 && dr.platz_id === plaetze[1].id, r)
   r = await g(`faelle/${N}`, 'h4'); T('… und der Trupp sieht es', r.s === 200 && r.d.fall.halt_belegt === true, r)
   r = await sch(dr.id, 'beenden', { verbleib: 'entlassen', version: dr.version }, 'h1'); r = await g(`faelle/${N}`, 'h4'); T('… wieder frei, der Vermerk gilt wieder', r.s === 200 && r.d.fall.halt_belegt === false, r)
-  r = await sch(N, 'weg', { zeit: 'unterwegs', am: zeit(-7), vorgang: V() }, 'h4'); T('Unterwegs', r.s === 200 && r.d.fall.unterwegs_am !== '', r)
+  r = await sch(N, 'weg', { zeit: 'unterwegs', am: zeit(-7), vorgang: V() }, 'h4'); T('Transportbeginn', r.s === 200 && r.d.fall.unterwegs_am !== '', r)
   r = await g(`faelle/${N}`, 'h4'); T('Andere Behandlungsstelle mit freien Plätzen', r.s === 200 && r.d.andere_stellen.length === 1 && r.d.andere_stellen[0].name === 'UHS Festwiese' && r.d.andere_stellen[0].frei === 3, r)
   r = await sch(N, 'stelle', { stelle_id: SID, version: zeile(N).version }, 'h4'); T('Nicht in einen anderen Dienst', r.s === 400 && r.g === 'stelle', r)
   const wv = V(), wb = { stelle_id: S4, version: zeile(N).version, vorgang: wv }
@@ -438,7 +438,7 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
   r = await p(`stellen/${S3}/beenden`, {}, 'fuehrung'); T('Stelle beenden: noch jemand im Außeneinsatz', r.s === 409 && r.g === 'anwesend' && /Außeneins(atz|ätze)/.test(r.x), r)
   for (const x of zugleich.filter((y) => y.d.fall.stand === 'draussen')) { r = await sch(x.d.fall.id, 'beenden', { verbleib: 'entlassen', version: 1 }, 'h1'); T('Vor Ort versorgt', r.s === 200 && r.d.fall.stand === 'beendet', r) }
   r = await p(`stellen/${S3}/beenden`, {}, 'fuehrung'); T('… dann geht es', r.s === 200, r)
-  // Fassung vor „Notfall draußen“: erst das Skript, dann geht es weiter
+  // Fassung vor Außeneinsatz: erst das Skript, dann geht es weiter
   const c = (await j('GET', '/api/collections/sanitaet_faelle', null, su)).d
   await j('PATCH', '/api/collections/sanitaet_faelle', { fields: c.fields.filter((f) => f.name !== 'los_am').map((f) => (f.name === 'stand' ? { ...f, values: f.values.filter((x) => x !== 'draussen') } : f)) }, su)
   r = await g('uebersicht', 'h1'); T('Alte Sammlung: nicht eingerichtet', r.s === 503 && r.g === 'nicht_eingerichtet', r)

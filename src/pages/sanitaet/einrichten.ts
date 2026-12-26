@@ -1,5 +1,5 @@
 // Rechnung der Seiten zum Einrichten des Sanitätsdienstes (Paket P6): was der Start zeigt, wie jemand im Dienst
-// steht, Gruppen der Dienstliste, Plätze anlegen, Felder von „Ziele und Takte“, Texte im Verlauf. Rein, ohne Netz
+// steht, Gruppen der Dienstliste, Plätze anlegen, Felder von „Zielzeiten und Intervalle“, Texte im Verlauf. Rein, ohne Netz
 // und React. Was jemand darf, sagt immer der Server (zugang, darf_…); hier steht nur, was daraus zu sehen ist.
 // Prüffälle: src/lib/__tests__/sanitaetEinrichten.test.ts.
 
@@ -220,7 +220,7 @@ export function plaetzeGleich(a: Platz[], b: Platz[]): boolean {
   return JSON.stringify(plaetzeFuerServer(a)) === JSON.stringify(plaetzeFuerServer(b))
 }
 
-// ── Ziele und Takte ──────────────────────────────────────────────────────────────────────────────
+// ── Zielzeiten und Intervalle ──────────────────────────────────────────────────────────────────────────────
 
 /** Eingaben als Text, damit ein leeres Feld leer bleibt und nie als 0 gilt */
 export type ZieleForm = Record<string, string>

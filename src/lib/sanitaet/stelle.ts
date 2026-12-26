@@ -1,5 +1,5 @@
 // Behandlungsstelle: eröffnen, verlängern, beenden (Plan 1 und 3.4). Der Dienst ist ein Einsatz; an einem Probealarm
-// gibt es keine Stelle. Ohne bestätigte Ziele und Takte lässt sich keine eröffnen, und das Ende ist Pflicht.
+// gibt es keine Stelle. Ohne bestätigte Zielzeiten und Intervalle lässt sich keine eröffnen, und das Ende ist Pflicht.
 
 import { einzeilig } from '../einsatzdoku/text'
 import { istProbe } from '../einsatzdoku/einsatz'

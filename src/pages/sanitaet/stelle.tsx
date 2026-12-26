@@ -1,5 +1,5 @@
 // Behandlungsstelle: eröffnen (aus der Vorlage eines Standorts oder frei) und verwalten (Ende, Plätze, Verlauf,
-// beenden). Das Ende ist Pflicht und wird nie vorbelegt; ohne bestätigte Ziele und Takte lässt sich keine eröffnen.
+// beenden). Das Ende ist Pflicht und wird nie vorbelegt; ohne bestätigte Zielzeiten und Intervalle lässt sich keine eröffnen.
 // Die Tafel mit den Patienten kommt mit dem nächsten Paket (P7).
 import { useState } from 'react'
 import { newId } from '../../lib/ids'
@@ -69,13 +69,13 @@ function EroeffnenForm({ id, zurueck, melden, oeffne, einsatz, standorte, fertig
     const nein = (feld: string, text: string) => { setFehler({ feld, text }); melden(text, true) }
     if (!name.trim()) return nein('name', 'Bitte der Behandlungsstelle einen Namen geben.')
     const vonPb = eingabeAlsPb(von), bisPb = eingabeAlsPb(bis)
-    if (!vonPb) return nein('von', 'Bitte angeben, ab wann der Dienst geht.')
+    if (!vonPb) return nein('von', 'Bitte den Beginn des Dienstes angeben.')
     if (!bisPb) return nein('bis', 'Bitte das geplante Ende des Dienstes angeben.')
     setLaeuft(true)
     const r = await san<{ stelle: StelleVoll }>('POST', 'stellen', { id: kennung, einsatz_id: id, standort_id: wahl === OHNE ? '' : wahl, name, von: vonPb, bis: bisPb, plaetze: plaetzeFuerServer(plaetze) })
     setLaeuft(false)
     if (r.ok === true) { melden(`${r.d.stelle.name} ist eröffnet.`); fertig(r.d.stelle.id); return }
-    if (r.grund === 'netz') { melden('Keine Verbindung. Noch einmal versuchen: Es entsteht keine zweite Stelle.', true); return }
+    if (r.grund === 'netz') { melden('Keine Verbindung. Bitte erneut versuchen: Es entsteht keine zweite Stelle.', true); return }
     nein(['name_doppelt', 'name'].includes(r.grund) ? 'name' : r.grund.startsWith('platz') || r.grund.startsWith('plaetze') || r.grund.startsWith('bereiche') ? 'plaetze' : r.grund, r.text)
   }
   const plus = (h: number) => { const a = zeitMs(eingabeAlsPb(von)) ?? Date.now(); setBis(fuerEingabe(pbZeit(a + h * STUNDE))); setFehler(null) }
@@ -102,7 +102,7 @@ function EroeffnenForm({ id, zurueck, melden, oeffne, einsatz, standorte, fertig
         <Feld label="Bis" fehler={fe('bis')}><input className="bv-eingabe" type="datetime-local" value={bis} onChange={x => { setBis(x.target.value); setFehler(null) }} /></Feld>
       </div>
       <div className="sd-knoepfe" role="group" aria-label="Dauer">{[4, 8, 12].map(h => <button key={h} type="button" className="eza-klein" onClick={() => plus(h)}>{h} Stunden</button>)}</div>
-      <Hinweis>Eine Stunde nach dem Ende endet der Zugang der Helfer, solange niemand mehr anwesend ist. Verlängern geht jederzeit.</Hinweis>
+      <Hinweis>Eine Stunde nach dem Ende endet der Zugang der Helfer, solange niemand mehr anwesend ist. Eine Verlängerung ist jederzeit möglich.</Hinweis>
       <Abschnitt titel="Plätze" rechts={plaetze.length || undefined} />
       {fe('plaetze') && <p className="bv-fehltext" role="alert">{fe('plaetze')}</p>}
       <PlaetzeFeld plaetze={plaetze} onChange={x => { setPlaetze(x); setFehler(null) }} />
@@ -186,7 +186,7 @@ function StelleVerwalten({ s, laden, melden }: { s: StelleVoll; laden: () => Pro
           <button type="button" className="eza-klein" disabled={!!laeuft} onClick={() => { setEntwurf(null); setPlatzFehler('') }}>Verwerfen</button>
         </div>
       )}
-      <EndeWege hinweis="Beenden geht erst, wenn für jeden Patienten der Verbleib eingetragen ist. Offene Protokolle lassen sich danach noch 24 Stunden abschließen.">
+      <EndeWege hinweis="Beenden ist erst möglich, wenn für jeden Patienten der Verbleib eingetragen ist. Offene Protokolle lassen sich danach noch 24 Stunden abschließen.">
         <button type="button" className="gefahr" disabled={!!laeuft} onClick={() => { void beenden() }}>Behandlungsstelle beenden</button>
       </EndeWege>
     </>

@@ -55,7 +55,7 @@ export function StandortForm({ s, orgName, zurueck, melden, neuLaden }: SdProps 
     const r = await san<{ standort: Standort }>('POST', 'standorte', { ...(s ? { id: s.id, version: s.version } : {}), name, plaetze: plaetzeFuerServer(plaetze), orte: orteAusText(orte) })
     setLaeuft(false)
     if (r.ok === true) { melden(s ? 'Standort gespeichert.' : 'Standort angelegt.'); zurueck(); return }
-    if (r.grund === 'netz') { melden('Keine Verbindung. Bitte ansehen, ob es angekommen ist, und sonst noch einmal versuchen.', true); return }
+    if (r.grund === 'netz') { melden('Keine Verbindung. Bitte prüfen, ob die Änderung gespeichert ist, und andernfalls erneut versuchen.', true); return }
     setFehler({ feld: r.grund === 'version' ? 'version' : r.grund.startsWith('name') ? 'name' : r.grund === 'orte' ? 'orte' : 'plaetze', text: r.text })
     melden(r.text, true)
   }
@@ -69,7 +69,7 @@ export function StandortForm({ s, orgName, zurueck, melden, neuLaden }: SdProps 
     <Seite titel={s ? s.name : 'Standort anlegen'} unter={orgName} zurueck={zurueck}
       leiste={<Leiste titel={name.trim() || 'Standort'} unter={plaetzeText(plaetze)} knopf={s ? 'Speichern' : 'Anlegen'} onClick={() => { void speichern() }} laeuft={laeuft} />}>
       {fehler?.feld === 'version' && <p className="sd-veraltet" role="alert">{fehler.text} <button type="button" className="sd-verweis" onClick={() => { void neuLaden?.() }}>Neu laden</button></p>}
-      {s?.archiviert && <p className="sd-veraltet">Archiviert: steht beim Eröffnen nicht zur Wahl.</p>}
+      {s?.archiviert && <p className="sd-veraltet">Archiviert: steht beim Eröffnen nicht zur Auswahl.</p>}
       <Feld label="Name" erst fehler={fehler?.feld === 'name' ? fehler.text : undefined}><input className="bv-eingabe" value={name} maxLength={LAENGEN.STELLE} onChange={e => { setName(e.target.value); setFehler(null) }} placeholder="z. B. Marktplatz" autoComplete="off" /></Feld>
       <Abschnitt titel="Plätze" rechts={plaetze.length || undefined} />
       {fehler?.feld === 'plaetze' && <p className="bv-fehltext" role="alert">{fehler.text}</p>}

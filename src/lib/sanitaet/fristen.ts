@@ -14,7 +14,7 @@ export function istAnwesend(f: { stand?: unknown }): boolean {
   return ANWESEND.indexOf(f.stand as Stand) >= 0
 }
 
-/** Notfall draußen: Der Fall läuft, der Patient ist noch nicht in der Behandlungsstelle. */
+/** Außeneinsatz: Der Fall läuft, der Patient ist noch nicht in der Behandlungsstelle. */
 export function istDraussen(f: { stand?: unknown }): boolean {
   return f.stand === 'draussen'
 }
@@ -37,7 +37,7 @@ function bisJetzt(x: unknown, jetzt: number): number | null {
   return t !== null && t <= jetzt + GRENZEN.UHR_VOR_MIN * MINUTE ? t : null
 }
 
-/** Ankunft in der Behandlungsstelle: von draußen „Angekommen“, sonst die angegebene, sonst wann der Fall erfasst wurde. */
+/** Ankunft in der Behandlungsstelle: von draußen „Eingetroffen“, sonst die angegebene, sonst wann der Fall erfasst wurde. */
 export function ankunftMs(f: Zeitfelder): number | null {
   return zeitMs(f.angekommen_am) ?? zeitMs(f.ankunft_angegeben) ?? zeitMs(f.erfasst_am)
 }

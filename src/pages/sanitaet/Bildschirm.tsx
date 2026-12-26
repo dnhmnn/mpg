@@ -167,7 +167,7 @@ function Schirm({ token, weg }: { token: string; weg: (text: string) => void }) 
       if (r.grund === 'netz') { if (!letzte.current) setHalt({ titel: 'Keine Verbindung', text: 'Der Bildschirm versucht es weiter.' }); return }
       // Nichts mehr zeigen, sobald der Server Nein sagt
       setStand(null); letzte.current = 0
-      if (r.grund === 'getrennt') weg('Dieser Bildschirm wurde getrennt. Zum Weiterbenutzen bitte neu koppeln.')
+      if (r.grund === 'getrennt') weg('Dieser Bildschirm wurde getrennt. Für die weitere Nutzung bitte neu koppeln.')
       else setHalt({ titel: r.grund === 'beendet' ? 'Der Dienst ist beendet' : 'Keine Anzeige', text: r.grund === 'beendet' ? 'Nach einer Verlängerung erscheint die Tafel automatisch wieder.' : r.text })
     }
     void holen()

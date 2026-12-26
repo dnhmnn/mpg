@@ -304,7 +304,7 @@ function zugriff(x, l, art, wer) {
 }
 function ich(x) { return { person_id: x.k.person.id, person_name: x.k.name } }
 
-/** „Viele zugleich“ beginnt oder endet: einmal in den Verlauf der Stelle. */
+/** „Hohes Patientenaufkommen“ beginnt oder endet: einmal in den Verlauf der Stelle. */
 function vieleVermerken(x, l, vorher, nachher, werte) {
   const a = x.R.vieleZugleich(vorher, werte), n = x.R.vieleZugleich(nachher, werte)
   if (a.ueber === n.ueber) return
@@ -434,7 +434,7 @@ function standortSchreiben(x) {
     if (rec && Number(body.version) !== z(rec, "version")) return { f: fehler("version", "Eine andere Person hat den Standort inzwischen geändert. Bitte erneut prüfen.", { standort: standortAntwort(y, rec) }) }
     const pl = x.R.plaetzePruefen(body.plaetze, neueId, rec ? x.R.plaetzeLesen(s(rec, "plaetze")) : [])
     if (!pl.ok) return { f: ausRechnung(pl) }
-    // Orte für „Notfall draußen“; nennt die Anfrage keine, bleiben die bisherigen
+    // Orte für Außeneinsatz; nennt die Anfrage keine, bleiben die bisherigen
     const orte = Array.isArray(body.orte) || !rec ? x.R.ortePruefen(body.orte || []) : { ok: true, setzen: x.R.orteLesen(s(rec, "orte")) }
     if (!orte.ok) return { f: ausRechnung(orte) }
     if (rec) { setzen(rec, { name: name, plaetze: pl.setzen, orte: orte.setzen, version: z(rec, "version") + 1 }); y.app.save(rec); return gut(y, { standort: standortAntwort(y, rec) }) }
@@ -552,7 +552,7 @@ function stelleTafel(x) {
     vor_ort: l.zugang.arbeiten ? vorOrt(x, l) : null,
   })
 }
-/** Für „Notfall draußen“: die Orte des Standorts (immer die jetzigen) und wer gerade im Dienst steht */
+/** Für Außeneinsatz: die Orte des Standorts (immer die jetzigen) und wer gerade im Dienst steht */
 function vorOrt(x, l) {
   const st = finden(x.app, "sanitaet_standorte", l.stelle.standort_id)
   return {
@@ -847,7 +847,7 @@ const SCHRITTE = {
   angaben: { wer: "auch", neu: true, rechne: function (o) { return o.x.R.angabenAendern(o.f, o.body, o.wer, o.x.jetzt) } },
   notiz: { wer: "auch", spaet: true, frei: function () { return true }, neu: false, rechne: function (o) { return o.x.R.notieren(o.f, o.body, o.wer, o.x.jetzt) } },
   beenden: { wer: "auch", spaet: true, neu: true, rechne: function (o) { return o.x.R.beenden(o.f, o.body, o.wer, o.x.jetzt) } },
-  // Notfall draußen. Ein Tipp vom Weg füllt nur eine leere Zeit, Ankommen und Freihalten prüfen den Platz selbst: ohne Fassung
+  // Außeneinsatz. Ein Tipp vom Weg füllt nur eine leere Zeit, Ankommen und Freihalten prüfen den Platz selbst: ohne Fassung
   weg: { wer: "arbeiten", spaet: true, frei: function () { return true }, neu: true, rechne: function (o) { return o.x.R.zeitMelden(o.f, o.body, o.wer, o.x.jetzt) } },
   angekommen: { wer: "arbeiten", spaet: true, frei: function () { return true }, neu: true, rechne: function (o) { return o.x.R.angekommen(o.f, o.body, o.l.stelle.plaetze, o.l.faelle, o.wer, o.x.jetzt) } },
   freihalten: { wer: "arbeiten", frei: function () { return true }, neu: true, rechne: function (o) { return o.x.R.freihalten(o.f, o.body, o.l.stelle.plaetze, o.l.faelle, o.wer, o.x.jetzt) } },
@@ -1442,7 +1442,7 @@ function takt(app, M, neu, jetzt) {
   if (n.ueberfuehrt || n.beendet || n.gesichert || n.geloescht || n.fehler) app.logger().info("[sanitaet] Takt", "ueberfuehrt", n.ueberfuehrt, "beendet", n.beendet, "gesichert", n.gesichert, "geloescht", n.geloescht, "fehler", n.fehler)
   return n
 }
-/** Alle Sammlungen da, und die Fälle mit den Feldern dieser Fassung? Sonst ginge ein Notfall draußen ohne seine Zeiten verloren. */
+/** Alle Sammlungen da, und die Fälle mit den Feldern dieser Fassung? Sonst ginge ein Außeneinsatz ohne seine Zeiten verloren. */
 function alleDa(app) {
   if (!SAMMLUNGEN.every(function (n) { return sammlungDa(app, n) })) return false
   try { return !!app.findCollectionByNameOrId("sanitaet_faelle").fields.getByName("los_am") } catch (err) { return false }

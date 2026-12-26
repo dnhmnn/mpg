@@ -32,7 +32,7 @@ export function PlatzWahl({ t, wert, onChange, ohne, fuer = 0, halten }: { t: Ta
           <div className="bv-segmente">{b.plaetze.map(x => <button key={x.id} type="button" className="bv-seg" aria-pressed={wert === x.id} onClick={() => onChange(x.id)}>{x.name}{x.halt > 0 && !(halten && x.halt === fuer) && <small>{x.halt === fuer ? 'freigehalten' : `für Nr. ${x.halt} freigehalten`}</small>}</button>)}</div>
         </div>
       ))}
-      {!frei.length && t.zahlen.plaetze > 0 && <p>Gerade ist kein Platz frei.</p>}
+      {!frei.length && t.zahlen.plaetze > 0 && <p>Derzeit ist kein Platz frei.</p>}
     </div>
   )
 }

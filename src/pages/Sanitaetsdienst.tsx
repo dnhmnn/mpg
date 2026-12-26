@@ -1,11 +1,11 @@
 // Sanitätsdienst (/sanitaetsdienst): Dienste mit Behandlungsstellen und Dienstliste, Einrichten mit Standorten und
-// „Ziele und Takte“ (P6), Tafel, Aufnahme und Patient (P7). Plan: docs/entwuerfe/sanitaetsdienst/plan.md. Nur mit dem Modul
+// „Zielzeiten und Intervalle“ (P6), Tafel, Aufnahme und Patient (P7). Plan: docs/entwuerfe/sanitaetsdienst/plan.md. Nur mit dem Modul
 // „Sanitätsdienst“, das ausdrücklich gebucht sein muss (src/lib/freigabe.ts).
 // - Alle Daten kommen über /api/responda/sanitaet/* (sanitaet/api.ts), nie über die Sammlungen. Der Server entscheidet
 //   bei jeder Anfrage selbst, was jemand darf; die Seiten zeigen nur, was er dazu sagt.
 // - Die Stufe setzt immer ein Mensch, Zielzeiten gibt Responda nicht vor, Responda alarmiert nie.
 // Seiten in der Adresse: ?seite=dienst&id=<Einsatz>, eintragen&id, eintrag&id&e=<Eintrag>, eroeffnen&id,
-// stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p), draussen&s (Notfall draußen),
+// stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p), draussen&s (Außeneinsatz),
 // auswertung&id(&s), jahr&jahr (Nachbereitung, auswertung.tsx), nachtrag&s (vom Papier), papier&s, wartet (noch auf dem Gerät, geraet.ts), bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f(&v=<Verbleib>). Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
 // Bildschirm (gekoppeltes Gerät, ohne Anmeldung): /sanitaetsdienst/bildschirm.
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'

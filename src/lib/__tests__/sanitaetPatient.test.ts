@@ -241,15 +241,15 @@ describe('Außeneinsatz', () => {
   it('der nächste Tipp und die vier Zeiten', () => {
     const s = (x: Partial<SanFall>) => P.naechsterSchritt(voll(weg(x)))
     expect([s({}), s({ patient_am: um(14, 35) }), s({ unterwegs_am: um(14, 45) }), P.naechsterSchritt(voll(weg({ stand: 'wartet', angekommen_am: um(14, 50) })))]).toEqual(['patient', 'unterwegs', 'angekommen', ''])
-    expect(P.wegZeilen(voll(weg({ patient_am: um(14, 35) }))).map(x => [x.name, x.um])).toEqual([['Ausgerückt', '14:30'], ['Beim Patienten', '14:35'], ['Unterwegs', ''], ['Eingetroffen', '']])
+    expect(P.wegZeilen(voll(weg({ patient_am: um(14, 35) }))).map(x => [x.name, x.um])).toEqual([['Ausgerückt', '14:30'], ['Beim Patienten', '14:35'], ['Transportbeginn', ''], ['Eingetroffen', '']])
   })
   it('Verlauf ohne Lücke, das Neueste oben, in Abschnitten', () => {
     const f = voll(weg({ stand: 'beendet', patient_am: um(14, 35), unterwegs_am: um(14, 45), angekommen_am: um(14, 50), beendet_am: um(14, 58), verbleib: 'rettungsdienst' }))
-    const v = [VL('beginn_draussen', B(T, 14, 30), { nach: 'Ausgerückt', text: 'Bühne 2' }), VL('weg', B(T, 14, 35), { nach: 'Beim Patienten' }), VL('weg', B(T, 14, 45), { nach: 'Unterwegs' }), VL('freihalten', B(T, 14, 46), { nach: 'Liege 1' }),
+    const v = [VL('beginn_draussen', B(T, 14, 30), { nach: 'Ausgerückt', text: 'Bühne 2' }), VL('weg', B(T, 14, 35), { nach: 'Beim Patienten' }), VL('weg', B(T, 14, 45), { nach: 'Transportbeginn' }), VL('freihalten', B(T, 14, 46), { nach: 'Liege 1' }),
       VL('angekommen', B(T, 14, 50), { nach: 'Liege 1' }), VL('notiz', B(T, 14, 52), { text: 'ruhig' }), VL('beendet', B(T, 14, 58), { nach: 'An den Rettungsdienst übergeben' })]
     expect(P.verlaufGruppen(f, v).map(g => [g.titel, g.zeilen.map(P.fallVerlaufText)])).toEqual([
       ['Übergabe', ['Beendet: An den Rettungsdienst übergeben']], ['In der Behandlungsstelle', ['ruhig', 'Eingetroffen, Liege 1']],
-      ['Außeneinsatz', ['Liege 1 freigehalten', 'Unterwegs', 'Beim Patienten', 'Außeneinsatz, Bühne 2, Trupp ausgerückt']],
+      ['Außeneinsatz', ['Liege 1 freigehalten', 'Transportbeginn', 'Beim Patienten', 'Außeneinsatz, Bühne 2, Trupp ausgerückt']],
     ])
     expect(P.verlaufGruppen(voll(fall()), [VL('aufnahme', JETZT)]).map(g => g.titel)).toEqual([''])
   })

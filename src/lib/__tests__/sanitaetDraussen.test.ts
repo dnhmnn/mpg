@@ -1,4 +1,4 @@
-// Notfall draußen (src/lib/sanitaet/draussen.ts, weg.ts). Erfundene Daten: Stadtfest Musterstadt, UHS Marktplatz und
+// Außeneinsatz (src/lib/sanitaet/draussen.ts, weg.ts). Erfundene Daten: Stadtfest Musterstadt, UHS Marktplatz und
 // UHS Festwiese. Zeiten in deutscher Zeit; U('21:14') ist eine Uhrzeit am Tag des Dienstes.
 import { describe, expect, it } from 'vitest'
 import { berlinZuUtc, MINUTE, pbZeit, STUNDE, uhrzeitBerlin, zeitMs } from '../einsatzdoku/zeit'

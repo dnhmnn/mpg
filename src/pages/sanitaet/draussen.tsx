@@ -1,5 +1,5 @@
-// Notfall draußen (Owner, 26.12.2026): Mit einem Tipp beginnt das Protokoll, bevor der Patient in der Behandlungsstelle
-// ist. Danach je Schritt ein großer Knopf (Beim Patienten, Unterwegs, Angekommen), dazu Ort, Trupp, freigehaltener Platz
+// Außeneinsatz (Owner, 26.12.2026): Mit einem Tipp beginnt das Protokoll, bevor der Patient in der Behandlungsstelle
+// ist. Danach je Schritt ein großer Knopf (Ankunft beim Patienten, Transportbeginn, Eingetroffen), dazu Ort, Trupp, freigehaltener Platz
 // und eine andere Behandlungsstelle. Responda ruft niemanden; Funk und Telefon bleiben, wie sie sind.
 import { useState } from 'react'
 import { newId } from '../../lib/ids'
@@ -34,7 +34,7 @@ function OrtWahl({ orte, ort, genau, onChange }: { orte: string[]; ort: string; 
 /** Wer geht: aus der Dienstliste, man selbst zuerst. bisher: steht im Trupp, auch wenn nicht mehr im Dienst */
 function TruppWahl({ dienst, ich, wahl, bisher = [], onChange }: { dienst: VorOrt['dienst']; ich: string; wahl: string[]; bisher?: VorOrt['dienst']; onChange: (ids: string[]) => void }) {
   const alle = [...dienst, ...bisher.filter(b => !dienst.some(d => d.id === b.id))].sort((a, b) => Number(b.id === ich) - Number(a.id === ich) || a.name.localeCompare(b.name, 'de'))
-  if (!alle.length) return <div className="bv-notiz"><p>Ohne Netz ist die Dienstliste gerade nicht da. Der Trupp lässt sich später eintragen.</p></div>
+  if (!alle.length) return <div className="bv-notiz"><p>Ohne Netz ist die Dienstliste nicht verfügbar. Der Trupp lässt sich später eintragen.</p></div>
   return (
     <div className="sd-wahl dr-eng"><div className="bv-segmente" role="group" aria-label="Trupp">
       {alle.map(x => {
@@ -86,7 +86,7 @@ function Beginnen({ stelleId, wer, zurueck, ersetze, melden, g, d, alt }: SdProp
       {alt && <TafelAlt d={d} alt={alt} g={g} />}
       <section className="eza-auf" aria-label="Beginnen">
         <div className="eza-kicker">Protokollbeginn mit Zeitstempel</div>
-        <h2 className="eza-auf-titel klein">{alt ? 'Die Uhrzeit wird sofort erfasst, die Nummer folgt mit der Übertragung' : 'Nummer und Uhrzeit werden automatisch vergeben'}</h2>
+        <h2 className="eza-auf-titel klein">{alt ? 'Die Uhrzeit wird sofort erfasst, die Nummer folgt mit der Übertragung' : 'Nummer und Uhrzeit werden automatisch erfasst'}</h2>
         <div className="dr-lang">
           <button type="button" className="eza-vor dr-gross" disabled={!!laeuft} onClick={() => { void los('los') }}>{laeuft === 'los' ? 'Beginnt…' : 'Trupp rückt aus'}</button>
           <button type="button" className="eza-klein" disabled={!!laeuft} onClick={() => { void los('patient') }}>{laeuft === 'patient' ? 'Beginnt…' : 'Bereits beim Patienten'}</button>
@@ -110,7 +110,7 @@ export function Zeiten({ f, jetzt, tu, laeuft, darf, melden }: { f: FallVoll; je
   const [auf, setAuf] = useState<WegId | ''>('')
   const [um, setUm] = useState('')
   const zeilen = wegZeilen(f), z = zeilen.find(x => x.id === auf)
-  // „Angekommen“ gibt es erst nach dem Tipp: Er macht aus draußen „hier“
+  // „Eingetroffen“ gibt es erst nach dem Tipp: Er macht aus draußen „hier“
   const geht = (x: { id: WegId; um: string }) => darf && (x.id !== 'angekommen' || !!x.um)
   const speichern = async (neu: string) => {
     const t = neu ? ankunftPb(neu, jetzt) : ''

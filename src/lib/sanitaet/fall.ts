@@ -205,7 +205,7 @@ export function standAendern(f: SanFall, neu: unknown, wer: Wer, jetzt: number):
   if (!istAnwesend(f)) return nichtDa(f)
   const stand = neu as Stand
   if (ANWESEND.indexOf(stand) < 0) return nein('stand', 'Bitte einen Status wählen. Beendet wird über den Verbleib.')
-  if (stand === f.stand) return nein('gleich', 'Daran ändert sich nichts.')
+  if (stand === f.stand) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   const fall: Partial<SanFall> = { stand }
   if (stand === 'wartet') fall.behandlung_ab = ''
   else if (stand !== 'transport' && zeitMs(f.behandlung_ab) === null) fall.behandlung_ab = pbZeit(jetzt)
@@ -218,7 +218,7 @@ export function verlegen(f: SanFall, platzId: unknown, plaetze: Platz[], faelle:
   if (!istAnwesend(f)) return nichtDa(f)
   const p = platzPruefen(platzId, f.id, plaetze, faelle.filter(x => x.stelle_id === f.stelle_id))
   if (p.ok === false) return p
-  if (p.setzen.platz_id === txt(f.platz_id)) return nein('gleich', 'Daran ändert sich nichts.')
+  if (p.setzen.platz_id === txt(f.platz_id)) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   const name = (id: string) => { const x = plaetze.find(y => y.id === id); return x ? x.name : 'ohne Platz' }
   return { ok: true, setzen: { fall: { ...p.setzen, ...(p.setzen.platz_id && txt(f.halt_platz_id) ? { halt_platz_id: '' } : {}) }, verlauf: eintrag('platz', jetzt, wer, { von: name(txt(f.platz_id)), nach: name(p.setzen.platz_id) }) } }
 }
@@ -227,7 +227,7 @@ export function verlegen(f: SanFall, platzId: unknown, plaetze: Platz[], faelle:
 export function zustaendigSetzen(f: SanFall, ziel: Wer | null, wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
-  if (txt(f.zustaendig) === (ziel ? ziel.id : '')) return nein('gleich', 'Daran ändert sich nichts.')
+  if (txt(f.zustaendig) === (ziel ? ziel.id : '')) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   const name = ziel ? einzeilig(ziel.name).slice(0, LAENGEN.PERSON_NAME) : ''
   return {
     ok: true,
@@ -240,7 +240,7 @@ export function abschlussUebernehmen(f: SanFall, z: Zugang, wer: Wer, jetzt: num
   const zu = offen(f)
   if (zu) return zu
   if (!z.abschliessen || !(z.arbeiten || z.aufsicht)) return nein('recht', 'Übernehmen kann, wer im Dienst steht, dazu Leitung und ärztliche Leitung.')
-  if (f.abschluss_durch === wer.id) return nein('gleich', 'Daran ändert sich nichts.')
+  if (f.abschluss_durch === wer.id) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   return { ok: true, setzen: { fall: { abschluss_durch: wer.id }, verlauf: eintrag('abschluss_uebernommen', jetzt, wer) } }
 }
 
@@ -263,7 +263,7 @@ export function angabenAendern(f: SanFall, body: Record<string, unknown>, wer: W
     fall[k] = neu
     if (felder.indexOf(FELD_NAMEN[k]) < 0) felder.push(FELD_NAMEN[k])
   }
-  if (!felder.length) return nein('gleich', 'Daran ändert sich nichts.')
+  if (!felder.length) return nein('gleich', 'Keine Änderung gegenüber dem bisherigen Stand.')
   return { ok: true, setzen: { fall: fall as Partial<SanFall>, verlauf: eintrag('angaben', a.setzen.am, wer, { text: felder.join(', '), ...(a.setzen.nachgetragen ? { nachgetragen: true } : {}) }) } }
 }
 

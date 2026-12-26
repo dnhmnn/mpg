@@ -79,7 +79,7 @@ export function useTun(melden: SdProps['melden'], danach?: () => void | Promise<
       const r = await san<T>('POST', pfad, body, kann ? ohne.current!.ms : undefined)
       if (r.ok === true) { if (ok) melden(ok) }
       else if (kann && r.grund === 'netz') return r
-      else melden(r.grund === 'netz' ? 'Keine Verbindung. Bitte ansehen, ob es angekommen ist, und sonst noch einmal versuchen.' : r.text, true)
+      else melden(r.grund === 'netz' ? 'Keine Verbindung. Bitte prüfen, ob die Änderung gespeichert ist, und andernfalls erneut versuchen.' : r.text, true)
       await danach?.()
       return r
     } finally {
@@ -114,7 +114,7 @@ export function useSchritt(melden: SdProps['melden'], g: Geraet, danach?: () => 
     // Liegt zu diesem Patienten schon etwas, reiht sich alles Weitere dahinter ein
     if (kann && (g.leitungWeg || g.wartetZu(fallId) || g.nochNichtDa(fallId))) { const r = sichern(); void g.uebertrage(); return r }
     if (!kann && !(await g.vorher(fallId))) {
-      const text = 'Das geht nur mit Netz: Zuerst müssen deine wartenden Eingaben zu diesem Patienten übertragen sein.'
+      const text = 'Nur mit Netz möglich: Zuerst müssen deine wartenden Eingaben zu diesem Patienten übertragen sein.'
       melden(text, true)
       return { ok: false, status: 0, grund: 'netz', text, d: {} }
     }
@@ -150,7 +150,7 @@ export function Stoerung({ f, nochmal }: { f: Fehler; nochmal: () => void }) {
   // Ohne den Hook am Server kennt PocketBase den Weg nicht (404 ohne Grund)
   const fehlt = f.grund === 'nicht_eingerichtet' || (f.status === 404 && !f.grund)
   const titel = fehlt ? 'Noch nicht eingerichtet' : f.grund === 'netz' ? 'Keine Verbindung' : f.grund === 'modul' ? 'Nicht freigeschaltet' : 'Kein Zugang'
-  const text = fehlt ? 'Der Sanitätsdienst wird am Server gerade eingerichtet. Sobald er bereit ist, erscheint er hier von selbst.'
+  const text = fehlt ? 'Der Sanitätsdienst wird derzeit auf dem Server eingerichtet und erscheint danach automatisch.'
     : f.grund === 'netz' ? 'Die Angaben konnten nicht geladen werden.' : f.text
   return (
     <div className="bv-notiz" role="alert">

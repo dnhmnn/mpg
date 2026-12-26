@@ -57,7 +57,7 @@ FELDER = {
         datum("sichtung_davor"), datum("behandlung_ab"), text("zustaendig", False, 15), text("zustaendig_name"), text("abschluss_durch", False, 15),
         datum("beendet_am"), text("verbleib", False, 40), text("verbleib_an", False, 120), text("verbleib_text", False, 1000),
         datum("storniert_am"), text("storno_grund"), datum("ueberfuehrt_am"), text("protokoll_id", False, 15), zahl_("version"),
-        # Notfall draußen: Zeiten des Weges, Ort, Trupp, freigehaltener Platz
+        # Außeneinsatz: Zeiten des Weges, Ort, Trupp, freigehaltener Platz
         datum("los_am"), datum("patient_am"), datum("unterwegs_am"), datum("angekommen_am"), text("ort", False, 40), text("ort_genau", False, 120), jsonfeld("trupp", 10000),
         text("halt_platz_id", False, 15),
     ],

@@ -38,7 +38,7 @@ export async function liegendeSenden(g: Geraet, o: LiegendOptionen): Promise<voi
       s.beiseite()
       if (z.phase === 'bereit' && z.konflikte.length > 0) { echt.schreiben(alt); klaeren.push({ fall_id, nummer: z.kopf?.nummer || nummer, stand: alt.stand, text: STREIT }) }
       // Abgeschlossen oder kein Zugang mehr: Der Entwurf bleibt, das Protokoll zeigt beim Öffnen, was fehlt
-      else if (z.phase === 'zu') { echt.schreiben(alt); klaeren.push({ fall_id, nummer: z.kopf?.nummer || nummer, stand: alt.stand, text: `${z.text} Was du ohne Netz geschrieben hast, steht noch auf diesem Gerät.` }) }
+      else if (z.phase === 'zu') { echt.schreiben(alt); klaeren.push({ fall_id, nummer: z.kopf?.nummer || nummer, stand: alt.stand, text: `${z.text} Ohne Netz erfasste Angaben sind noch auf diesem Gerät gespeichert.` }) }
       else if (z.sync === 'netz') return
     }
     g.protokolleSetzen(klaeren)

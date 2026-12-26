@@ -32,7 +32,7 @@ export const GRENZEN = {
   /** Längste Dauer einer Stelle überhaupt (Führung, Leitung) */
   STELLE_MAX_TAGE: 7,
   HINWEIS_ENDE_MIN: 30,
-  /** „Angekommen um …“ höchstens so weit zurück */
+  /** „Ankunft um …“ höchstens so weit zurück */
   ANKUNFT_RUECK_H: 3,
   /** Uhr eines Geräts darf so viel vorgehen */
   UHR_VOR_MIN: 2,
@@ -50,7 +50,7 @@ export const GRENZEN = {
   ZUGRIFFE_TAGE: 365,
   PLAETZE_MAX: 80,
   BEREICHE_MAX: 12,
-  /** Orte je Standort für „Notfall draußen“ und Personen in einem Trupp */
+  /** Orte je Standort für Außeneinsatz und Personen in einem Trupp */
   ORTE_MAX: 40,
   TRUPP_MAX: 8,
   ALTER_JAHRE_MAX: 130,
@@ -214,7 +214,7 @@ export interface SanFall {
   /** Protokoll in patients angelegt */
   ueberfuehrt_am?: string
   protokoll_id?: string
-  // Notfall draußen (draussen.ts): vier Zeiten des Weges, Ort, Trupp und der freigehaltene Platz (nur ein Vermerk)
+  // Außeneinsatz (draussen.ts): vier Zeiten des Weges, Ort, Trupp und der freigehaltene Platz (nur ein Vermerk)
   los_am?: string
   patient_am?: string
   unterwegs_am?: string

@@ -1,4 +1,4 @@
-// „Viele zugleich“ (Owner, F12): Ab einer Zahl, die die Organisation festlegt, zeigen Tafel und Bildschirm ein ruhiges
+// „Hohes Patientenaufkommen“ (Owner, F12): Ab einer Zahl, die die Organisation festlegt, zeigen Tafel und Bildschirm ein ruhiges
 // Band, und die Aufnahme fragt nur Kennzeichen und Platz. Reines Zählen; Responda übernimmt keine Sichtung, bildet keine
 // Kategorien und alarmiert nicht.
 

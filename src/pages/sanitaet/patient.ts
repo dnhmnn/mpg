@@ -22,7 +22,7 @@ export interface TafelAntwort {
   geraet?: { werte: SanWerte; faelle: FallRoh[] } | null
   vor_ort?: VorOrt | null
 }
-/** Für „Notfall draußen“: die Orte des Standorts und wer gerade im Dienst steht */
+/** Für Außeneinsatz: die Orte des Standorts und wer gerade im Dienst steht */
 export interface VorOrt { orte: string[]; dienst: { id: string; name: string }[] }
 export interface AndereStelle { id: string; name: string; plaetze: number; frei: number }
 export type FallVoll = FallAnsicht

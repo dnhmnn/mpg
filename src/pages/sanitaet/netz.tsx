@@ -71,7 +71,7 @@ export function WartetSeite({ g, orgName, zurueck, oeffne, geheZu }: SdProps) {
   return (
     <Seite titel="Noch auf dem Gerät" unter={orgName} zurueck={zurueck}>
       {g.anmelden && <p className="sd-band" role="alert"><b>Bitte neu anmelden.</b> Deine Anmeldung ist abgelaufen. Die Eingaben bleiben gespeichert und werden danach übertragen.</p>}
-      {!l.length && !g.protokolle.length && <div className="bv-notiz"><b>Alles übertragen</b><p>Auf diesem Gerät wartet nichts.</p></div>}
+      {!l.length && !g.protokolle.length && <div className="bv-notiz"><b>Alles übertragen</b><p>Keine ausstehenden Eingaben auf diesem Gerät.</p></div>}
       {(offene.length > 0 || g.protokolle.length > 0) && <><AbKopf titel="Rückmeldung erforderlich" zahl={offene.length + g.protokolle.length} /><div className="sd-reihe sd-warte">
         {offene.map(zeile)}
         {g.protokolle.map(x => (

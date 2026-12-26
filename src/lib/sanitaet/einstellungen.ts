@@ -1,4 +1,4 @@
-// „Ziele und Takte“ einer Organisation. Responda gibt keine Zahlen vor (Owner, F13): Alle Felder sind leer, bis die
+// „Zielzeiten und Intervalle“ einer Organisation. Responda gibt keine Zahlen vor (Owner, F13): Alle Felder sind leer, bis die
 // ärztliche Leitung sie einträgt und bestätigt; ohne Bestätigung lässt sich keine Stelle eröffnen.
 //
 // Gespeichert werden zwei Stände: `gueltig` (bestätigt, damit rechnen alle Stellen) und `entwurf` (angefangen). Wer im

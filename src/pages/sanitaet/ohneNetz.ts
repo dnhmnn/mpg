@@ -3,7 +3,7 @@
 //
 // - Ohne Netz gehen nur Schritte, die niemandem etwas wegnehmen: aufnehmen, einschätzen, nachsehen, notieren, beenden und
 //   Angaben. Platz, Stand, Übergabe und Abschluss brauchen Netz: Zwei Geräte würden sonst denselben Platz vergeben.
-// - Notfall draußen: Beginnen, alle vier Zeiten, Ort und Trupp gehen ohne Netz, denn draußen ist es oft am schlechtesten.
+// - Außeneinsatz: Beginnen, alle vier Zeiten, Ort und Trupp gehen ohne Netz, denn draußen ist es oft am schlechtesten.
 //   Freihalten, der Platz bei der Ankunft und eine andere Behandlungsstelle brauchen Netz.
 // - Gerechnet wird mit demselben Rechenkern wie am Server (src/lib/sanitaet), auf einem Stand ohne Namen.
 // - Beenden und Angaben tragen die Fassung des Falls. Hat ihn inzwischen jemand anderes geändert, entscheidet ein Mensch.
@@ -30,7 +30,7 @@ export const FRIST_MS = GRENZEN.NACHTRAG_H * STUNDE
 /** So lange zeigt das Gerät einen gespeicherten Stand der Tafel */
 export const STAND_FRIST_MS = 6 * STUNDE
 
-/** Ein Notfall draußen beginnt als „aufnehmen“ mit body.draussen: derselbe Weg am Server, dieselbe Nummer danach. */
+/** Ein Außeneinsatz beginnt als „aufnehmen“ mit body.draussen: derselbe Weg am Server, dieselbe Nummer danach. */
 export type Art = 'aufnehmen' | 'einschaetzen' | 'nachgesehen' | 'notiz' | 'beenden' | 'angaben' | 'weg' | 'angekommen' | 'zeit-berichtigen' | 'ort-trupp'
 /** Schritte am Patienten, die ohne Netz gehen (Aufnehmen hat seinen eigenen Weg) */
 export const OHNE_NETZ: readonly string[] = ['einschaetzen', 'nachgesehen', 'notiz', 'beenden', 'angaben', 'weg', 'angekommen', 'zeit-berichtigen', 'ort-trupp']

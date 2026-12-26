@@ -1,6 +1,6 @@
 // Bildschirme einer Behandlungsstelle koppeln und trennen (Leitung der Stelle, Führung, Leitung). Der Code gilt einmal
 // und 10 Minuten; das Gerät bekommt dafür einen eigenen Schlüssel und sieht nur die Tafel dieser Stelle. Dazu das Feld
-// für die PIN vor dem Namen, das unter „Ziele und Takte“ steht (gilt für die ganze Organisation).
+// für die PIN vor dem Namen, das unter „Zielzeiten und Intervalle“ steht (gilt für die ganze Organisation).
 import { useEffect, useState } from 'react'
 import { zeitMs } from '../../lib/einsatzdoku/zeit'
 import { GRENZEN, LAENGEN } from '../../lib/sanitaet/typen'
@@ -33,7 +33,7 @@ export function BildschirmeSeite(p: SdProps & { stelleId: string }) {
     if (r?.ok === true) setCode(r.d)
   }
   const trennen = (b: Bildschirm) => {
-    if (b.status === 'gekoppelt' && !confirm(`„${b.name}“ trennen? Er zeigt dann nichts mehr.`)) return
+    if (b.status === 'gekoppelt' && !confirm(`„${b.name}“ trennen? Die Anzeige wird dann beendet.`)) return
     void tun(b.id, `${pfad}/bildschirm/trennen`, { bildschirm_id: b.id }, 'Bildschirm getrennt.')
     if (code?.bildschirm.id === b.id) setCode(null)
   }

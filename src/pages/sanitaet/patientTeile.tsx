@@ -91,7 +91,7 @@ export function StufenWahl({ wert, onChange, jetzt, abwaehlbar }: { wert: StufeI
         return (
           <button key={s.id} type="button" role="radio" aria-checked={an} className="sd-sw" style={{ ['--kante' as string]: s.farbe, ...(an ? { background: s.farbe, color: s.schrift } : {}) }}
             onClick={() => onChange(an && abwaehlbar ? '' : s.id)}>
-            <b>{s.wort}</b><i>{s.farbname}{jetzt === s.id ? ', gilt gerade' : ''}</i><span className="kr" aria-hidden="true">{an && <Icon n="haken" />}</span>
+            <b>{s.wort}</b><i>{s.farbname}{jetzt === s.id ? ', aktuell gültig' : ''}</i><span className="kr" aria-hidden="true">{an && <Icon n="haken" />}</span>
           </button>
         )
       })}

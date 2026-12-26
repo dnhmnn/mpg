@@ -3589,23 +3589,24 @@ löscht keinen echten Einsatz und keinen fremden, Supervisor löscht samt ausgef
 
 ## Sanitätsdienst: Sammlungen und Routen
 
-Stand 26.12.2026 (`docs/entwuerfe/sanitaetsdienst/plan.md`, 7.2 und 7.7). Vor dem ersten echten Dienst müssen P5 bis P8
+Stand 26.12.2026 (`docs/entwuerfe/sanitaetsdienst/plan.md`, 7.2, 7.7 und 7.8). Vor dem ersten echten Dienst müssen P5 bis P8
 fertig, die Medizinprodukte-Frage fachkundig geklärt und Zahlen und Texte von der ärztlichen Leitung bestätigt sein.
 
-Neun Sammlungen `sanitaet_*`, alle vom Typ **Base**, **alle API-Regeln gesperrt** (Schloss, `null`). Gelesen und
+Zehn Sammlungen `sanitaet_*`, alle vom Typ **Base**, **alle API-Regeln gesperrt** (Schloss, `null`). Gelesen und
 geschrieben wird nur über die Routen `/api/responda/sanitaet/*`; jede Anfrage rechnet den Zugang neu. Der Hook lehnt
 Anlegen, Ändern und Löschen über die API ab, auch als Superuser, und lässt keine Regel öffnen.
 
 | Sammlung | Inhalt | Wie lange |
 |---|---|---|
-| `sanitaet_einstellungen` | Ziele und Takte (gültiger Stand und Entwurf), PIN des Bildschirms als Hash | bleibt |
-| `sanitaet_standorte` | Vorlagen der Plätze, dazu die Orte draußen (`orte`); archivieren statt löschen | bleibt |
+| `sanitaet_einstellungen` | Zielzeiten und Intervalle (gültiger Stand und Entwurf), PIN des Bildschirms als Hash | bleibt |
+| `sanitaet_standorte` | Vorlagen der Plätze, dazu die Einsatzorte für Außeneinsätze (`orte`); archivieren statt löschen | bleibt |
 | `sanitaet_stellen` | Behandlungsstelle eines Einsatzes | bleibt; ohne Einsatz und Fälle ein Jahr |
 | `sanitaet_dienstliste` | Wer im Dienst steht (Zugang zu Patienten) | ein Jahr |
 | `sanitaet_faelle`, `sanitaet_dokus`, Verlauf je Fall | Patienten während des Dienstes | 30 Tage nach dem Protokoll oder Storno |
 | `sanitaet_verlauf` (ohne Fall) | Stelle, Dienstliste, Bildschirm; unveränderlich | ein Jahr |
 | `sanitaet_zugriffe` | Wer einen Fall geöffnet oder einen Namen aufgedeckt hat; unveränderlich | ein Jahr |
 | `sanitaet_bildschirme` | Gekoppelte Bildschirme; Code und Schlüssel nur als Hash | ein Jahr |
+| `sanitaet_auswertungen` | Zahlen je beendeter Behandlungsstelle, anonym (unter 5 Patienten nur die Gesamtzahl); unveränderlich | bleibt |
 
 Das Protokoll entsteht beim Abschluss in `patients`, spätestens 24 h nach dem Ende des Dienstes durch den Takt
 (`sanitaet_takt`, alle 10 Minuten; dann ohne Unterschrift, Vermerk „nicht abgeschlossen“). `payload.sanitaetsdienst`
@@ -3632,12 +3633,12 @@ PocketBase darf nicht mit `--dev` laufen: Dann schreibt es jede Datenbankanweisu
 
 ### Nachgereichte Einträge (P8, ohne Netz)
 
-Aufnehmen, Einschätzen, Nachgesehen, Notiz, Angaben, die Schritte draußen und Beenden nehmen die Uhrzeit der Eingabe an (`am`, höchstens 24 h zurück, nie
+Aufnahme, Ersteinschätzung, Kontrolle, Notiz, Angaben, die Schritte im Außeneinsatz und Beenden nehmen die Uhrzeit der Eingabe an (`am`, höchstens 24 h zurück, nie
 in der Zukunft); im Verlauf steht „nachgetragen“. Sie gelten auch, wenn die Person inzwischen ausgetragen ist, solange sie
 zu dieser Uhrzeit im Dienst stand; nach entzogenem Zugang nie. Jeder Vorgang zählt über seine Kennung einmal, und die Antwort nennt mit
 `vorher` die Fassung davor. Auf dem Gerät liegt alles verschlüsselt, der Tafel-Stand höchstens 6 h, Einträge höchstens 24 h.
 
-### Notfall draußen (26.12.2026, Fassung 2 der Sammlungen)
+### Außeneinsatz (26.12.2026, Fassung 2 der Sammlungen)
 
 `sanitaet_faelle` hat dazu den Stand `draussen` und die Felder `los_am`, `patient_am`, `unterwegs_am`, `angekommen_am`, `ort`,
 `ort_genau`, `trupp`, `halt_platz_id`. Schritte unter `faelle/{id}/`: `weg`, `angekommen`, `freihalten` (ohne Fassung, ändern
@@ -3645,6 +3646,21 @@ sie aber), `zeit-berichtigen`, `ort-trupp`, `stelle` (mit Fassung). Begonnen wir
 (`los` oder `patient`). Der Trupp kommt aus der Dienstliste, der Server setzt die Namen. `freihalten` sperrt nichts.
 Die Fallnummer ist jetzt je Einsatz eindeutig (Index `idx_san_faelle_nr_einsatz`), nicht mehr je Stelle.
 `sanitaet-einrichten.py anwenden` ergänzt Felder und Auswahlwerte und nimmt nie etwas weg.
+
+### Nachbereitung (26.12.2026, Fassung 3 der Sammlungen)
+
+| Route | Wer | Was |
+|---|---|---|
+| `GET nachbereitung`, `GET einsatz/{id}/nachbereitung` | Führung, ärztliche Leitung, Leitung | offene Protokolle, für die Führung auch Einsatzzeiten |
+| `GET einsatz/{id}/auswertung`, `GET auswertungen/{jahr}` | dieselben | Zahlen je Behandlungsstelle |
+| `GET meine-zeiten` | jede Person nur für sich | Zeiten aus der Dienstliste beendeter Dienste als Vorschlag |
+
+`sanitaet_auswertungen` schreibt nur der Server: sobald die Stelle beendet und jeder Fall Protokoll oder storniert ist, spätestens vor
+dem Löschen der Arbeitsdaten; je Stelle genau einmal. Einsatzzeiten trägt der Server nie selbst ein.
+
+Schreibende Schritte holen sich die Schreibsperre von SQLite zuerst: Schrieb ein anderer Hook
+zwischen dem Lesen und dem Schreiben einer Transaktion, gab SQLite nach 7 s mit „database is locked“ auf; so scheiterte eine
+Aufnahme.
 
 ### Was der Hook an anderen Stellen sperrt
 
@@ -3657,7 +3673,7 @@ Die Fallnummer ist jetzt je Einsatz eindeutig (Index `idx_san_faelle_nr_einsatz`
 ### Geprüft
 
 `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` richtet ein leeres PocketBase ein und geht einen
-Dienst mit erfundenen Daten durch: 300 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
+Dienst mit erfundenen Daten durch: 346 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
 Darin: ohne Zugang, angefragt, abgelehnt, ausgetragen, entzogen, fremde Organisation, Modul aus, Probealarm; Nachlauf;
 zwei Geräte auf einen Platz; veralteter Stand bei Fall, Plätzen und Doku; dreimal Abschließen, ein Protokoll; Übernahme nach
 24 h; Nachtragen nach dem Abschluss (wer mitgeschrieben hat, sonst niemand; vier im selben Augenblick, genau einer; nicht

@@ -253,12 +253,12 @@ describe('Nachbereitung: Texte der Seiten', () => {
   })
   it('Wartezeit sagt, was fehlt', () => {
     const w = (o: object) => wartezeitText({ stufe: 'gelb', n: 6, gemessen: 6, schnitt: 11, ziel: 30, im_ziel: 5, ...o })
-    expect(w({})).toBe('Mittlere Wartezeit 11 min, Zielzeit (30 min) bei 5 von 6 eingehalten')
-    expect(w({ gemessen: 4, im_ziel: 4 })).toBe('Mittlere Wartezeit 11 min, Zielzeit (30 min) bei 4 von 4 eingehalten, bei 2 kein Behandlungsbeginn dokumentiert')
+    expect(w({})).toBe('Mittlere Wartezeit 11 min\nZielzeit (30 min) bei 5 von 6 eingehalten')
+    expect(w({ gemessen: 4, im_ziel: 4 })).toBe('Mittlere Wartezeit 11 min\nZielzeit (30 min) bei 4 von 4 eingehalten\nBehandlungsbeginn bei 2 nicht dokumentiert')
     expect(w({ gemessen: 2, schnitt: null, ziel: null, im_ziel: null })).toBe('Wartezeit wird ab 3 Patienten ausgewiesen')
     expect(w({ gemessen: 0, schnitt: null })).toBe('Behandlungsbeginn nicht dokumentiert')
     expect(w({ schnitt: 0, ziel: null, im_ziel: null })).toBe('Mittlere Wartezeit unter 1 min')
-    expect(w({ stufe: 'rot', ziel: 0, im_ziel: 6, schnitt: 0 })).toBe('Mittlere Wartezeit unter 1 min, Zielzeit (sofort) bei 6 von 6 eingehalten')
+    expect(w({ stufe: 'rot', ziel: 0, im_ziel: 6, schnitt: 0 })).toBe('Mittlere Wartezeit unter 1 min\nZielzeit (sofort) bei 6 von 6 eingehalten')
   })
   it('Weitere Kennzahlen nennen fehlende Angaben', () => {
     expect(ausserdem({ ...Z0, draussen: 2, unter18: 1, ohne_alter: 3 })).toEqual([

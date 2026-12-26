@@ -102,7 +102,7 @@ routerAdd("GET", "/api/responda/sanitaet/stand", (e) => require(`${__hooks}/sani
 routerAdd("POST", "/api/responda/sanitaet/takt", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "takt", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
 // GET uebersicht: laufende Dienste, eigene offene Protokolle, was die Person darf
 routerAdd("GET", "/api/responda/sanitaet/uebersicht", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "uebersicht", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
-// GET einstellungen: Ziele und Takte (Leitung, ärztliche Leitung, Führung)
+// GET einstellungen: Zielzeiten und Intervalle (Leitung, ärztliche Leitung, Führung)
 routerAdd("GET", "/api/responda/sanitaet/einstellungen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "einstellungen", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
 // POST einstellungen: { werte, bestaetigen, version }
 routerAdd("POST", "/api/responda/sanitaet/einstellungen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "einstellungen-speichern", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
@@ -180,7 +180,7 @@ routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/beenden", (e) => require(`
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/beenden-zurueck", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "beenden-zurueck"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/uebernehmen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "uebernehmen"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/stornieren", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "stornieren"))
-// Notfall draußen: Zeiten des Weges, Ankunft, freigehaltener Platz, Ort und Trupp, andere Behandlungsstelle
+// Außeneinsatz: Zeiten des Weges, Ankunft, freigehaltener Platz, Ort und Trupp, andere Behandlungsstelle
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/weg", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "weg"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/angekommen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "angekommen"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/freihalten", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "freihalten"))

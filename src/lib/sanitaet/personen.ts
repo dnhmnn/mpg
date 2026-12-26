@@ -56,7 +56,7 @@ export function modulGebucht(org: unknown): boolean {
   return [MODUL_ID, ...MODUL_BRAUCHT].every(m => gebucht.indexOf(m) >= 0)
 }
 
-/** Ziele und Takte eintragen und bestätigen: Leitung und ärztliche Leitung. */
+/** Zielzeiten und Intervalle eintragen und bestätigen: Leitung und ärztliche Leitung. */
 export function darfZiele(p: Person | null): boolean {
   return !!p && (p.leitung || p.aerztlich)
 }

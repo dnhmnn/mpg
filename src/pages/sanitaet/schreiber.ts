@@ -423,7 +423,7 @@ export class FallSchreiber {
       const z = this.zustand
       if (z.phase !== 'bereit') return
       if (this.offen || this.unterwegs) {
-        this.setze({ meldung: z.sync === 'netz' ? 'Ohne Netz lässt sich das Protokoll nicht abschließen. Deine Angaben sind auf dem Gerät gesichert.' : z.syncText || 'Es ist noch nicht alles gespeichert. Bitte noch einmal versuchen.' })
+        this.setze({ meldung: z.sync === 'netz' ? 'Ohne Netz lässt sich das Protokoll nicht abschließen. Deine Angaben sind auf dem Gerät gesichert.' : z.syncText || 'Es sind noch nicht alle Angaben gespeichert. Bitte erneut versuchen.' })
         return
       }
       if (z.konflikte.length > 0) { this.setze({ meldung: 'Erst die offenen Angaben oben klären, dann abschließen.' }); return }
@@ -438,7 +438,7 @@ export class FallSchreiber {
         this.setze({ phase: 'fertig', protokollId: r.d.protokoll_id, protokollOffen: true, verloren, signature: '' })
         return
       }
-      if (unklar(r)) { this.setze({ meldung: 'Keine Antwort vom Server. Bitte noch einmal abschließen: Es entsteht dabei kein zweites Protokoll.' }); return }
+      if (unklar(r)) { this.setze({ meldung: 'Keine Antwort vom Server. Bitte erneut abschließen: Es entsteht dabei kein zweites Protokoll.' }); return }
       this.abschluss = null
       if (r.grund === 'version') {
         const wer = String((r.d as { bearbeitet_von?: unknown }).bearbeitet_von ?? '')

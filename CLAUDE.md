@@ -439,20 +439,24 @@ npm run test:watch # beim Entwickeln
   oder Liste).
 - Sanitätsdienst (im Bau, Arbeitszweig `claude/sanitaetsdienst`, Plan `docs/entwuerfe/sanitaetsdienst/plan.md`):
   Rechenkern in `src/lib/sanitaet/`. `pb_hooks/sanitaet-regeln.js` entsteht daraus mit `npm run sanitaet-regeln`, nie von
-  Hand ändern. Server (P4): `pb_hooks/sanitaet.pb.js` und `sanitaet-server.js`, neun Sammlungen `sanitaet_*` mit gesperrten
+  Hand ändern. Server (P4): `pb_hooks/sanitaet.pb.js` und `sanitaet-server.js`, zehn Sammlungen `sanitaet_*` mit gesperrten
   Regeln, nur über `/api/responda/sanitaet/*`; einrichten mit `scripts/sanitaet-einrichten.py`; nach jeder Änderung daran
   `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` (echtes PocketBase, erfundene Daten). Formular am Fall
   (P5): `src/pages/sanitaet/` (`schreiber.ts` speichert, führt zusammen, hält Konflikte), Maske `Doku.tsx` mit `fall`;
   Pflicht im Dienst und „Kleine Hilfeleistung“ (Entwurf bis zur ärztlichen Leitung) in `src/katalog/dienst.ts`. App (P6):
   `/sanitaetsdienst` (`src/pages/Sanitaetsdienst.tsx`, `src/pages/sanitaet/`), Seiten über `?seite=`: Dienst mit
-  Dienstliste, Behandlungsstelle, Standorte, Ziele und Takte (P7: `tafel`, `platz`, `aufnahme`, `fall`, `angaben`, `beenden`,
+  Dienstliste, Behandlungsstelle, Standorte, Zielzeiten und Intervalle (P7: `tafel`, `platz`, `aufnahme`, `fall`, `angaben`, `beenden`,
   `bildschirme`; Rechnung `src/pages/sanitaet/patient.ts`); der große Bildschirm `/sanitaetsdienst/bildschirm` ist ein
   gekoppeltes Gerät ohne Anmeldung mit eigenem Schlüssel; jeder Schritt am Patienten geht über `useSchritt` (Fassung und
   Kennung). Ohne Netz (P8, plan.md 7.6): `geraet.ts` (Warteschlange 24 h, Tafel-Stand 6 h, im Tresor, je Person), reine
   Rechnung `ohneNetz.ts`; ohne Netz geht nur, was niemandem etwas wegnimmt (nie Platz, Stand, Übergabe, Abschluss), die
-  Nummer vergibt nur der Server; Papier `druck.ts`, `papier.tsx`. „Notfall draußen“ (Owner, 26.12.2026, plan.md 7.7): das
-  Protokoll beginnt beim Losgehen (`draussen.ts`, `weg.ts`, Seite `draussen.tsx`), Stand `draussen` ist nie „fällig“ und nicht
-  anwesend, Platz freihalten ist ein Vermerk und sperrt nichts, Nummern zählen je Einsatz; Responda ruft niemanden. Modul nur ausdrücklich buchbar und nur mit Einsätze und
+  Nummer vergibt nur der Server; Papier `druck.ts`, `papier.tsx`. „Außeneinsatz“ (Owner, 26.12.2026, plan.md 7.7): das
+  Protokoll beginnt beim Ausrücken (`draussen.ts`, `weg.ts`, Seite `draussen.tsx`), Stand `draussen` ist nie „fällig“ und nicht
+  anwesend, Platz freihalten ist ein Vermerk und sperrt nichts, Nummern zählen je Einsatz; Responda ruft niemanden. Nachbereitung (P9, plan.md 7.8):
+  anonyme Auswertung (`auswertung.ts`; unter 5 Patienten nur die Gesamtzahl, Wartezeiten ab 3; nur Führung, ärztliche Leitung,
+  Leitung), Einsatzzeiten aus der Dienstliste nur als Vorschlag. **Texte in Fachsprache wie bei der Ersteinschätzung nach
+  Manchester** (Owner, 26.12.2026, Wortliste plan.md 7.9: Ersteinschätzung, Dringlichkeitsstufe, Verlaufskontrolle, Verbleib,
+  Außeneinsatz; nichts Umgangssprachliches), Responda nennt sich aber nie „Manchester-Triage-System“. Modul nur ausdrücklich buchbar und nur mit Einsätze und
   Patienten (`nurAusdruecklich`, `braucht` in `src/lib/freigabe.ts`, gleich in `formular-regeln.js` und `push-regeln.js`).
   Daten nur über `san()` (`api.ts`), was jemand darf, sagt der Server. Arbeitsdaten
   gehen 30 Tage nach dem Protokoll, Nachweise nach einem Jahr (`docs/pocketbase-regeln.md`, „Sanitätsdienst“). Die Stufe setzt immer ein Mensch: nichts schlägt sie vor, belegt sie vor oder sortiert nach Messwerten;

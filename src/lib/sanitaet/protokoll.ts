@@ -34,7 +34,7 @@ export function dokuWertePruefen(roh: unknown): Setzen<FormularWerte> {
 export function signaturPruefen(roh: unknown): Setzen<{ signature: string }> {
   const s = txt(roh)
   if (s === '') return { ok: true, setzen: { signature: '' } }
-  if (!/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(s) || s.length > GRENZEN.SIGNATUR_ZEICHEN) return { ok: false, grund: 'signatur', fehler: 'Die Unterschrift ist nicht lesbar. Bitte noch einmal unterschreiben.' }
+  if (!/^data:image\/(png|jpeg|webp|svg\+xml)[;,]/.test(s) || s.length > GRENZEN.SIGNATUR_ZEICHEN) return { ok: false, grund: 'signatur', fehler: 'Die Unterschrift ist nicht lesbar. Bitte erneut unterschreiben.' }
   return { ok: true, setzen: { signature: s } }
 }
 

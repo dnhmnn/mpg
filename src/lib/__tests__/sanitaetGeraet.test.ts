@@ -398,7 +398,7 @@ describe('Außeneinsatz ohne Netz', () => {
   it('in Worten: was gerade auf das Netz wartet', () => {
     const e = (art: string, body = {}) => wasText({ art, body, lage: 'wartet' } as unknown as Eintrag)
     expect([e('aufnehmen', { draussen: 'los', ort: 'Bühne 2' }), e('weg', { zeit: 'unterwegs' }), e('angekommen'), e('ort-trupp'), e('zeit-berichtigen', { zeit: 'los', um: '' })])
-      .toEqual(['Außeneinsatz, Bühne 2', 'Unterwegs', 'Eingetroffen', 'Ort und Trupp geändert', 'Zeit berichtigt: Ausgerückt entfernt'])
+      .toEqual(['Außeneinsatz, Bühne 2', 'Transportbeginn', 'Eingetroffen', 'Ort und Trupp geändert', 'Zeit berichtigt: Ausgerückt entfernt'])
   })
 })
 

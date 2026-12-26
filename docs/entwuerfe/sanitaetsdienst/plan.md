@@ -216,7 +216,8 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band. Gebaut am 25.12.2026, siehe 7.5 |
 | P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen. Gebaut am 26.12.2026, siehe 7.6 |
 | Notfall draußen | Protokoll ab dem Losgehen, Zeiten des Weges, Ort und Trupp, Platz freihalten, andere Behandlungsstelle. Gebaut am 26.12.2026, siehe 7.7 |
-| P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
+| P9 Nachbereitung | Auswertung anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste. Gebaut am 26.12.2026, siehe 7.8 |
+| Fachbegriffe | Alle Texte des Sanitätsdienstes auf Fachsprache umgestellt. 26.12.2026, siehe 7.9; frühere Abschnitte dieses Plans nennen noch die alten Wörter |
 
 Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
 
@@ -396,6 +397,52 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
 - Geprüft: Prüffälle (`sanitaetDraussen.test.ts`, `sanitaetGeraet.test.ts`, `sanitaetPatient.test.ts`), Hook-Lauf auf drei
   Versionen, im Browser gegen PocketBase 0.23.4 der ganze Weg mit und ohne Netz, verlorene Antwort, großer Bildschirm von
   1920 px bis Telefon, 320 px, dunkle Darstellung. Am iPhone noch auszuprobieren.
+
+### 7.8 Nachbereitung (P9), gebaut am 26.12.2026
+
+- **Entscheidungen des Owners (26.12.2026):** unter 5 Patienten nur die Gesamtzahl; Wartezeiten je Stufe erst ab 3 Patienten;
+  die Auswertung sehen nur, wer Einsätze verwaltet, die ärztliche Leitung und die Leitung. Eingetragen wird niemand von selbst.
+- **Dienst nach dem Ende:** Karte „Nachbereitung“ mit offenen Protokollen (Nummer, zuständige Person, Frist) und
+  Einsatzzeiten zum Prüfen; auf der Startseite die Dienste der letzten 30 Tage.
+- **Auswertung** je Behandlungsstelle: Patientenaufkommen je Stunde, Dringlichkeitsstufen mit mittlerer Wartezeit und Zielzeit,
+  Verbleib (Verstorbene, Polizei und Sonstiges nur zusammen), Eintreffzeit der Außeneinsätze, höchste Belegung, Minderjährige.
+  Fehlt eine Angabe, steht das da. Nie ein Name, eine Nummer oder eine Zahl je Einsatzkraft. Dazu das Jahr mit Tabelle (CSV).
+- **Gespeichert** werden die Zahlen (`sanitaet_auswertungen`), sobald jeder Fall Protokoll oder storniert ist, spätestens bevor
+  die Arbeitsdaten nach 30 Tagen gelöscht werden. Davor rechnet der Server sie bei jedem Öffnen.
+- **Einsatzzeiten:** Wer im Dienst stand, bekommt in „Einsätze“ seine Zeit aus der Dienstliste vorgeschlagen („Zeit übernehmen“ oder
+  „Ändern“; mit Standortprüfung über das Formular). Die Führung sieht unter `?seite=zeiten&id=` übereinstimmende (bis 5 Minuten),
+  abweichende und ausstehende Zeiten und bestätigt die übereinstimmenden auf einmal, die eigene immer einzeln.
+- Überall gilt das wirkliche Ende der Behandlungsstelle, nicht das geplante.
+- Dabei gefunden und behoben: Unter Last brach eine Aufnahme mit „database is locked“ ab. Schreibende Schritte holen sich die
+  Schreibsperre jetzt zuerst und warten kurz.
+- Geprüft: `sanitaetNachbereitung.test.ts`, Hook-Lauf auf drei Versionen, im Browser gegen PocketBase 0.23.4 mit zwei Stellen,
+  kleinem Dienst, ohne Netz, doppeltem Tippen, Standortprüfung, laufendem Dienst und ohne Modul; 320 px, dunkel, breit. Am
+  iPhone noch anzusehen.
+
+### 7.9 Fachbegriffe (Owner, 26.12.2026)
+
+Owner: „das klingt finde ich nicht seriös“, gewünscht sind die Begriffe wie beim Manchester-Modell. Verbindlich für alle sichtbaren
+Texte des Sanitätsdienstes, auch auf Papier, Bildschirm und in Meldungen des Servers. Kennungen im Programm (`draussen`,
+`nachgesehen`, Routen, Felder) bleiben.
+
+| Begriff | Statt |
+|---|---|
+| Ersteinschätzung, Ersteinschätzung offen | Einschätzung, noch nicht eingeschätzt |
+| Dringlichkeitsstufe (Sofort, Sehr dringend, Dringend, Normal, Nicht dringend) | Stufe; das Wort „Stufe“ nur in engen Tabellen |
+| Erneut einschätzen | Neu einschätzen |
+| Verlaufskontrolle, Letzte Kontrolle, Intervall | Nachsichtung, zuletzt gesehen, Takt |
+| Zielzeiten und Intervalle, Zielzeit | Ziele und Takte, Ziel |
+| Außeneinsatz: Ausgerückt, Beim Patienten, Transportbeginn, Eingetroffen | Notfall draußen: Losgegangen, Beim Patienten, Unterwegs, Angekommen |
+| Leitbeschwerde, Patientenband, Status | Kurzbeschwerde, Bändchen, Stand |
+| Hohes Patientenaufkommen, Patientenaufkommen | Viele zugleich, Wann sie kamen |
+| Verbleib, Sonstiger Verbleib | Wie es ausging, Anderes |
+| Mittlere Wartezeit, Behandlungsbeginn nicht dokumentiert | im Schnitt gewartet, ohne Beginn |
+| Mögliche Doppelaufnahme, Schnellaufnahme, Identität prüfen, Zugriffsprotokoll | Schon da?, Keine Hand frei?, Richtiger Patient?, Wer hat hineingesehen |
+| Übereinstimmend, Abweichend, Ausstehend; Zeit übernehmen | Wie in der Dienstliste, Weicht ab, Noch nicht eingetragen; Stimmt so |
+
+- Ganze, sachliche Sätze; „du“ bleibt wie überall in Responda. „Minderjährige Patienten“ heißt es nur in Zahlen.
+- Responda nennt sich nirgends „Manchester-Triage-System“ und gibt keine Diskriminatoren vor (4 und 5): Die Begriffe sind die
+  üblichen, das geschützte Verfahren ist nicht enthalten.
 
 ## 8. Fragen und Antworten
 
