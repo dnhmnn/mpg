@@ -155,7 +155,7 @@ export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
                   <AbKopf titel="Weicht ab" zahl={a.anders.length} erst={!a.gleich.length} />
                   <Gruppe label="Weicht ab">
                     {a.anders.map(({ e, d: x }) => (
-                      <PersonEintrag key={e.id} ton="offen" name={e.user_name || x?.name || 'Ohne Namen'} unter={`${uhrBis(e.von, e.bis)}, ${x ? `Dienstliste: ${zeitVon(x)}` : 'nicht in der Dienstliste'}`} notiz={e.bemerkung ? `„${e.bemerkung}“` : undefined}
+                      <PersonEintrag key={e.id} ton="offen" name={e.user_name || x?.name || 'Ohne Namen'} unter={<>{uhrBis(e.von, e.bis)}<br />{x ? `Dienstliste: ${zeitVon(x)}` : 'nicht in der Dienstliste'}</>} notiz={e.bemerkung ? `„${e.bemerkung}“` : undefined}
                         knopf={<button type="button" className="eza-klein" onClick={zum(e)} aria-label={`Zeit von ${e.user_name || 'Unbekannt'} prüfen`}>Prüfen</button>} onClick={zum(e)} />
                     ))}
                   </Gruppe>

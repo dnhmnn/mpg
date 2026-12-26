@@ -106,7 +106,7 @@ export const SAEULE_HOCH = 105
 
 export function saeulenBild(z: AuswertungZahlen): SaeulenBild {
   const max = Math.max(1, ...z.saeulen.map(s => s.n)), tage = mehrereTage(z), ganzerTag = z.schritt === 24
-  // Bis 7 Balken steht „17 Uhr“ darunter, darüber nur die Zahl, ab 9 jede zweite
+  // Bis 7 Balken steht „17 Uhr“ darunter (auf schmalen Telefonen lässt die Seite „Uhr“ weg), darüber nur die Zahl, ab 9 jede zweite
   const jede = z.saeulen.length > 8 ? 2 : 1
   const kurz = (tag: string) => `${tag.slice(8, 10)}.${tag.slice(5, 7)}.`
   const uhr = (h: number) => (h < 10 ? '0' : '') + h

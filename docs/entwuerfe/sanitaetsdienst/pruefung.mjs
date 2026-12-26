@@ -485,6 +485,7 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
   for (const k of ['h4', 'leitstelle', 'fuehrung']) { r = await g('meine-zeiten', k); T('… nichts für ' + k, r.s === 200 && !r.d.zeiten.some((z) => z.einsatz_id === E4), r) }
   r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung')
   T('Nachbereitung: offen sind 6 Protokolle, eingetragen ist noch niemand', r.s === 200 && r.d.fertig && r.d.protokolle.gesamt === 6 && r.d.protokolle.fertig === 0 && r.d.protokolle.offen.length === 6 && !r.d.darf_protokolle && r.d.zeiten.offen === 0 && r.d.zeiten.fehlt === 3 && r.d.zeiten.liste.map((z) => z.name).join() === 'Anna Beispiel,Ben Beispiel,Cem Beispiel', r)
+  T('… Ende der Stelle wie in der Dienstliste', min(r.d.stellen[0].von, r.d.stellen[0].bis) === 245, r)
   const dz = r.d.zeiten.liste, da = (k, v, b, st = 'offen') => sql('INSERT INTO einsatz_anwesenheit (id, organization_id, einsatz_id, user_id, status, von, bis) VALUES (?,?,?,?,?,?,?)', V(), A, E4, P[k].id, st, v, b)
   da('h1', dz[0].von, dz[0].bis); da('h2', dz[0].von, dz[0].bis); da('h4', dz[0].von, dz[0].bis, 'bestaetigt')
   r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung'); T('… zwei Zeiten zu prüfen, eine Person fehlt', r.d.zeiten.offen === 2 && r.d.zeiten.fehlt === 1, r)
@@ -505,7 +506,7 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
   r = await takt(); T('Nach 30 Tagen sind die Patienten fort', r.d.geloescht === 7 && lesen('SELECT count(*) n FROM sanitaet_faelle WHERE einsatz_id=?', E4)[0].n === 0, r)
   r = await g(`einsatz/${E4}/auswertung`, 'arzt'); T('… die Zahlen dieselben', zahlenVon(r) === soll && r.d.stellen[0].personen === 3, r)
   r = await g('meine-zeiten', 'h1'); m = r.d.zeiten.find((z) => z.einsatz_id === E4); T('… der Vorschlag auch', m && min(m.von, m.bis) === 245, r)
-  r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung'); T('… alle Protokolle fertig', r.d.protokolle.gesamt === 6 && r.d.protokolle.fertig === 6, r)
+  r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung'); T('… alle Protokolle fertig', r.d.protokolle.gesamt === 6 && r.d.protokolle.fertig === 6 && min(r.d.stellen[0].von, r.d.stellen[0].bis) === 245, r)
   await j('PATCH', `/api/collections/einsaetze/records/${E4}`, { keyword: 'Stadtfest Musterstadt Samstag' }, P.fuehrung.t)
   r = await g(`auswertungen/${new Date(Date.now() + ab * 60000).getFullYear()}`, 'admin'); m = r.d.stellen.find((x) => x.einsatz_id === E4); T('Jahr: alle Dienste, Titel wie jetzt am Einsatz', r.s === 200 && m && m.zahlen.patienten === 6 && m.einsatz_titel === 'Stadtfest Musterstadt Samstag' && r.d.stellen.length >= 2 && ohneNamen(r.x), r)
   r = await g(`auswertungen/${jahr - 1}`, 'admin'); T('… ein anderes Jahr nicht', r.s === 200 && !r.d.stellen.some((x) => x.einsatz_id === E4 && jahr === new Date(Date.now() + ab * 60000).getFullYear()), r)

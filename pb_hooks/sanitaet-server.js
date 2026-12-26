@@ -1268,7 +1268,7 @@ function auswertungHolen(x) {
 
 /** Was nach einem Dienst noch offen ist: Protokolle und Einsatzzeiten; dazu die Zeiten aus der Dienstliste. */
 function nachbereitungVon(x, l) {
-  const p = x.k.person, darfZeiten = p.leitung || p.fuehrung, protokolle = { gesamt: 0, fertig: 0, offen: [] }
+  const p = x.k.person, darfZeiten = p.leitung || p.fuehrung, protokolle = { gesamt: 0, fertig: 0, offen: [] }, letzte = letzteDer(x, l.stellen)
   const stellen = l.stellen.map(function (st) {
     const a = auswertungVon(x.app, st.id), eigene = x.R.gezaehlt(st, l.faelle), n = a ? json(s(a, "zahlen"), { patienten: 0 }).patienten : eigene.length
     const offen = a ? [] : eigene.filter(function (f) { return f.ueberfuehrt_am === "" })
@@ -1278,11 +1278,13 @@ function nachbereitungVon(x, l) {
     offen.forEach(function (f) {
       protokolle.offen.push({ fall_id: f.id, nummer: f.nummer, zustaendig: f.zustaendig_name, bis: ende === null ? "" : x.E.pbZeit(ende + x.R.GRENZEN.UEBERFUEHREN_H * 3600000) })
     })
-    return { id: st.id, name: st.name, status: st.status, von: st.von, bis: st.bis, patienten: n }
+    // Beendet: das wirkliche Ende wie in Auswertung und Dienstliste, nicht das geplante
+    const zu = st.status === "beendet" ? x.R.dienstEnde(st, letzte) : null
+    return { id: st.id, name: st.name, status: st.status, von: st.von, bis: a ? s(a, "bis") : zu === null ? st.bis : x.E.pbZeit(zu), patienten: n }
   })
   let zeiten = null
   if (darfZeiten && sammlungDa(x.app, "einsatz_anwesenheit")) {
-    const dz = x.R.dienstzeiten(l.dienst, l.stellen, letzteDer(x, l.stellen))
+    const dz = x.R.dienstzeiten(l.dienst, l.stellen, letzte)
     const e = liste(x.app, "einsatz_anwesenheit", "einsatz_id = {:e} && organization_id = {:o}", "", 5000, { e: l.einsatz.id, o: p.organization_id }).map(function (r) {
       return { id: r.id, user_id: s(r, "user_id"), status: s(r, "status"), von: s(r, "von"), bis: s(r, "bis") }
     })

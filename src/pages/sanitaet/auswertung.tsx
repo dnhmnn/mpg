@@ -35,7 +35,7 @@ function Saeulen({ z }: { z: AuswertungZahlen }) {
       <div className="eza-liste">
         <div role="img" aria-label={b.label}>
           <div className="nb-st" style={spalten}>{b.l.map((s, i) => <span key={i} style={{ height: s.hoehe }}>{s.n > 0 && <b>{s.n}</b>}</span>)}</div>
-          <div className="nb-ax" style={spalten}>{b.l.map((s, i) => <i key={i}>{s.uhr}{s.tag && <em>{s.tag}</em>}</i>)}</div>
+          <div className="nb-ax" style={spalten}>{b.l.map((s, i) => <i key={i}><span>{s.uhr.replace(' Uhr', '')}{s.uhr.endsWith(' Uhr') && <span className="uhr"> Uhr</span>}</span>{s.tag && <em>{s.tag}</em>}</i>)}</div>
         </div>
       </div>
     </>
@@ -198,6 +198,8 @@ export const NB_CSS = `
 .nb-st > span b{ position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -3px); font-size: 13px; font-weight: 700; color: var(--lbf-text); }
 .nb-ax{ display: grid; gap: 2px; margin: 6px 14px 0; padding-bottom: 14px; font-size: 12px; line-height: 1.3; font-style: italic; color: var(--eza-text-2); text-align: center; }
 .nb-ax i{ white-space: nowrap; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.nb-ax .uhr{ white-space: pre; }
+@media (max-width: 379px){ .nb-ax .uhr{ display: none; } }
 .nb-ax em{ font-size: 11px; font-weight: 700; color: var(--lbf-text); }
 .nb-mehr{ margin-top: 12px; }
 .nb-wahl{ margin-bottom: 18px; }
