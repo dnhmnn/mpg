@@ -1,0 +1,215 @@
+// Nachbereitung eines Sanitätsdienstes: Auswertung ohne Namen und Zeiten aus der Dienstliste (Owner, 26.12.2026).
+// Erfundene Daten: Stadtfest Musterstadt, UHS Marktplatz. Zeiten in deutscher Zeit über B().
+import { describe, expect, it } from 'vitest'
+import { berlinZuUtc, MINUTE, pbZeit as pb, STUNDE, uhrzeitBerlin, zeitMs } from '../einsatzdoku/zeit'
+import * as S from '../sanitaet/server'
+import type { ListenEintrag, SanFall, SanStelle, SanWerte } from '../sanitaet/typen'
+
+const B = (tag: string, h: number, m = 0) => berlinZuUtc(tag, h * 60 + m)
+const T = '2027-06-12'
+const id = (s: string) => (s + '000000000000000').slice(0, 15)
+const ORG = id('orga'), EINSATZ = id('einsatz'), STELLE = id('stelle')
+const W: SanWerte = {
+  ziel: { rot: 3, orange: 17, gelb: 41, gruen: 83, blau: 131 }, takt: { rot: 6, orange: 13, gelb: 29, gruen: 47, blau: 61 },
+  erst: 9, behandlung: 23, beobachtung: 37, manv: 5, manv_text: '',
+}
+const stelle = (x: Partial<SanStelle> = {}): SanStelle => ({
+  id: STELLE, organization_id: ORG, einsatz_id: EINSATZ, name: 'UHS Marktplatz', status: 'beendet', von: pb(B(T, 17, 30)), bis: pb(B(T, 23, 30)), beendet_am: pb(B(T, 23, 40)), plaetze: [], ...x,
+})
+let nr = 0
+/** kam und ging in Minuten nach 17:00, behandelt nach so vielen Minuten Wartezeit (null: kein Beginn eingetragen) */
+const fall = (kam: number, ging: number, wartet: number | null, x: Partial<SanFall> = {}): SanFall => {
+  const an = B(T, 17) + kam * MINUTE
+  return {
+    id: id('fall' + ++nr), organization_id: ORG, einsatz_id: EINSATZ, stelle_id: STELLE, nummer: nr, stufe: 'gruen', stand: 'beendet', erfasst_am: pb(an), ankunft_angegeben: '',
+    behandlung_ab: wartet === null ? '' : pb(an + wartet * MINUTE), beendet_am: pb(B(T, 17) + ging * MINUTE), verbleib: 'entlassen', ueberfuehrt_am: pb(B(T, 23)), alter_wert: '30', alter_einheit: 'jahre',
+    name: 'Mustermann', vorname: 'Max', initialen: 'MM', ...x,
+  }
+}
+
+describe('Auswertung eines Dienstes', () => {
+  it('unter 5 Patienten bleibt nur die Gesamtzahl, auch im gespeicherten Datensatz', () => {
+    for (const n of [0, 1, 4]) {
+      const z = S.auswerten(stelle(), Array.from({ length: n }, () => fall(60, 90, 5, { stufe: 'rot', verbleib: 'rettungsdienst', alter_wert: '9' })), W)
+      expect(z).toEqual({ patienten: n, nur_gesamt: true, draussen: 0, draussen_min: null, uebergeben: 0, unter18: 0, ohne_alter: 0, ohne_beginn: 0, schritt: 1, saeulen: [], stufen: [], verbleib: [], voll: null })
+    }
+    expect(S.auswerten(stelle(), Array.from({ length: 5 }, () => fall(60, 90, 5)), W).nur_gesamt).toBe(false)
+  })
+
+  it('Storniertes und Patienten anderer Stellen zählen nicht', () => {
+    const l = [...Array.from({ length: 5 }, () => fall(60, 90, 5)), fall(60, 90, 5, { stand: 'storniert' }), fall(60, 90, 5, { stelle_id: id('andere') })]
+    expect(S.auswerten(stelle(), l, W).patienten).toBe(5)
+  })
+
+  it('Wartezeit erst ab 3 gemessenen, Ziel der Organisation, „ohne Beginn“ zählt nicht mit', () => {
+    const l = [
+      fall(10, 60, 2, { stufe: 'rot' }), fall(20, 60, 9, { stufe: 'rot' }),
+      fall(30, 90, 10, { stufe: 'gelb' }), fall(31, 90, 41, { stufe: 'gelb' }), fall(32, 120, 42, { stufe: 'gelb' }), fall(33, 90, null, { stufe: 'gelb' }),
+      fall(40, 90, 5, { stufe: '' }),
+    ]
+    const z = S.auswerten(stelle(), l, W)
+    expect(z.stufen).toEqual([
+      { stufe: 'rot', n: 2, gemessen: 2, schnitt: null, ziel: null, im_ziel: null },
+      { stufe: 'gelb', n: 4, gemessen: 3, schnitt: 31, ziel: 41, im_ziel: 2 },
+      { stufe: '', n: 1, gemessen: 1, schnitt: null, ziel: null, im_ziel: null },
+    ])
+    expect(z.ohne_beginn).toBe(1)
+    // Ohne Ziel der Organisation gibt es keinen Vergleich, den Schnitt schon
+    const ohne = S.auswerten(stelle(), l, { ...W, ziel: { ...W.ziel, gelb: null } } as SanWerte).stufen[1]
+    expect([ohne.schnitt, ohne.ziel, ohne.im_ziel]).toEqual([31, null, null])
+  })
+
+  it('Wie es ausging: nach Häufigkeit; Verstorbene, Polizei und Sonstiges nur zusammen als „Anderes“', () => {
+    const l = ['entlassen', 'entlassen', 'rettungsdienst', 'verstorben', 'polizei', 'sonstiges', '', 'rettungsdienst', 'rettungsdienst'].map(v => fall(60, 90, 5, { verbleib: v }))
+    const z = S.auswerten(stelle(), l, W)
+    expect(z.verbleib).toEqual([{ id: 'rettungsdienst', n: 3 }, { id: 'entlassen', n: 2 }, { id: 'anderes', n: 4 }])
+    expect(z.uebergeben).toBe(3)
+    expect(z.verbleib.map(v => S.ausgangName(v.id))).toEqual(['An den Rettungsdienst übergeben', 'Entlassen', 'Anderes'])
+    expect(JSON.stringify(z)).not.toMatch(/verstorben|polizei/)
+  })
+
+  it('je Stunde nach deutscher Zeit, leere Stunden bleiben stehen', () => {
+    const z = S.auswerten(stelle(), [5, 59, 60, 190, 191].map(k => fall(k, 300, 5)), W)
+    expect(z.schritt).toBe(1)
+    expect(z.saeulen).toEqual([{ tag: T, h: 17, n: 2 }, { tag: T, h: 18, n: 1 }, { tag: T, h: 19, n: 0 }, { tag: T, h: 20, n: 2 }])
+  })
+
+  it('lange Dienste: breitere Säulen statt vieler, höchstens 12, zusammen alle Patienten', () => {
+    for (const stunden of [11, 12, 20, 30, 47, 72, 167]) {
+      const l = Array.from({ length: 40 }, (_, i) => { const am = B(T, 9) + Math.round(i / 39 * stunden * 60) * MINUTE; return fall(0, 0, null, { erfasst_am: pb(am), beendet_am: pb(am + 10 * MINUTE) }) })
+      const z = S.auswerten(stelle(), l, W)
+      expect(z.saeulen.length).toBeLessThanOrEqual(12)
+      expect(z.saeulen.reduce((s, x) => s + x.n, 0)).toBe(40)
+      expect(z.saeulen.every(s => s.h % z.schritt === 0)).toBe(true)
+    }
+  })
+
+  it('Zeitumstellung: Säulen stehen nach der Uhr an der Wand', () => {
+    const tag = '2027-10-31'
+    const z = S.auswerten(stelle(), [B(tag, 0, 30), B(tag, 1, 30), B(tag, 3, 30), B(tag, 4, 30), B(tag, 4, 40)].map(am => fall(0, 0, null, { erfasst_am: pb(am), beendet_am: pb(am + STUNDE) })), W)
+    expect(z.saeulen.map(s => [s.h, s.n])).toEqual([[0, 1], [1, 1], [2, 0], [3, 1], [4, 2]])
+  })
+
+  it('am vollsten: zugleich da, wer geht, macht zuerst Platz; Uhrzeit auf 5 Minuten', () => {
+    const z = S.auswerten(stelle(), [fall(0, 60, 5), fall(30, 90, 5), fall(62, 100, 5), fall(63, 120, 5), fall(90, 130, 5)], W)
+    expect(z.voll?.n).toBe(3)
+    expect(uhrzeitBerlin(zeitMs(z.voll?.am) || 0)).toBe('18:05')
+  })
+
+  it('draußen: Weg zum Patienten erst ab 3, wer nie ankam, war nicht zugleich da', () => {
+    const d = (los: number, da: number, x: Partial<SanFall> = {}) => fall(los, 200, null, { los_am: pb(B(T, 17) + los * MINUTE), patient_am: pb(B(T, 17) + da * MINUTE), angekommen_am: '', ...x })
+    const l = [d(10, 14), d(20, 23), d(30, 35), fall(10, 20, 5), fall(30, 40, 5)]
+    const z = S.auswerten(stelle(), l, W)
+    expect([z.draussen, z.draussen_min, z.voll?.n]).toEqual([3, 4, 1])
+    expect(S.auswerten(stelle(), [d(10, 14), d(20, 23), ...Array.from({ length: 3 }, () => fall(1, 5, 1))], W).draussen_min).toBe(null)
+  })
+
+  it('unter 18 und ohne Alter', () => {
+    const z = S.auswerten(stelle(), [fall(1, 9, 1, { alter_wert: '17' }), fall(1, 9, 1, { alter_wert: '18' }), fall(1, 9, 1, { alter_wert: '20', alter_einheit: 'monate' }), fall(1, 9, 1, { alter_wert: '' }), fall(1, 9, 1)], W)
+    expect([z.unter18, z.ohne_alter]).toEqual([2, 1])
+  })
+
+  it('im Ergebnis steht nichts, was zu einem Menschen führt', () => {
+    const l = Array.from({ length: 9 }, (_, i) => fall(i * 7, 200, 5, { stufe: i % 2 ? 'gelb' : 'rot', beschwerde: 'Sturz', kennzeichen: 'A1', zustaendig: id('lena'), zustaendig_name: 'Lena Berger', protokoll_id: id('prot') } as Partial<SanFall>))
+    const t = JSON.stringify(S.auswerten(stelle(), l, W))
+    for (const x of ['Mustermann', 'Max', 'MM', 'Sturz', 'A1', 'Lena', 'fall', 'prot', STELLE, 'nummer', 'name']) expect(t).not.toContain(x)
+  })
+
+  it('gesichert wird erst, wenn die Stelle beendet und jeder Fall Protokoll oder storniert ist', () => {
+    const ok = [fall(1, 9, 1), fall(1, 9, 1, { stand: 'storniert', ueberfuehrt_am: '' })]
+    expect(S.auswertungFertig(stelle(), ok)).toBe(true)
+    expect(S.auswertungFertig(stelle({ status: 'offen' }), ok)).toBe(false)
+    expect(S.auswertungFertig(stelle(), [...ok, fall(1, 9, 1, { ueberfuehrt_am: '' })])).toBe(false)
+    expect(S.auswertungFertig(stelle(), [...ok, fall(1, 9, 1, { stand: 'draussen' })])).toBe(false)
+    expect(S.auswertungFertig(stelle(), [...ok, fall(1, 9, 1, { ueberfuehrt_am: '', stelle_id: id('andere') })])).toBe(true)
+  })
+
+  it('sehen nur Führung, ärztliche Leitung und Leitung', () => {
+    const p = (x: Record<string, unknown>) => S.personAus({ id: id('lena'), organization_id: ORG, role: 'sanitaeter', permissions: { dashboard: true }, ...x }, B(T, 12))
+    expect(S.darfAuswertung(p({}))).toBe(false)
+    expect(S.darfAuswertung(null)).toBe(false)
+    for (const x of [{ permissions: { einsaetze: true } }, { permissions: { patienten: true } }, { role: 'admin' }]) expect(S.darfAuswertung(p(x))).toBe(true)
+  })
+
+  it('ein Jahr: Stellen eines Einsatzes sind ein Dienst; die Dienstliste zählt einmal; kleine Stellen nur gesamt', () => {
+    const satz = (e: string, s: string, von: number, patienten: number, uebergeben: number, personen = 6): S.AuswertungSatz => ({
+      einsatz_id: id(e), einsatz_nummer: e, einsatz_titel: e, stelle_id: id(s), stelle_name: s, von: pb(B(T, von)), bis: pb(B(T, von + 4)), personen,
+      zahlen: { ...S.auswerten(stelle(), [], W), patienten, nur_gesamt: patienten < 5, uebergeben: patienten < 5 ? 0 : uebergeben },
+    })
+    const l = S.dienste([satz('A', 'b', 11, 20, 3), satz('B', 'x', 14, 4, 2), satz('A', 'a', 10, 3, 1)])
+    expect(l.map(d => [d.nummer, d.patienten, d.uebergeben, d.personen, d.stellen.map(s => s.stelle_name)])).toEqual([['B', 4, null, 6, ['x']], ['A', 23, 3, 6, ['a', 'b']]])
+    expect([l[1].von, l[1].bis]).toEqual([pb(B(T, 10)), pb(B(T, 15))])
+    expect(S.jahrSumme(l)).toEqual({ dienste: 2, patienten: 27, uebergeben: 3, ohne: 2 })
+  })
+})
+
+describe('Wann war der Dienst zu Ende', () => {
+  const e = (s: SanStelle, f: SanFall[] = []) => { const x = S.dienstEnde(s, f); return x === null ? null : uhrzeitBerlin(x) }
+  it('geplant, früher beendet, später mit dem letzten Patienten', () => {
+    expect(e(stelle())).toBe('23:30')
+    expect(e(stelle({ beendet_am: pb(B(T, 22, 50)) }))).toBe('22:50')
+    expect(e(stelle({ beendet_am: pb(B(T, 24, 20)) }), [fall(0, 7 * 60 + 5, 5)])).toBe('00:05')
+  })
+  it('vom Server erst am nächsten Tag beendet: das geplante Ende gilt', () => {
+    const spaet = pb(B(T, 23, 30) + 37 * STUNDE)
+    expect(e(stelle({ beendet_am: spaet }), [fall(0, 0, null, { beendet_am: spaet })])).toBe('23:30')
+  })
+})
+
+describe('Zeiten aus der Dienstliste', () => {
+  const eintrag = (name: string, x: Partial<ListenEintrag> = {}): ListenEintrag => ({
+    id: id('e' + name), organization_id: ORG, einsatz_id: EINSATZ, user_id: id(name.toLowerCase()), name, rolle: 'helfer', status: 'aktiv', bestaetigt_von: id('kim'), bestaetigt_als: 'fuehrung', wirksam_ab: pb(B(T, 16)), ...x,
+  })
+  const zeit = (x: S.Dienstzeit) => `${x.name} ${uhrzeitBerlin(zeitMs(x.von) || 0)} ${uhrzeitBerlin(zeitMs(x.bis) || 0)}${x.frueher ? ' früher' : ''}`
+
+  it('Beginn und Ende des Dienstes, später dazugekommen, früher ausgetragen', () => {
+    const l = S.dienstzeiten([
+      eintrag('Cem'), eintrag('Anna', { wirksam_ab: '' }), eintrag('Ben', { wirksam_ab: pb(B(T, 19, 12) + 41000) }),
+      eintrag('Dana', { status: 'ausgetragen', ausgetragen_am: pb(B(T, 21)) }),
+    ], [stelle()], [])
+    expect(l.map(zeit)).toEqual(['Anna 17:30 23:30', 'Ben 19:12 23:30', 'Cem 17:30 23:30', 'Dana 17:30 21:00 früher'])
+  })
+  it('kein Vorschlag: nur angefragt, abgelehnt, entzogen, nicht bestätigt, vor dem Beginn weg, unlesbar', () => {
+    const l = [
+      eintrag('A', { status: 'angefragt' }), eintrag('B', { status: 'abgelehnt' }), eintrag('C', { status: 'entzogen', ausgetragen_am: pb(B(T, 20)) }), eintrag('D', { bestaetigt_von: '' }),
+      eintrag('E', { status: 'ausgetragen', ausgetragen_am: pb(B(T, 17)) }), eintrag('F', { wirksam_ab: 'gestern' }), eintrag('G', { status: 'ausgetragen', ausgetragen_am: '' }), eintrag('H', { wirksam_ab: pb(B(T, 23, 50)) }),
+    ]
+    expect(S.dienstzeiten(l, [stelle()], [])).toEqual([])
+  })
+  it('erst, wenn alle Stellen beendet sind; mehrere zusammen; eine nie genutzte zählt nicht', () => {
+    const e = [eintrag('Anna')]
+    expect(S.dienstzeiten(e, [], [])).toEqual([])
+    expect(S.dienstzeiten(e, [stelle(), stelle({ id: id('zwei'), status: 'offen' })], [])).toEqual([])
+    const zwei = stelle({ id: id('zwei'), von: pb(B(T, 15)), bis: pb(B(T, 20)), beendet_am: pb(B(T, 20)) })
+    expect(S.dienstzeiten(e, [stelle(), zwei], []).map(x => uhrzeitBerlin(zeitMs(x.von) || 0))).toEqual(['16:00'])
+    const nie = stelle({ id: id('nie'), von: pb(B(T, 8)), bis: pb(B(T, 12)), beendet_am: pb(B(T, 7)) })
+    expect(S.dienstzeiten([eintrag('Anna', { wirksam_ab: '' })], [stelle(), nie], []).map(zeit)).toEqual(['Anna 17:30 23:30'])
+  })
+  it('länger als 24 Stunden: kein Vorschlag, wer später kam, bekommt einen', () => {
+    const lang = stelle({ von: pb(B(T, 8)), bis: pb(B('2027-06-14', 8)), beendet_am: pb(B('2027-06-14', 8)) })
+    expect(S.dienstzeiten([eintrag('Anna', { wirksam_ab: '' }), eintrag('Ben', { wirksam_ab: pb(B('2027-06-13', 20)) })], [lang], []).map(x => x.name)).toEqual(['Ben'])
+  })
+  it('wie viele im Dienst waren', () => {
+    const l = [eintrag('Anna'), eintrag('Ben', { status: 'ausgetragen' }), eintrag('Cem', { status: 'angefragt' }), eintrag('Dana', { status: 'entzogen' }), eintrag('Emil', { wirksam_ab: pb(B(T, 23, 45)) })]
+    expect(S.personenImDienst(l, B(T, 23, 30))).toBe(2)
+  })
+
+  it('Abgleich: gleich nur mit einem offenen Eintrag und höchstens 5 Minuten Unterschied', () => {
+    const z = S.dienstzeiten(['Anna', 'Ben', 'Cem', 'Dana', 'Emil', 'Nora'].map(n => eintrag(n)), [stelle()], [])
+    const e = (name: string, von: number, bis: number, x: Record<string, unknown> = {}) => ({ id: id('x' + name + von), user_id: id(name.toLowerCase()), status: 'offen', von: pb(B(T, 17) + von * MINUTE), bis: pb(B(T, 17) + bis * MINUTE), ...x })
+    const a = S.zeitenAbgleich([
+      e('Anna', 30, 390), e('Ben', 25, 395), e('Cem', 24, 390), e('Dana', 30, 390, { status: 'bestaetigt' }),
+      e('Emil', 30, 390), e('Emil', 400, 420), e('Paul', 30, 390),
+    ], z)
+    expect(a.gleich.map(x => x.d.name)).toEqual(['Anna', 'Ben'])
+    expect(a.anders.map(x => [x.e.user_id, x.d?.name ?? null])).toEqual([[id('cem'), 'Cem'], [id('emil'), 'Emil'], [id('emil'), 'Emil'], [id('paul'), null]])
+    expect(a.fehlt.map(x => x.name)).toEqual(['Nora'])
+    expect(a.fertig).toBe(1)
+  })
+  it('ein abgelehnter Eintrag ist einer: Die Person fehlt nicht, und ihr neuer zählt für sich', () => {
+    const z = S.dienstzeiten([eintrag('Anna')], [stelle()], [])
+    const alt = { id: id('x1'), user_id: id('anna'), status: 'abgelehnt', von: z[0].von, bis: z[0].bis }
+    expect(S.zeitenAbgleich([alt], z)).toEqual({ gleich: [], anders: [], fehlt: [], fertig: 1 })
+    expect(S.zeitenAbgleich([alt, { ...alt, id: id('x2'), status: 'offen' }], z).gleich.length).toBe(1)
+  })
+})

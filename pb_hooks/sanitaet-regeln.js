@@ -42,6 +42,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var server_exports = {};
 __export(server_exports, {
   ANWESEND: () => ANWESEND,
+  AUSWERTUNG_AB: () => AUSWERTUNG_AB,
   BESTAETIGT_ALS: () => BESTAETIGT_ALS,
   CODE_LAENGE: () => CODE_LAENGE,
   CODE_ZEICHEN: () => CODE_ZEICHEN,
@@ -49,6 +50,7 @@ __export(server_exports, {
   FASSUNG: () => FASSUNG,
   FELDER: () => FELDER,
   GESPERRT: () => GESPERRT,
+  GLEICH_MIN: () => GLEICH_MIN,
   GRENZEN: () => GRENZEN,
   GRUND_TEXTE: () => GRUND_TEXTE,
   LAENGEN: () => LAENGEN,
@@ -66,6 +68,7 @@ __export(server_exports, {
   VERBLEIB: () => VERBLEIB,
   VERWALTUNG: () => VERWALTUNG,
   WEG: () => WEG,
+  ZEITEN_AB: () => ZEITEN_AB,
   ablehnen: () => ablehnen,
   abschlussPruefen: () => abschlussPruefen,
   abschlussUebernehmen: () => abschlussUebernehmen,
@@ -82,7 +85,10 @@ __export(server_exports, {
   arbeitsdatenLoeschbar: () => arbeitsdatenLoeschbar,
   auffaellig: () => auffaellig,
   aufnehmen: () => aufnehmen,
+  ausgangName: () => ausgangName,
   austragen: () => austragen,
+  auswerten: () => auswerten,
+  auswertungFertig: () => auswertungFertig,
   beenden: () => beenden,
   beendenZurueck: () => beendenZurueck,
   beginnMs: () => beginnMs,
@@ -97,10 +103,17 @@ __export(server_exports, {
   codeSauber: () => codeSauber,
   codeText: () => codeText,
   darfAbschliessen: () => darfAbschliessen,
+  darfAuswertung: () => darfAuswertung,
   darfFall: () => darfFall,
   darfStandorte: () => darfStandorte,
   darfZiele: () => darfZiele,
+  dauerMs: () => dauerMs,
   dauerText: () => dauerText,
+  dienstEnde: () => dienstEnde,
+  dienstRaum: () => dienstRaum,
+  dienste: () => dienste,
+  dienstzeit: () => dienstzeit,
+  dienstzeiten: () => dienstzeiten,
   dokuLeer: () => dokuLeer,
   dokuWertePruefen: () => dokuWertePruefen,
   einschaetzen: () => einschaetzen,
@@ -120,6 +133,7 @@ __export(server_exports, {
   freihalten: () => freihalten,
   gehaltenFuer: () => gehaltenFuer,
   geschriebenDazu: () => geschriebenDazu,
+  gezaehlt: () => gezaehlt,
   haltBelegt: () => haltBelegt,
   helferKurz: () => helferKurz,
   initialenAus: () => initialenAus,
@@ -127,8 +141,12 @@ __export(server_exports, {
   istAnwesend: () => istAnwesend,
   istDraussen: () => istDraussen,
   istLaufend: () => istLaufend,
+  jahrSpanne: () => jahrSpanne,
+  jahrSumme: () => jahrSumme,
+  jahrVon: () => jahrVon,
   leereWerte: () => leereWerte,
   leererWert: () => leererWert,
+  mehrereTage: () => mehrereTage,
   minderjaehrig: () => minderjaehrig,
   mitschreibende: () => mitschreibende,
   modulGebucht: () => modulGebucht,
@@ -147,6 +165,7 @@ __export(server_exports, {
   orteLesen: () => orteLesen,
   ortePruefen: () => ortePruefen,
   personAus: () => personAus,
+  personenImDienst: () => personenImDienst,
   pinSauber: () => pinSauber,
   plaetzeAendern: () => plaetzeAendern,
   plaetzeKopieren: () => plaetzeKopieren,
@@ -195,6 +214,7 @@ __export(server_exports, {
   wertePruefen: () => wertePruefen,
   zeitBerichtigen: () => zeitBerichtigen,
   zeitMelden: () => zeitMelden,
+  zeitenAbgleich: () => zeitenAbgleich,
   zeitenNachziehen: () => zeitenNachziehen,
   zielStand: () => zielStand,
   zuUeberfuehren: () => zuUeberfuehren,
@@ -299,6 +319,62 @@ var LISTEN_STATUS = ["angefragt", "aktiv", "abgelehnt", "ausgetragen", "entzogen
 var BESTAETIGT_ALS = ["fuehrung", "admin", "leitung"];
 
 // src/lib/einsatzdoku/typen.ts
+var GRENZEN2 = {
+  /** So viele Tage nach dem Einsatzbeginn trägt man sich selbst noch ein (Owner 05.12.2026). */
+  NACHTRAG_TAGE: 30,
+  /** Längster Eintrag „Ich war dabei“ in Stunden; längere Lagen in mehreren Einträgen. */
+  MAX_DAUER_H: 24,
+  /** So viele Stunden vor dem Einsatzbeginn darf ein Eintrag beginnen (Bereitschaft, Anfahrt). */
+  VORLAUF_H: 6,
+  /** So viele Minuten darf ein Zeitpunkt in der Zukunft liegen (Uhren gehen verschieden). */
+  ZUKUNFT_MIN: 10,
+  /** Längste Fahrt in Stunden. */
+  FAHRT_MAX_H: 72,
+  /** So viele Tage zurück trägt man eine Fahrt ohne „Fahrzeuge verwalten“ ein. */
+  FAHRT_NACHTRAG_TAGE: 30,
+  /** Längste Strecke einer Fahrt in km. */
+  MAX_KM_FAHRT: 2e3,
+  /** So lange nach dem Abschluss ändert man die eigene Fahrt noch direkt, danach nur als Korrektur. */
+  KORREKTUR_FENSTER_H: 24,
+  /** Größter Kilometerstand. */
+  KM_MAX: 9999999,
+  /** Höchstens so viele Minuten unter Atemschutz je Eintrag. */
+  ATEMSCHUTZ_MAX_MIN: 600,
+  /** Höchstens so viele Minuten Pumpenlaufzeit je Fahrt. */
+  PUMPE_MAX_MIN: 1440,
+  /** Getankt höchstens so viele Liter Kraftstoff bzw. AdBlue je Fahrt. */
+  TANK_MAX_L: 1e3,
+  ADBLUE_MAX_L: 200,
+  /** Höchstens so viele Einträge im Verlauf (die neuesten bleiben). */
+  VERLAUF_MAX: 50,
+  /** Reihenfolge der Fahrzeuge 0 bis so viel. */
+  REIHENFOLGE_MAX: 999,
+  /** Standortprüfung (Owner 10.12.2026): Radius eines Standorts in Metern, kleinster, größter, Vorgabe. */
+  GEO_RADIUS_MIN: 50,
+  GEO_RADIUS_MAX: 5e3,
+  GEO_RADIUS_VORGABE: 300,
+  /** Höchstens so viele Standorte je Organisation. */
+  GEO_STANDORTE_MAX: 10,
+  /** Die Genauigkeit des Geräts zählt höchstens mit so vielen Metern zum Radius. */
+  GEO_GENAUIGKEIT_MAX: 100,
+  /** Höchstens so viele Fahrzeuge an einem Einsatz (FE2, Probealarm, von Hand). */
+  ALARM_FAHRZEUGE_MAX: 30,
+  /** So viele Tage um die Alarmzeit gilt dieselbe Nummer als derselbe Einsatz. */
+  ALARM_GLEICH_TAGE: 60,
+  /** Ein Alarm, der mehr als so viele Tage zurückliegt, wird nicht angenommen. */
+  ALARM_ALT_TAGE: 30,
+  /**
+   * Bremse des Alarm-Eingangs: Fenster in Minuten; Meldungen je Schlüssel (schon bekannte zählen nicht; Durchsicht
+   * 11.12.2026: FE2 meldet je Einsatzmittel, bei Unwetter viele); Probealarme je Supervisor; falsche Schlüssel aller
+   * Absender zusammen (ein Zähler, damit der Speicher nicht je Absender wächst).
+   */
+  ALARM_BREMSE_MIN: 10,
+  ALARM_BREMSE_SCHLUESSEL: 300,
+  ALARM_BREMSE_ABSENDER: 30,
+  ALARM_BREMSE_FALSCH: 30,
+  /** Höchstens so viele Merker herausgenommener automatischer Fahrten je Einsatz. */
+  MERKER_MAX: 100
+};
 var LAENGEN2 = {
   NUMMER: 60,
   STICHWORT: 60,
@@ -456,7 +532,7 @@ function berlinTeile(ms) {
   const monat = d.getUTCMonth() + 1;
   const tagImMonat = d.getUTCDate();
   const stunde = d.getUTCHours();
-  const minute = d.getUTCMinutes();
+  const minute2 = d.getUTCMinutes();
   const wt = d.getUTCDay();
   return {
     tag: jahr + "-" + zwei(monat) + "-" + zwei(tagImMonat),
@@ -464,10 +540,20 @@ function berlinTeile(ms) {
     monat,
     tagImMonat,
     stunde,
-    minute,
+    minute: minute2,
     wochentag: wt === 0 ? 7 : wt,
-    minutenImTag: stunde * 60 + minute
+    minutenImTag: stunde * 60 + minute2
   };
+}
+function berlinZuUtc(tag, minuten2) {
+  const m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(String(tag));
+  if (!m) return NaN;
+  const wand = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) + Math.floor(Number(minuten2) || 0) * 6e4;
+  const sommer = wand - 120 * 6e4;
+  if (berlinOffsetMinuten(sommer) === 120) return sommer;
+  const winter = wand - 60 * 6e4;
+  if (berlinOffsetMinuten(winter) === 60) return winter;
+  return letzterSonntag(new Date(winter).getUTCFullYear(), 2);
 }
 
 // src/lib/einsatzdoku/zeit.ts
@@ -478,9 +564,15 @@ function pbZeit(ms) {
   return alsPbZeit(ms);
 }
 var zwei2 = (n) => String(n).padStart(2, "0");
+function jahrGrenzen(jahr) {
+  return { von: berlinZuUtc(`${jahr}-01-01`, 0), bis: berlinZuUtc(`${jahr + 1}-01-01`, 0) };
+}
 function uhrzeitBerlin(ms) {
   const t = berlinTeile(ms);
   return `${zwei2(t.stunde)}:${zwei2(t.minute)}`;
+}
+function aufFuenfMinuten(ms) {
+  return Math.round(ms / (5 * MINUTE)) * 5 * MINUTE;
 }
 
 // src/lib/sanitaet/einstellungen.ts
@@ -2307,5 +2399,230 @@ function protokollWerte(o) {
 }
 var NICHT_ABGESCHLOSSEN = "Nicht abgeschlossen. 24 Stunden nach dem Ende des Dienstes vom Server übernommen.";
 
+// src/lib/sanitaet/auswertung.ts
+var AUSWERTUNG_AB = 5;
+var ZEITEN_AB = 3;
+var ANDERES = ["polizei", "verstorben", "sonstiges", ""];
+var SAEULEN_MAX = 12;
+var SCHRITTE = [1, 2, 3, 6, 12, 24];
+var LEER = {
+  nur_gesamt: true,
+  draussen: 0,
+  draussen_min: null,
+  uebergeben: 0,
+  unter18: 0,
+  ohne_alter: 0,
+  ohne_beginn: 0,
+  schritt: 1,
+  saeulen: [],
+  stufen: [],
+  verbleib: [],
+  voll: null
+};
+var schnitt = (l) => l.length < ZEITEN_AB ? null : Math.round(l.reduce((s, x) => s + x, 0) / l.length);
+var zwei3 = (n) => (n < 10 ? "0" : "") + n;
+function gezaehlt(stelle, faelle) {
+  return faelle.filter((f) => f.stelle_id === stelle.id && f.stand !== "storniert");
+}
+function saeulenVon(zeiten) {
+  if (!zeiten.length) return { schritt: 1, saeulen: [] };
+  const wand = zeiten.map((ms) => {
+    const t = berlinTeile(ms);
+    return Math.round(Date.UTC(t.jahr, t.monat - 1, t.tagImMonat) / STUNDE) + t.stunde;
+  });
+  const von = Math.min(...wand), bis = Math.max(...wand);
+  const schritt = SCHRITTE.find((s) => Math.floor(bis / s) - Math.floor(von / s) + 1 <= SAEULEN_MAX) || 24;
+  const saeulen = [];
+  for (let k = Math.floor(von / schritt); k <= Math.floor(bis / schritt); k++) {
+    const d = new Date(k * schritt * STUNDE);
+    saeulen.push({ tag: `${d.getUTCFullYear()}-${zwei3(d.getUTCMonth() + 1)}-${zwei3(d.getUTCDate())}`, h: d.getUTCHours(), n: wand.filter((w) => Math.floor(w / schritt) === k).length });
+  }
+  return { schritt, saeulen };
+}
+function vollste(faelle) {
+  const w = [];
+  for (const f of faelle) {
+    if (vonDraussen(f) && zeitMs(f.angekommen_am) === null) continue;
+    const von = ankunftMs(f), bis = zeitMs(f.beendet_am);
+    if (von === null || bis === null || bis <= von) continue;
+    w.push({ t: von, d: 1 }, { t: bis, d: -1 });
+  }
+  w.sort((a, b) => a.t - b.t || a.d - b.d);
+  let da = 0, n = 0, am = 0;
+  for (const x of w) {
+    da += x.d;
+    if (da > n) {
+      n = da;
+      am = x.t;
+    }
+  }
+  return n ? { n, am: pbZeit(aufFuenfMinuten(am)) } : null;
+}
+function auswerten(stelle, alle, werte) {
+  var _a;
+  const f = gezaehlt(stelle, alle);
+  if (f.length < AUSWERTUNG_AB) return __spreadValues({ patienten: f.length }, LEER);
+  const wege = [];
+  for (const x of f) {
+    const los = zeitMs(x.los_am), da = zeitMs(x.patient_am);
+    if (los !== null && da !== null && da >= los) wege.push(Math.round((da - los) / MINUTE));
+  }
+  const gewartet = (x) => zeitMs(x.behandlung_ab) === null ? null : wartezeit(x, 0);
+  const stufen = [];
+  for (const stufe of [...STUFEN.map((s) => s.id), ""]) {
+    const l = f.filter((x) => stufeLesen(x.stufe) === stufe);
+    if (!l.length) continue;
+    const zeiten = l.map(gewartet).filter((x) => x !== null);
+    const genug = zeiten.length >= ZEITEN_AB;
+    const ziel = genug && stufe ? (_a = werte.ziel[stufe]) != null ? _a : null : null;
+    stufen.push({ stufe, n: l.length, gemessen: zeiten.length, schnitt: schnitt(zeiten), ziel, im_ziel: ziel === null ? null : zeiten.filter((x) => x <= ziel).length });
+  }
+  const verbleib = [];
+  for (const v of VERBLEIB) {
+    const n = f.filter((x) => x.verbleib === v.id).length;
+    if (ANDERES.indexOf(v.id) < 0 && n) verbleib.push({ id: v.id, n });
+  }
+  verbleib.sort((a, b) => b.n - a.n);
+  const anderes = f.length - verbleib.reduce((s, x) => s + x.n, 0);
+  if (anderes) verbleib.push({ id: "anderes", n: anderes });
+  const alter = f.map(minderjaehrig);
+  return __spreadProps(__spreadValues({
+    patienten: f.length,
+    nur_gesamt: false,
+    draussen: f.filter(vonDraussen).length,
+    draussen_min: schnitt(wege),
+    uebergeben: f.filter((x) => x.verbleib === "rettungsdienst").length,
+    unter18: alter.filter((x) => x === true).length,
+    ohne_alter: alter.filter((x) => x === null).length,
+    ohne_beginn: f.filter((x) => zeitMs(x.behandlung_ab) === null).length
+  }, saeulenVon(f.map(beginnMs).filter((x) => x !== null))), {
+    stufen,
+    verbleib,
+    voll: vollste(f)
+  });
+}
+function ausgangName(id) {
+  var _a, _b;
+  return (_b = (_a = VERBLEIB.find((v) => v.id === id)) == null ? void 0 : _a.name) != null ? _b : "Anderes";
+}
+function darfAuswertung(p) {
+  return !!p && (p.leitung || p.fuehrung || p.aerztlich);
+}
+function auswertungFertig(stelle, faelle) {
+  return stelle.status === "beendet" && !faelle.some((f) => f.stelle_id === stelle.id && (istLaufend(f) || f.stand !== "storniert" && !txt(f.ueberfuehrt_am)));
+}
+function dienstEnde(stelle, faelle) {
+  const bis = zeitMs(stelle.bis);
+  if (bis === null) return null;
+  let ende = bis;
+  for (const f of faelle) {
+    if (f.stelle_id !== stelle.id || f.stand === "storniert") continue;
+    const t = zeitMs(f.beendet_am);
+    if (t !== null && t <= bis + GRENZEN.UEBERZIEHEN_H * STUNDE) ende = Math.max(ende, t);
+  }
+  const zu = zeitMs(stelle.beendet_am);
+  return zu === null ? ende : Math.min(ende, zu);
+}
+function dienste(l) {
+  var _a;
+  const m = {};
+  const folge = [];
+  for (const x of l) {
+    let d = m[x.einsatz_id];
+    if (!d) {
+      d = m[x.einsatz_id] = { einsatz_id: x.einsatz_id, nummer: x.einsatz_nummer, titel: x.einsatz_titel, von: x.von, bis: x.bis, personen: 0, stellen: [], patienten: 0, uebergeben: null };
+      folge.push(d);
+    }
+    if (x.von < d.von) d.von = x.von;
+    if (x.bis > d.bis) d.bis = x.bis;
+    d.personen = Math.max(d.personen, x.personen);
+    d.patienten += x.zahlen.patienten;
+    if (!x.zahlen.nur_gesamt) d.uebergeben = ((_a = d.uebergeben) != null ? _a : 0) + x.zahlen.uebergeben;
+    d.stellen.push(x);
+  }
+  for (const d of folge) d.stellen.sort((a, b) => a.von < b.von ? -1 : a.von > b.von ? 1 : a.stelle_name < b.stelle_name ? -1 : 1);
+  return folge.sort((a, b) => a.von < b.von ? 1 : a.von > b.von ? -1 : 0);
+}
+function jahrSumme(l) {
+  return {
+    dienste: l.length,
+    patienten: l.reduce((s, d) => s + d.patienten, 0),
+    uebergeben: l.reduce((s, d) => {
+      var _a;
+      return s + ((_a = d.uebergeben) != null ? _a : 0);
+    }, 0),
+    /** Dienste mit Patienten, bei denen eine Stelle nur die Gesamtzahl hat */
+    ohne: l.filter((d) => d.stellen.some((x) => x.zahlen.nur_gesamt && x.zahlen.patienten > 0)).length
+  };
+}
+function dauerMs(von, bis) {
+  const a = zeitMs(von), b = zeitMs(bis);
+  return a === null || b === null ? 0 : Math.max(0, b - a);
+}
+function mehrereTage(z) {
+  return z.saeulen.length > 1 && z.saeulen[0].tag !== z.saeulen[z.saeulen.length - 1].tag;
+}
+function jahrVon(am) {
+  const t = zeitMs(am);
+  return t === null ? null : berlinTeile(t).jahr;
+}
+function jahrSpanne(jahr) {
+  const g = jahrGrenzen(jahr);
+  return { von: pbZeit(g.von), bis: pbZeit(g.bis) };
+}
+
+// src/lib/sanitaet/dienstzeiten.ts
+var GLEICH_MIN = 5;
+var minute = (ms) => Math.floor(ms / MINUTE) * MINUTE;
+function dienstRaum(stellen, faelle) {
+  let von = Infinity, bis = -Infinity;
+  for (const s of stellen) {
+    const a = zeitMs(s.von), e = dienstEnde(s, faelle);
+    if (s.status !== "beendet" || a === null || e === null) return null;
+    if (e <= a) continue;
+    von = Math.min(von, a);
+    bis = Math.max(bis, e);
+  }
+  return bis > von ? { von: minute(von), bis: minute(bis) } : null;
+}
+function dienstzeit(e, raum) {
+  if (!raum || e.status !== "aktiv" && e.status !== "ausgetragen" || !bestaetigt(e)) return null;
+  const ab = zeitMs(e.wirksam_ab), weg = e.status === "ausgetragen" ? zeitMs(e.ausgetragen_am) : null;
+  if (txt(e.wirksam_ab) !== "" && ab === null) return null;
+  if (e.status === "ausgetragen" && weg === null) return null;
+  const von = ab === null ? raum.von : Math.max(raum.von, minute(ab)), bis = weg === null ? raum.bis : Math.min(raum.bis, minute(weg));
+  if (bis <= von || bis - von > GRENZEN2.MAX_DAUER_H * STUNDE) return null;
+  return { user_id: e.user_id, name: txt(e.name), von: pbZeit(von), bis: pbZeit(bis), frueher: bis < raum.bis };
+}
+function dienstzeiten(eintraege, stellen, faelle) {
+  const raum = dienstRaum(stellen, faelle);
+  return eintraege.map((e) => dienstzeit(e, raum)).filter((x) => x !== null).sort((a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
+}
+function personenImDienst(eintraege, ende) {
+  return eintraege.filter((e) => {
+    var _a;
+    return (e.status === "aktiv" || e.status === "ausgetragen") && bestaetigt(e) && (ende === null || ((_a = zeitMs(e.wirksam_ab)) != null ? _a : 0) < ende);
+  }).length;
+}
+var nah = (a, b) => {
+  const x = zeitMs(a), y = zeitMs(b);
+  return x !== null && y !== null && Math.abs(x - y) <= GLEICH_MIN * MINUTE;
+};
+function zeitenAbgleich(eintraege, zeiten) {
+  const r = { gleich: [], anders: [], fehlt: [], fertig: 0 };
+  for (const e of eintraege) {
+    if (e.status !== "offen") {
+      r.fertig++;
+      continue;
+    }
+    const d = zeiten.find((x) => x.user_id === e.user_id) || null;
+    const allein = eintraege.filter((x) => x.user_id === e.user_id && x.status !== "abgelehnt").length === 1;
+    if (d && allein && nah(e.von, d.von) && nah(e.bis, d.bis)) r.gleich.push({ e, d });
+    else r.anders.push({ e, d });
+  }
+  r.fehlt = zeiten.filter((d) => !eintraege.some((e) => e.user_id === d.user_id));
+  return r;
+}
+
 // src/lib/sanitaet/server.ts
-var FASSUNG = 2;
+var FASSUNG = 3;

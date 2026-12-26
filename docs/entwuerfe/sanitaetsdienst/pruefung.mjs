@@ -78,7 +78,7 @@ r = await g('stand', 'admin'); T('Stand als Mitglied 403', r.s === 403, r)
 r = await g('uebersicht', 'h1'); T('Nicht eingerichtet 503', r.s === 503 && r.g === 'nicht_eingerichtet', r)
 const skript = (...a) => { try { return execFileSync('python3', [join(REPO, 'scripts/sanitaet-einrichten.py'), ...a], { input: 'probe@example.org\nprobe-passwort-123\n', env: { ...process.env, RESPONDA_API: B, no_proxy: '*', PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['pipe', 'pipe', 'ignore'], detached: true }).toString() } catch (e) { return String(e.stdout || e) } }
 let s = skript(); T('Skript nur ansehen ändert nichts', /würde angelegt/.test(s) && !/GEÄNDERT/.test(s)); r = await j('GET', '/api/collections/sanitaet_faelle', null, su); T('… wirklich nichts', r.s === 404, r)
-s = skript('anwenden'); T('Skript legt neun an', (s.match(/angelegt \(gesperrt\)/g) || []).length === 9 && !/ACHTUNG/.test(s)); if (/ACHTUNG/.test(s)) console.log(s)
+s = skript('anwenden'); T('Skript legt zehn an', (s.match(/angelegt \(gesperrt\)/g) || []).length === 10 && !/ACHTUNG/.test(s)); if (/ACHTUNG/.test(s)) console.log(s)
 s = skript('anwenden'); T('Skript zweimal: nichts zu tun', !/GEÄNDERT/.test(s) && /Fertig\./.test(s)); if (/GEÄNDERT|ACHTUNG/.test(s)) console.log(s)
 
 // ── Wer überhaupt ──
@@ -447,6 +447,84 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
   r = await g('uebersicht', 'h1'); T('… und es läuft', r.s === 200, r)
 }
 
+// ── Nachbereitung (Owner, 26.12.2026): Zahlen ohne Namen, Zeiten aus der Dienstliste ──
+{
+  const E4 = await einsatz(A, 'SAN-26-0004'), S5 = V(), takt = () => j('POST', S + 'takt', {}, su), saetze = () => lesen('SELECT * FROM sanitaet_auswertungen WHERE einsatz_id=?', E4), jahr = new Date().getFullYear()
+  await sammlung('einsatz_anwesenheit', ['organization_id', 'einsatz_id', 'user_id', 'user_name', 'status', 'funktion'].map(txt).concat(dt('von'), dt('bis')))
+  r = await p('stellen', { id: S5, einsatz_id: E4, name: 'UHS Marktplatz', bis: zeit(300), plaetze: PL }, 'fuehrung'); T('Dienst für die Nachbereitung', r.s === 200, r)
+  for (const k of ['h1', 'h2', 'h3']) await p('dienstliste/eintragen', { einsatz_id: E4, user_id: P[k].id }, 'fuehrung')
+  await p('dienstliste/anfragen', { einsatz_id: E4 }, 'h4')
+  const ids = []
+  for (let i = 0; i < 7; i++) { const f = V(); ids.push(f); r = await p(`stellen/${S5}/faelle`, { id: f, name: 'Mustermann', vorname: 'Erika', initialen: 'EM', alter_wert: i === 2 || i === 3 ? '9' : '40', alter_einheit: 'jahre', beschwerde: 'Umgeknickt', ...(i < 2 ? { draussen: 'los' } : {}) }, 'h1'); if (r.s !== 200) T('Aufnehmen ' + i, false, r) }
+  r = await g(`einsatz/${E4}/auswertung`, 'fuehrung'); T('Auswertung: solange der Dienst läuft, keine Zahlen', r.s === 200 && r.d.stellen.length === 0 && r.d.offen === 1, r)
+  r = await g('meine-zeiten', 'h1'); T('Zeiten: solange der Dienst läuft, kein Vorschlag', r.s === 200 && !r.d.zeiten.some((z) => z.einsatz_id === E4), r)
+  r = await sch(ids[6], 'stornieren', { grund: 'doppelt', version: zeile(ids[6]).version }, 'admin'); T('Einer storniert', r.s === 200, r)
+  for (const [i, f] of ids.slice(0, 6).entries()) { if (i > 1) { await sch(f, 'einschaetzen', { stufe: 'gelb', version: zeile(f).version }); await sch(f, 'stand', { stand: 'behandlung', version: zeile(f).version }) } r = await sch(f, 'beenden', { verbleib: i ? 'entlassen' : 'rettungsdienst', verbleib_an: 'Mutter', version: zeile(f).version }); if (r.s !== 200) T('Beenden ' + i, false, r) }
+  // Der Dienst war gestern: 4 Stunden, die Patienten im Abstand von 20 Minuten, je 12 Minuten gewartet, 15 behandelt
+  const ab = -26 * 60, von = zeit(ab), bis = zeit(ab + 240)
+  await p('dienstliste/austragen', { id: lesen('SELECT id FROM sanitaet_dienstliste WHERE einsatz_id=? AND user_id=?', E4, P.h2.id)[0].id, art: 'normal' }, 'h2')
+  r = await p(`stellen/${S5}/beenden`, {}, 'fuehrung'); T('Stelle beendet, 6 Protokolle offen', r.s === 200 && r.d.offene_protokolle === 6, r)
+  sql('UPDATE sanitaet_stellen SET von=?, bis=?, beendet_am=? WHERE id=?', von, bis, zeit(ab + 250), S5); sql('UPDATE einsaetze SET alarm_am=? WHERE id=?', von, E4)
+  sql("UPDATE sanitaet_dienstliste SET wirksam_ab=? WHERE einsatz_id=? AND status!='angefragt'", von, E4); sql("UPDATE sanitaet_dienstliste SET ausgetragen_am=? WHERE einsatz_id=? AND status='ausgetragen'", zeit(ab + 180), E4)
+  ids.slice(0, 6).forEach((f, i) => sql('UPDATE sanitaet_faelle SET erfasst_am=?, los_am=?, patient_am=?, angekommen_am=?, behandlung_ab=?, beendet_am=? WHERE id=?', zeit(ab + i * 20), i < 2 ? zeit(ab + i * 20) : '', i < 2 ? zeit(ab + i * 20 + 4) : '', '', i > 1 ? zeit(ab + i * 20 + 12) : '', i === 5 ? zeit(ab + 245) : zeit(ab + i * 20 + 27), f))
+
+  r = await g(`einsatz/${E4}/auswertung`, 'h1'); T('Auswertung: nicht für Einsatzkräfte', r.s === 403 && r.g === 'recht', r)
+  r = await g(`auswertungen/${jahr}`, 'h1'); T('… auch nicht das Jahr', r.s === 403, r)
+  r = await g(`einsatz/${E4}/nachbereitung`, 'h1'); T('… und nicht die Nachbereitung', r.s === 403, r)
+  r = await g(`einsatz/${E4}/auswertung`, 'fremd'); T('Fremde Organisation: unbekannt', r.s === 404 && r.g === 'einsatz', r)
+  const min = (a, b) => Math.round((Date.parse(b.replace(' ', 'T')) - Date.parse(a.replace(' ', 'T'))) / 60000)
+  const fest = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v))
+  const zahlenVon = (x) => { const y = x.d.stellen[0].zahlen; return fest([y.patienten, y.uebergeben, y.draussen, y.draussen_min, y.unter18, y.ohne_beginn, y.stufen, y.verbleib, y.voll && y.voll.n, y.saeulen.reduce((n, q) => n + q.n, 0)]) }
+  const soll = fest([6, 1, 2, null, 2, 2, [{ stufe: 'gelb', n: 4, gemessen: 4, schnitt: 12, ziel: 30, im_ziel: 4 }, { stufe: '', n: 2, gemessen: 0, schnitt: null, ziel: null, im_ziel: null }], [{ id: 'entlassen', n: 5 }, { id: 'rettungsdienst', n: 1 }], 2, 6])
+  for (const k of ['fuehrung', 'arzt', 'admin']) { r = await g(`einsatz/${E4}/auswertung`, k); T('Auswertung aus den Fällen: ' + k, r.s === 200 && zahlenVon(r) === soll && r.d.stellen[0].personen === 3 && min(r.d.stellen[0].von, r.d.stellen[0].bis) === 245, r); if (zahlenVon(r) !== soll) console.log(zahlenVon(r)) }
+  const ohneNamen = (x) => !/Mustermann|Erika|"EM"|Umgeknickt|Beispiel|Mutter/.test(x) && !ids.some((f) => x.includes(f)); T('… ohne Namen und ohne Kennung eines Patienten', ohneNamen(r.x))
+
+  // Zeiten aus der Dienstliste: bis zum letzten Patienten (5 Minuten nach dem geplanten Ende)
+  r = await g('meine-zeiten', 'h1'); let m = r.d.zeiten.find((z) => z.einsatz_id === E4); T('Eigene Zeit als Vorschlag', r.s === 200 && m && min(m.von, m.bis) === 245 && m.stichwort === 'Stadtfest Musterstadt', r)
+  r = await g('meine-zeiten', 'h2'); m = r.d.zeiten.find((z) => z.einsatz_id === E4); T('… früher ausgetragen', m && min(m.von, m.bis) === 180, r)
+  for (const k of ['h4', 'leitstelle', 'fuehrung']) { r = await g('meine-zeiten', k); T('… nichts für ' + k, r.s === 200 && !r.d.zeiten.some((z) => z.einsatz_id === E4), r) }
+  r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung')
+  T('Nachbereitung: offen sind 6 Protokolle, eingetragen ist noch niemand', r.s === 200 && r.d.fertig && r.d.protokolle.gesamt === 6 && r.d.protokolle.fertig === 0 && r.d.protokolle.offen.length === 6 && !r.d.darf_protokolle && r.d.zeiten.offen === 0 && r.d.zeiten.fehlt === 3 && r.d.zeiten.liste.map((z) => z.name).join() === 'Anna Beispiel,Ben Beispiel,Cem Beispiel', r)
+  const dz = r.d.zeiten.liste, da = (k, v, b, st = 'offen') => sql('INSERT INTO einsatz_anwesenheit (id, organization_id, einsatz_id, user_id, status, von, bis) VALUES (?,?,?,?,?,?,?)', V(), A, E4, P[k].id, st, v, b)
+  da('h1', dz[0].von, dz[0].bis); da('h2', dz[0].von, dz[0].bis); da('h4', dz[0].von, dz[0].bis, 'bestaetigt')
+  r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung'); T('… zwei Zeiten zu prüfen, eine Person fehlt', r.d.zeiten.offen === 2 && r.d.zeiten.fehlt === 1, r)
+  r = await g(`einsatz/${E4}/nachbereitung`, 'arzt'); T('… die ärztliche Leitung sieht die Zeiten nicht', r.s === 200 && r.d.zeiten === null && r.d.darf_protokolle === true, r)
+  r = await g('nachbereitung', 'fuehrung'); m = r.d.dienste.find((d) => d.einsatz.id === E4); T('Startseite: Dienst mit dem, was offen ist', r.s === 200 && m && m.protokolle_offen === 6 && m.zeiten_offen === 2 && m.patienten === 6, r)
+  r = await g('nachbereitung', 'h1'); T('… für Einsatzkräfte leer', r.s === 200 && r.d.dienste.length === 0, r)
+
+  // Festhalten: erst, wenn nichts mehr offen ist; genau einmal; danach gehen die Fälle, die Zahlen bleiben
+  r = await takt(); T('Takt: noch offene Protokolle, nichts gesichert', r.s === 200 && saetze().length === 0 && r.d.fehler === 0, r)
+  sql("UPDATE sanitaet_faelle SET ueberfuehrt_am=? WHERE einsatz_id=? AND stand='beendet'", zeit(-60), E4)
+  r = await takt(); T('Takt: gesichert', r.d.gesichert === 1 && saetze().length === 1 && r.d.fehler === 0, r)
+  T('… im Datensatz steht niemand', ohneNamen(JSON.stringify(saetze()[0])) && !/user|person_|fall/.test(Object.keys(saetze()[0]).join()))
+  r = await takt(); T('… genau einmal', r.d.gesichert === 0 && saetze().length === 1, r)
+  const sid = saetze()[0].id
+  for (const [m2, b] of [['PATCH', { personen: 99 }], ['DELETE', null]]) { r = await j(m2, `/api/collections/sanitaet_auswertungen/records/${sid}`, b, su); T(`… ${m2} auch für den Superuser nicht`, r.s === 400 || r.s === 403, r) }
+  r = await j('GET', '/api/collections/sanitaet_auswertungen/records', null, P.admin.t); T('… über die API gesperrt', r.s === 403, r)
+  sql("UPDATE sanitaet_faelle SET ueberfuehrt_am=? WHERE einsatz_id=? AND stand='beendet'", zeit(-31 * 1440), E4); sql("UPDATE sanitaet_faelle SET storniert_am=? WHERE einsatz_id=? AND stand='storniert'", zeit(-31 * 1440), E4)
+  r = await takt(); T('Nach 30 Tagen sind die Patienten fort', r.d.geloescht === 7 && lesen('SELECT count(*) n FROM sanitaet_faelle WHERE einsatz_id=?', E4)[0].n === 0, r)
+  r = await g(`einsatz/${E4}/auswertung`, 'arzt'); T('… die Zahlen dieselben', zahlenVon(r) === soll && r.d.stellen[0].personen === 3, r)
+  r = await g('meine-zeiten', 'h1'); m = r.d.zeiten.find((z) => z.einsatz_id === E4); T('… der Vorschlag auch', m && min(m.von, m.bis) === 245, r)
+  r = await g(`einsatz/${E4}/nachbereitung`, 'fuehrung'); T('… alle Protokolle fertig', r.d.protokolle.gesamt === 6 && r.d.protokolle.fertig === 6, r)
+  await j('PATCH', `/api/collections/einsaetze/records/${E4}`, { keyword: 'Stadtfest Musterstadt Samstag' }, P.fuehrung.t)
+  r = await g(`auswertungen/${new Date(Date.now() + ab * 60000).getFullYear()}`, 'admin'); m = r.d.stellen.find((x) => x.einsatz_id === E4); T('Jahr: alle Dienste, Titel wie jetzt am Einsatz', r.s === 200 && m && m.zahlen.patienten === 6 && m.einsatz_titel === 'Stadtfest Musterstadt Samstag' && r.d.stellen.length >= 2 && ohneNamen(r.x), r)
+  r = await g(`auswertungen/${jahr - 1}`, 'admin'); T('… ein anderes Jahr nicht', r.s === 200 && !r.d.stellen.some((x) => x.einsatz_id === E4 && jahr === new Date(Date.now() + ab * 60000).getFullYear()), r)
+  r = await g(`auswertungen/${jahr}`, 'fremd'); T('… fremde Organisation nicht', r.s === 200 && r.d.stellen.length === 0, r)
+  for (const x of ['1999', 'abc', '2026.5', String(jahr + 5)]) { r = await g(`auswertungen/${x}`, 'admin'); T('… Jahr ' + x, r.s === 400 && r.g === 'jahr', r) }
+  // Den Einsatz gibt es nicht mehr: Die Zahlen bleiben mit der Kopie des Namens
+  sql('DELETE FROM einsaetze WHERE id=?', E4); r = await g(`einsatz/${E4}/auswertung`, 'admin'); T('Einsatz gelöscht: Zahlen bleiben', r.s === 200 && r.d.stellen[0].einsatz_titel === 'Stadtfest Musterstadt' && r.d.stellen[0].einsatz_nummer === 'SAN-26-0004', r)
+  r = await g(`einsatz/${E4}/auswertung`, 'fremd'); T('… für andere weiter unbekannt', r.s === 404, r)
+  // Lange kein Takt: erst die Zahlen, dann löschen
+  const E5 = await einsatz(A, 'SAN-26-0005'), S6 = V(), sp = lesen('PRAGMA table_info(sanitaet_faelle)').map((c) => c.name), vorlage = zeile(F10 || '')
+  await p('stellen', { id: S6, einsatz_id: E5, name: 'UHS Nord', bis: zeit(300), plaetze: PL }, 'fuehrung')
+  if (vorlage) {
+    for (let i = 0; i < 5; i++) sql(`INSERT INTO sanitaet_faelle (${sp.map((c) => '`' + c + '`').join()}) VALUES (${sp.map(() => '?').join()})`, ...sp.map((c) => ({ id: V(), einsatz_id: E5, stelle_id: S6, nummer: i + 1, stand: 'beendet', verbleib: 'entlassen', erfasst_am: zeit(-100 * 1440), beendet_am: zeit(-100 * 1440 + 30), ueberfuehrt_am: zeit(-99 * 1440) })[c] ?? vorlage[c]))
+    sql("UPDATE sanitaet_stellen SET status='beendet', von=?, bis=?, beendet_am=? WHERE id=?", zeit(-100 * 1440 - 60), zeit(-100 * 1440 + 200), zeit(-100 * 1440 + 200), S6)
+    r = await takt(); const x = lesen('SELECT zahlen FROM sanitaet_auswertungen WHERE stelle_id=?', S6)[0]
+    T('Lange kein Takt: erst gesichert, dann gelöscht', r.d.gesichert === 1 && r.d.geloescht === 5 && r.d.fehler === 0 && x && JSON.parse(x.zahlen).patienten === 5, r)
+  }
+}
+
 // ── Viele Fälle: Zeiten (nur Anzeige) ──
 {
   const d = db(), sp = d.prepare('PRAGMA table_info(sanitaet_faelle)').all().map((c) => c.name), alt = d.prepare('SELECT * FROM sanitaet_faelle WHERE id=?').get(F10)
@@ -456,6 +534,17 @@ r = await p(`stellen/${S2}/faelle`, pat, 'h1'); const F10 = r.d.fall.id
   const tafel = () => g(`stellen/${S2}/tafel`, 'h1')
   console.log(`  500 Fälle: Tafel ${await mitte(tafel)} ms, zehn Geräte zugleich ${await mitte(() => Promise.all(Array.from({ length: 10 }, tafel)), 3)} ms, Schritt ${await mitte(() => sch(F10, 'nachgesehen', {}))} ms, Aufnehmen ${await mitte(() => p(`stellen/${S2}/faelle`, { id: V() }, 'h1'))} ms`)
 }
+// ── Aufnehmen, während ein anderer Lauf schreibt ──
+// push.pb.js schreibt jede Minute auf einer eigenen Verbindung (db().newQuery). Schreibt sie zwischen dem Lesen und dem
+// Schreiben unserer Transaktion, scheiterte die Aufnahme nach 7 s mit „database is locked“ (gefunden am 26.12.2026).
+{
+  let n = 0; const d = db(); d.exec('PRAGMA busy_timeout=5000'); const schreibt = d.prepare('UPDATE push_geraete SET geraet=?')
+  const takt = setInterval(() => { schreibt.run(String(n++)) }, 2), t0 = performance.now(), aus = []
+  for (let i = 0; i < 12 && performance.now() - t0 < 20000; i++) aus.push((await p(`stellen/${S2}/faelle`, { id: V(), name: 'Mustermann' }, 'h1')).s)
+  clearInterval(takt); d.close(); const ms = Math.round(performance.now() - t0)
+  T('Aufnehmen, während ein anderer Lauf schreibt', aus.length === 12 && aus.every((x) => x === 200) && n > 20, { s: 0, x: `${aus.join()} nach ${ms} ms, ${n} fremde Schreibvorgänge` })
+}
+
 await j('PATCH', `/api/collections/organizations/records/${A}`, { is_active: false }, su); r = await g(`stellen/${S2}/tafel`, 'admin'); T('Organisation aus', r.s === 403 && r.g === 'modul', r)
 r = await g('uebersicht', 'supb'); T('Supervisor anderer Organisation sieht nichts', r.s === 200 && r.d.dienste.every((d) => d.einsatz.id === EB), r)
 await new Promise((x) => setTimeout(x, 3500))

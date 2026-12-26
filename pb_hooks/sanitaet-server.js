@@ -4,7 +4,7 @@
 // Aufgerufen aus pb_hooks/sanitaet.pb.js über los(e, Name, laden, neuerRecord).
 //
 // Grundsätze (Plan docs/entwuerfe/sanitaetsdienst/plan.md):
-// - Alle neun Sammlungen sind über die API gesperrt; jede Anfrage rechnet den Zugang neu (R.zugangVon).
+// - Alle zehn Sammlungen sind über die API gesperrt; jede Anfrage rechnet den Zugang neu (R.zugangVon).
 // - Jedes Schreiben läuft in einer Transaktion: erst alles prüfen, dann schreiben. PocketBase schreibt immer nur eine
 //   Transaktion zugleich, zwei Geräte können denselben Platz also nicht gleichzeitig belegen.
 // - Fehlertexte, Log und Push nennen nie einen Namen, eine Beschwerde oder eine Eingabe.
@@ -14,9 +14,10 @@
 // Regeln für diese Datei wie in einsatzdoku-server.js: kein Spread, keine Vorgabewerte in Parametern, kein ?. und ??.
 
 const KENNUNG = /^[a-z0-9]{15}$/
-const FASSUNG = 2
+const FASSUNG = 3
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 const STELLEN_MAX = 20
+const TEXT_AUSWERTUNG = "Die Auswertung sehen, wer Einsätze verwaltet, die ärztliche Leitung und die Leitung."
 const FAELLE_MAX = 3000
 
 const FELDER = {
@@ -50,6 +51,10 @@ const FELDER = {
     text: ["organization_id", "einsatz_id", "stelle_id", "name", "status", "code_hash", "code_bis", "token_hash", "erstellt_von", "erstellt_von_name",
       "gekoppelt_am", "beendet_am", "zuletzt_am", "updated"],
     bool: [], zahl: [],
+  },
+  sanitaet_auswertungen: {
+    text: ["organization_id", "einsatz_id", "einsatz_nummer", "einsatz_titel", "stelle_id", "stelle_name", "von", "bis", "zahlen"],
+    bool: [], zahl: ["personen"],
   },
 }
 const SAMMLUNGEN = Object.keys(FELDER)
@@ -119,6 +124,13 @@ function gut(x, extra) { return { ok: true, extra: Object.assign({ jetzt: x.E.pb
 function pfad(x, name) { return String(x.e.request.pathValue(name) || "") }
 
 /**
+ * Als Erstes in jeder Transaktion schreiben (ändert nichts): So gehört uns die Datenbank, bevor wir lesen. Andere Hooks
+ * schreiben auf einer eigenen Verbindung (push.pb.js jede Minute); kam das zwischen unser Lesen und Schreiben, gab
+ * SQLite nach 7 s mit „database is locked“ auf, und die Aufnahme eines Patienten scheiterte. Jetzt wartet sie kurz.
+ */
+function sperren(tx) { tx.db().newQuery("UPDATE `sanitaet_verlauf` SET `art` = `art` WHERE 1 = 0").execute() }
+
+/**
  * In einer Transaktion rechnen und schreiben. fn bekommt x mit app = Transaktion und gibt gut(…) oder { f: Fehler }
  * zurück; bei einem Fehler wird alles zurückgenommen, auch was fn schon geschrieben hatte.
  */
@@ -126,6 +138,7 @@ function imTx(x, fn) {
   let erg = null
   try {
     x.app.runInTransaction(function (tx) {
+      sperren(tx)
       erg = fn(Object.assign({}, x, { app: tx }))
       if (erg && erg.f) throw new Error("ABBRUCH")
     })
@@ -1158,6 +1171,166 @@ function stelleLaden(x, app, stelleId) {
   liste(app, "sanitaet_faelle", "stelle_id = {:s}", "nummer", FAELLE_MAX + 100, { s: stelleId }).forEach(function (r) { l.faelle.push(alsObjekt(r, "sanitaet_faelle")); l.fallRec[r.id] = r })
   return l
 }
+// ── Nachbereitung ───────────────────────────────────────────────────────────
+// Auswertung ohne Namen (R.auswerten) und die Zeiten aus der Dienstliste als Vorschlag für „Ich war dabei“. Gespeichert
+// wird je Behandlungsstelle genau einmal, sobald jeder Fall Protokoll oder storniert ist: nur Zahlen, ohne Kennung eines
+// Falls oder einer Einsatzkraft. Vorher wird aus den Fällen gerechnet. Danach dürfen die Arbeitsdaten nach 30 Tagen weg.
+
+function auswertungVon(app, stelleId) { return ersteVon(app, "sanitaet_auswertungen", "stelle_id = {:s}", { s: stelleId }) }
+function dienstlisteVon(app, einsatzId, orgId) {
+  return liste(app, "sanitaet_dienstliste", "einsatz_id = {:e} && organization_id = {:o}", "name", 2000, { e: einsatzId, o: orgId }).map(function (r) { return alsObjekt(r, "sanitaet_dienstliste") })
+}
+/** Letzter Patient je Stelle, so viel wie R.dienstEnde braucht; sind die Fälle schon gelöscht, aus der Auswertung. */
+function letzteDer(x, stellen) {
+  const aus = []
+  stellen.forEach(function (st) {
+    const a = auswertungVon(x.app, st.id)
+    if (a) { aus.push({ stelle_id: st.id, stand: "beendet", beendet_am: s(a, "bis") }); return }
+    const spaet = x.E.zeitMs(st.bis)
+    if (spaet === null) return
+    const l = liste(x.app, "sanitaet_faelle", "stelle_id = {:s} && stand = 'beendet' && beendet_am != '' && beendet_am <= {:t}", "-beendet_am", 1, { s: st.id, t: x.E.pbZeit(spaet + x.R.GRENZEN.UEBERZIEHEN_H * 3600000) })
+    if (l.length) aus.push({ stelle_id: st.id, stand: "beendet", beendet_am: s(l[0], "beendet_am") })
+  })
+  return aus
+}
+/** Satz für die Auswertung einer beendeten Stelle: gespeichert oder aus den Fällen. Nummer und Titel wie jetzt am Einsatz. */
+function auswertungSatz(x, st, einsatzRec) {
+  const a = auswertungVon(x.app, st.id), e = einsatzRec ? alsEinsatz(x.E, einsatzRec) : null
+  if (a) {
+    return {
+      einsatz_id: s(a, "einsatz_id"), einsatz_nummer: e ? e.nummer : s(a, "einsatz_nummer"), einsatz_titel: e ? e.stichwort : s(a, "einsatz_titel"), stelle_id: st.id, stelle_name: s(a, "stelle_name"),
+      von: s(a, "von"), bis: s(a, "bis"), personen: z(a, "personen"), zahlen: json(s(a, "zahlen"), { patienten: 0, nur_gesamt: true }),
+    }
+  }
+  const faelle = liste(x.app, "sanitaet_faelle", "stelle_id = {:s}", "", FAELLE_MAX + 100, { s: st.id }).map(function (r) { return alsObjekt(r, "sanitaet_faelle") })
+  const ende = x.R.dienstEnde(st, faelle)
+  return {
+    einsatz_id: st.einsatz_id, einsatz_nummer: e ? e.nummer : st.einsatz_nummer, einsatz_titel: e ? e.stichwort : "", stelle_id: st.id, stelle_name: st.name,
+    von: st.von, bis: ende === null ? st.bis : x.E.pbZeit(ende), personen: x.R.personenImDienst(dienstlisteVon(x.app, st.einsatz_id, st.organization_id), ende),
+    zahlen: x.R.auswerten(st, faelle, einstellungen(x, st.organization_id).werte),
+  }
+}
+/**
+ * Die Zahlen einer Stelle festhalten, genau einmal. dringend: auch, wenn noch etwas offen ist (gleich gehen Fälle weg).
+ * Gibt zurück, ob gespeichert wurde.
+ */
+function auswertungSichern(x, stelleId, dringend) {
+  const l = stelleLaden(x, x.app, stelleId)
+  if (!l || l.stelle.status !== "beendet" || auswertungVon(x.app, stelleId)) return false
+  if (!dringend && !x.R.auswertungFertig(l.stelle, l.faelle)) return false
+  const satz = auswertungSatz(x, l.stelle, finden(x.app, "einsaetze", l.stelle.einsatz_id))
+  neuerSatz(x, "sanitaet_auswertungen", neueId(), Object.assign({ organization_id: l.stelle.organization_id }, satz, { zahlen: satz.zahlen }))
+  return true
+}
+
+function auswertungenHolen(x) {
+  const org = x.k.person.organization_id
+  if (!x.R.darfAuswertung(x.k.person)) return { f: fehler("recht", TEXT_AUSWERTUNG) }
+  const jahr = Number(pfad(x, "jahr")), heute = x.R.jahrVon(x.E.pbZeit(x.jetzt))
+  if (!(jahr >= 2020 && jahr <= heute + 1) || jahr % 1 !== 0) return { f: fehler("jahr", "Dieses Jahr gibt es hier nicht.") }
+  const g = x.R.jahrSpanne(jahr), stellen = {}, saetze = [], einsatz = {}
+  const einsatzRec = function (id) { if (!(id in einsatz)) { const r = finden(x.app, "einsaetze", id); einsatz[id] = r && s(r, "organization_id") === org ? r : null } return einsatz[id] }
+  const f = { o: org, a: g.von, b: g.bis }
+  liste(x.app, "sanitaet_stellen", "organization_id = {:o} && status = 'beendet' && von >= {:a} && von < {:b}", "-von", 2000, f).forEach(function (r) {
+    const st = alsStelle(x.R, r)
+    stellen[r.id] = true
+    saetze.push(auswertungSatz(x, st, einsatzRec(st.einsatz_id)))
+  })
+  // Stellen ohne Einsatz gehen nach einem Jahr, ihre Zahlen bleiben
+  liste(x.app, "sanitaet_auswertungen", "organization_id = {:o} && von >= {:a} && von < {:b}", "-von", 2000, f).forEach(function (r) {
+    if (!stellen[s(r, "stelle_id")]) saetze.push(auswertungSatz(x, { id: s(r, "stelle_id") }, einsatzRec(s(r, "einsatz_id"))))
+  })
+  let erstes = heute
+  const alt = [liste(x.app, "sanitaet_stellen", "organization_id = {:o} && status = 'beendet'", "von", 1, f), liste(x.app, "sanitaet_auswertungen", "organization_id = {:o}", "von", 1, f)]
+  alt.forEach(function (l) { const j = l.length ? x.R.jahrVon(s(l[0], "von")) : null; if (j !== null && j < erstes) erstes = j })
+  return gut(x, { jahr: jahr, erstes: erstes, letztes: heute, stellen: saetze })
+}
+
+/** Alle beendeten Stellen eines Einsatzes; auch wenn es den Einsatz nicht mehr gibt, nur die der eigenen Organisation. */
+function auswertungHolen(x) {
+  const org = x.k.person.organization_id, id = pfad(x, "id")
+  if (!x.R.darfAuswertung(x.k.person)) return { f: fehler("recht", TEXT_AUSWERTUNG) }
+  if (!KENNUNG.test(id)) return { f: fehler("einsatz", x.R.GRUND_TEXTE.einsatz) }
+  let rec = finden(x.app, "einsaetze", id)
+  if (rec && s(rec, "organization_id") !== org) rec = null
+  const f = { e: id, o: org }, stellen = {}, saetze = []
+  let offen = 0
+  liste(x.app, "sanitaet_stellen", "einsatz_id = {:e} && organization_id = {:o}", "von", 200, f).forEach(function (r) {
+    stellen[r.id] = true
+    if (s(r, "status") === "beendet") saetze.push(auswertungSatz(x, alsStelle(x.R, r), rec)); else offen++
+  })
+  liste(x.app, "sanitaet_auswertungen", "einsatz_id = {:e} && organization_id = {:o}", "von", 200, f).forEach(function (r) {
+    if (!stellen[s(r, "stelle_id")]) saetze.push(auswertungSatz(x, { id: s(r, "stelle_id") }, rec))
+  })
+  if (!rec && !saetze.length) return { f: fehler("einsatz", x.R.GRUND_TEXTE.einsatz) }
+  return gut(x, { stellen: saetze, offen: offen })
+}
+
+/** Was nach einem Dienst noch offen ist: Protokolle und Einsatzzeiten; dazu die Zeiten aus der Dienstliste. */
+function nachbereitungVon(x, l) {
+  const p = x.k.person, darfZeiten = p.leitung || p.fuehrung, protokolle = { gesamt: 0, fertig: 0, offen: [] }
+  const stellen = l.stellen.map(function (st) {
+    const a = auswertungVon(x.app, st.id), eigene = x.R.gezaehlt(st, l.faelle), n = a ? json(s(a, "zahlen"), { patienten: 0 }).patienten : eigene.length
+    const offen = a ? [] : eigene.filter(function (f) { return f.ueberfuehrt_am === "" })
+    protokolle.gesamt += n
+    protokolle.fertig += n - offen.length
+    const ende = x.R.stelleEnde(st, l.faelle)
+    offen.forEach(function (f) {
+      protokolle.offen.push({ fall_id: f.id, nummer: f.nummer, zustaendig: f.zustaendig_name, bis: ende === null ? "" : x.E.pbZeit(ende + x.R.GRENZEN.UEBERFUEHREN_H * 3600000) })
+    })
+    return { id: st.id, name: st.name, status: st.status, von: st.von, bis: st.bis, patienten: n }
+  })
+  let zeiten = null
+  if (darfZeiten && sammlungDa(x.app, "einsatz_anwesenheit")) {
+    const dz = x.R.dienstzeiten(l.dienst, l.stellen, letzteDer(x, l.stellen))
+    const e = liste(x.app, "einsatz_anwesenheit", "einsatz_id = {:e} && organization_id = {:o}", "", 5000, { e: l.einsatz.id, o: p.organization_id }).map(function (r) {
+      return { id: r.id, user_id: s(r, "user_id"), status: s(r, "status"), von: s(r, "von"), bis: s(r, "bis") }
+    })
+    const ab = x.R.zeitenAbgleich(e, dz)
+    zeiten = { offen: ab.gleich.length + ab.anders.length, fehlt: ab.fehlt.length, liste: dz }
+  }
+  return { fertig: l.stellen.length > 0 && l.stellen.every(function (st) { return st.status === "beendet" }), stellen: stellen, protokolle: protokolle, darf_protokolle: p.leitung || p.aerztlich, zeiten: zeiten }
+}
+function nachbereitungHolen(x) {
+  if (!x.R.darfAuswertung(x.k.person)) return { f: fehler("recht", TEXT_AUSWERTUNG) }
+  const l = lage(x, pfad(x, "id"))
+  if (!l) return { f: fehler("einsatz", x.R.GRUND_TEXTE.einsatz) }
+  return gut(x, nachbereitungVon(x, l))
+}
+/** Dienste der letzten 30 Tage, der neueste zuerst: für die Startseite */
+function nachbereitungListe(x) {
+  if (!x.R.darfAuswertung(x.k.person)) return gut(x, { dienste: [] })
+  const ids = [], aus = []
+  liste(x.app, "sanitaet_stellen", "organization_id = {:o} && status = 'beendet' && beendet_am > {:t}", "-beendet_am", 200, { o: x.k.person.organization_id, t: x.E.pbZeit(x.jetzt - 30 * 86400000) })
+    .forEach(function (r) { const id = s(r, "einsatz_id"); if (ids.indexOf(id) < 0) ids.push(id) })
+  ids.slice(0, 5).forEach(function (id) {
+    const l = lage(x, id)
+    if (!l) return
+    const n = nachbereitungVon(x, l)
+    if (!n.fertig) return
+    aus.push({
+      einsatz: { id: l.einsatz.id, nummer: l.einsatz.nummer, stichwort: l.einsatz.stichwort, beginn: l.einsatz.beginn }, patienten: n.protokolle.gesamt,
+      protokolle_offen: n.protokolle.offen.length, zeiten_offen: n.zeiten ? n.zeiten.offen : 0,
+    })
+  })
+  return gut(x, { dienste: aus })
+}
+
+/** Eigene Zeiten aus der Dienstliste der letzten 30 Tage, als Vorschlag für „Ich war dabei“. Trägt nichts ein. */
+function meineZeiten(x) {
+  const p = x.k.person, aus = []
+  liste(x.app, "sanitaet_dienstliste", "user_id = {:u} && organization_id = {:o} && (status = 'aktiv' || status = 'ausgetragen')", "-updated", 60, { u: p.id, o: p.organization_id }).forEach(function (r) {
+    const rec = finden(x.app, "einsaetze", s(r, "einsatz_id"))
+    if (!rec || s(rec, "organization_id") !== p.organization_id) return
+    const e = alsEinsatz(x.E, rec), beginn = x.E.zeitMs(e.beginn)
+    if (e.herkunft === "probe" || beginn === null || x.jetzt - beginn > 30 * 86400000) return
+    const stellen = liste(x.app, "sanitaet_stellen", "einsatz_id = {:e} && organization_id = {:o}", "von", 200, { e: e.id, o: p.organization_id }).map(function (q) { return alsStelle(x.R, q) })
+    const d = x.R.dienstzeiten([alsObjekt(r, "sanitaet_dienstliste")], stellen, letzteDer(x, stellen))[0]
+    if (d) aus.push({ einsatz_id: e.id, nummer: e.nummer, stichwort: e.stichwort, beginn: e.beginn, von: d.von, bis: d.bis })
+  })
+  return gut(x, { zeiten: aus })
+}
+
 /** Ein offenes Protokoll 24 h nach dem Ende des Dienstes übernehmen, damit es nicht unsichtbar bleibt. */
 function vomServer(x, stelleId, fallId) {
   return imTx(x, function (y) {
@@ -1195,10 +1368,11 @@ function darfWeg(app, R, sammlung, rec, jetzt) {
     case "sanitaet_zugriffe": return R.nachweisLoeschbar(s(rec, "am"), jetzt)
     case "sanitaet_dienstliste": case "sanitaet_bildschirme": return R.nachweisLoeschbar(s(rec, "updated"), jetzt)
     case "sanitaet_stellen": {
-      // Eine Stelle bleibt für die Statistik; nur ohne Einsatz und ohne Fälle geht sie nach einem Jahr
+      // Eine Stelle bleibt, solange es ihren Einsatz gibt; nur ohne Einsatz und ohne Fälle geht sie nach einem Jahr
       if (s(rec, "status") !== "beendet" || !R.nachweisLoeschbar(s(rec, "beendet_am"), jetzt)) return false
       return !finden(app, "einsaetze", s(rec, "einsatz_id")) && !ersteVon(app, "sanitaet_faelle", "stelle_id = {:s}", { s: rec.id })
     }
+    // Auswertungen (nur Zahlen), Einstellungen, Standorte
     default: return false
   }
 }
@@ -1206,7 +1380,7 @@ function darfWeg(app, R, sammlung, rec, jetzt) {
 /** Ein Lauf. Ein Fehler an einem Fall hält die anderen nicht auf; im Log stehen nur Zahlen und Kennungen. */
 function takt(app, M, neu, jetzt) {
   const x = ohneAnfrage(app, M, neu, jetzt), R = M.R, E = M.E
-  const n = { ueberfuehrt: 0, beendet: 0, geloescht: 0, fehler: 0 }
+  const n = { ueberfuehrt: 0, beendet: 0, gesichert: 0, geloescht: 0, fehler: 0 }
   const versuch = function (was, id, fn) {
     try { fn() } catch (err) { n.fehler++; app.logger().error("[sanitaet] Takt: " + was + " gescheitert", "id", id, "fehler", String((err && err.message) || err).slice(0, 200)) }
   }
@@ -1233,12 +1407,21 @@ function takt(app, M, neu, jetzt) {
       })
     })
   })
-  // 2. Arbeitsdaten 30 Tage nach der Überführung oder dem Storno
+  // 2. Zahlen ohne Namen festhalten, sobald an einer beendeten Stelle nichts mehr offen ist
+  const sichern = function (id, dringend) { imTx(x, function (y) { if (auswertungSichern(y, id, dringend)) n.gesichert++; return gut(y, {}) }) }
+  liste(app, "sanitaet_stellen", "status = 'beendet' && beendet_am > {:t}", "", 5000, { t: E.pbZeit(jetzt - 60 * 86400000) }).forEach(function (r) {
+    if (!auswertungVon(app, r.id)) versuch("Auswertung", r.id, function () { sichern(r.id, false) })
+  })
+  // 3. Arbeitsdaten 30 Tage nach der Überführung oder dem Storno. Fehlen die Zahlen noch (lange kein Takt), erst sie;
+  //    klappt das nicht, geht der Patient trotzdem: Die Frist zählt mehr als die Statistik.
   const alt30 = E.pbZeit(jetzt - R.GRENZEN.ARBEITSDATEN_TAGE * 86400000)
   liste(app, "sanitaet_faelle", "(ueberfuehrt_am != '' && ueberfuehrt_am < {:t}) || (stand = 'storniert' && storniert_am != '' && storniert_am < {:t})", "", 500, { t: alt30 }).forEach(function (r) {
     versuch("Löschen", r.id, function () {
       if (!darfWeg(app, R, "sanitaet_faelle", r, jetzt)) return
+      const stelleId = s(r, "stelle_id")
+      if (!auswertungVon(app, stelleId)) versuch("Auswertung", stelleId, function () { sichern(stelleId, true) })
       app.runInTransaction(function (tx) {
+        sperren(tx)
         liste(tx, "sanitaet_dokus", "fall_id = {:f}", "", 10, { f: r.id }).forEach(function (q) { tx.delete(q) })
         liste(tx, "sanitaet_verlauf", "fall_id = {:f}", "", 5000, { f: r.id }).forEach(function (q) { tx.delete(q) })
         tx.delete(tx.findRecordById("sanitaet_faelle", r.id))
@@ -1246,7 +1429,7 @@ function takt(app, M, neu, jetzt) {
       n.geloescht++
     })
   })
-  // 3. Nachweise nach einem Jahr
+  // 4. Nachweise nach einem Jahr
   const alt365 = E.pbZeit(jetzt - R.GRENZEN.ZUGRIFFE_TAGE * 86400000)
   const jahr = [["sanitaet_zugriffe", "am < {:t}"], ["sanitaet_verlauf", "fall_id = '' && am < {:t}"], ["sanitaet_dienstliste", "updated < {:t}"], ["sanitaet_bildschirme", "updated < {:t}"], ["sanitaet_stellen", "status = 'beendet' && beendet_am < {:t}"]]
   jahr.forEach(function (j) {
@@ -1254,7 +1437,7 @@ function takt(app, M, neu, jetzt) {
       liste(app, j[0], j[1], "", 1000, { t: alt365 }).forEach(function (r) { if (darfWeg(app, R, j[0], r, jetzt)) versuch("Löschen", r.id, function () { app.delete(r); n.geloescht++ }) })
     })
   })
-  if (n.ueberfuehrt || n.beendet || n.geloescht || n.fehler) app.logger().info("[sanitaet] Takt", "ueberfuehrt", n.ueberfuehrt, "beendet", n.beendet, "geloescht", n.geloescht, "fehler", n.fehler)
+  if (n.ueberfuehrt || n.beendet || n.gesichert || n.geloescht || n.fehler) app.logger().info("[sanitaet] Takt", "ueberfuehrt", n.ueberfuehrt, "beendet", n.beendet, "gesichert", n.gesichert, "geloescht", n.geloescht, "fehler", n.fehler)
   return n
 }
 /** Alle Sammlungen da, und die Fälle mit den Feldern dieser Fassung? Sonst ginge ein Notfall draußen ohne seine Zeiten verloren. */
@@ -1278,6 +1461,7 @@ const ROUTEN = {
   doku: { fn: dokuHolen }, "doku-speichern": { fn: dokuSpeichern }, abschliessen: { fn: fallAbschliessen },
   bildschirme: { fn: bildschirme }, "bildschirm-anlegen": { fn: bildschirmAnlegen }, "bildschirm-trennen": { fn: bildschirmTrennen },
   koppeln: { fn: bildschirmKoppeln, wer: "geraet" }, "bildschirm-tafel": { fn: bildschirmTafel, wer: "geraet" }, "bildschirm-name": { fn: bildschirmName, wer: "geraet" },
+  auswertungen: { fn: auswertungenHolen }, auswertung: { fn: auswertungHolen }, nachbereitung: { fn: nachbereitungHolen }, "nachbereitung-liste": { fn: nachbereitungListe }, "meine-zeiten": { fn: meineZeiten },
   stand: { wer: "superuser", fn: function (x) {
     const da = {}
     SAMMLUNGEN.forEach(function (n) { da[n] = sammlungDa(x.app, n) })

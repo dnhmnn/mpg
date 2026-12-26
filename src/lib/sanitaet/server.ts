@@ -22,6 +22,8 @@ export * from './aufbewahrung'
 export * from './ansicht'
 export * from './bildschirm'
 export * from './protokoll'
+export * from './auswertung'
+export * from './dienstzeiten'
 
 /** Fassung dieser Rechnung (der Hook meldet sie, damit App und Server erkennbar zusammenpassen) */
-export const FASSUNG = 2
+export const FASSUNG = 3

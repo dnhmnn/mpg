@@ -39,7 +39,7 @@ function felder(): Record<string, Record<string, Feld>> {
 const F = felder()
 
 describe('Skript, Server-Datei und Hook passen zusammen', () => {
-  it('dieselben neun Sammlungen, jedes gelesene Feld wird angelegt und umgekehrt', () => {
+  it('dieselben zehn Sammlungen, jedes gelesene Feld wird angelegt und umgekehrt', () => {
     expect(Object.keys(F).sort()).toEqual([...S.SAMMLUNGEN].sort())
     for (const name of S.SAMMLUNGEN) {
       const liest = [...S.FELDER[name].text, ...S.FELDER[name].bool, ...S.FELDER[name].zahl].filter((x: string) => x !== 'updated').sort()
@@ -65,7 +65,7 @@ describe('Skript, Server-Datei und Hook passen zusammen', () => {
   it('Schlüssel und Hashwerte sind versteckt', () => {
     for (const [s, f] of [['sanitaet_einstellungen', 'pin_hash'], ['sanitaet_einstellungen', 'pin_salz'], ['sanitaet_bildschirme', 'code_hash'], ['sanitaet_bildschirme', 'token_hash']]) expect(F[s][f].typ).toBe('geheim')
   })
-  it('der Hook sperrt alle neun gegen Anlegen, Ändern und Löschen über die API und gegen Löschen vor der Frist', () => {
+  it('der Hook sperrt alle zehn gegen Anlegen, Ändern und Löschen über die API und gegen Löschen vor der Frist', () => {
     for (const ereignis of ['onRecordCreateRequest', 'onRecordUpdateRequest', 'onRecordDeleteRequest', 'onRecordDelete']) {
       const m = new RegExp(`^${ereignis}\\([\\s\\S]*?^\\}, (.*)\\)$`, 'm').exec(HOOK)!
       expect([ereignis, [...m[1].matchAll(/"(\w+)"/g)].map(x => x[1]).sort()]).toEqual([ereignis, [...S.SAMMLUNGEN].sort()])

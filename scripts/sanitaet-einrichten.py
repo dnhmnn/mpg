@@ -4,7 +4,7 @@
 # Aufruf auf dem Server (erst die Hooks kopieren und PocketBase neu starten, siehe docs/pocketbase-regeln.md,
 # „Sanitätsdienst: Sammlungen und Routen“):
 #   python3 scripts/sanitaet-einrichten.py             nur ansehen, nichts ändern
-#   python3 scripts/sanitaet-einrichten.py anwenden    die neun Sammlungen anlegen oder fehlende Felder ergänzen
+#   python3 scripts/sanitaet-einrichten.py anwenden    die zehn Sammlungen anlegen oder fehlende Felder ergänzen
 #
 # 1. Prüft, dass der Hook läuft (GET /api/responda/sanitaet/stand als Superuser). Ohne ihn legt „anwenden“ nichts an:
 #    Er sperrt die Sammlungen gegen Löschen und Ändern und führt die Löschfristen aus. Genauso muss der Hook
@@ -19,7 +19,7 @@ import getpass, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 API = os.environ.get("RESPONDA_API", "https://api.responda.systems").rstrip("/")
 TOKEN = ""
-FASSUNG = 2
+FASSUNG = 3
 REGELN = ["listRule", "viewRule", "createRule", "updateRule", "deleteRule"]
 
 
@@ -76,6 +76,11 @@ FELDER = {
         ORG, text("einsatz_id", True, 15), text("stelle_id", True, 15), text("name", False, 80), auswahl("status", ["wartet", "gekoppelt", "getrennt"], True), geheim("code_hash"), datum("code_bis"),
         geheim("token_hash"), text("erstellt_von", False, 15), text("erstellt_von_name"), datum("gekoppelt_am"), datum("zuletzt_am"), datum("beendet_am"),
     ],
+    # Nur Zahlen je beendeter Behandlungsstelle: kein Name, keine Nummer, keine Kennung eines Patienten
+    "sanitaet_auswertungen": [
+        ORG, text("einsatz_id", True, 15), text("einsatz_nummer", False, 60), text("einsatz_titel"), text("stelle_id", True, 15), text("stelle_name", False, 80), datum("von", True), datum("bis"),
+        zahl_("personen"), jsonfeld("zahlen", 20000),
+    ],
 }
 
 
@@ -97,6 +102,8 @@ INDIZES = {
     "sanitaet_zugriffe": [index("idx_san_zugriffe_fall", "sanitaet_zugriffe", ["fall_id", "am"]), index("idx_san_zugriffe_am", "sanitaet_zugriffe", ["am"])],
     "sanitaet_bildschirme": [index("idx_san_bild_stelle", "sanitaet_bildschirme", ["stelle_id"]), index("idx_san_bild_token", "sanitaet_bildschirme", ["token_hash"], True, "`token_hash` != ''"),
                              index("idx_san_bild_code", "sanitaet_bildschirme", ["code_hash"], True, "`code_hash` != ''")],
+    # Je Stelle genau einmal
+    "sanitaet_auswertungen": [index("idx_san_ausw_stelle", "sanitaet_auswertungen", ["stelle_id"], True), index("idx_san_ausw_org", "sanitaet_auswertungen", ["organization_id", "von"])],
 }
 
 BRAUCHT = {

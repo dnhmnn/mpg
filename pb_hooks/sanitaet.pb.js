@@ -11,6 +11,7 @@
 //   sanitaet_verlauf        Wer hat wann was geändert; unveränderlich
 //   sanitaet_zugriffe       Wer hat wann einen Fall geöffnet oder einen Namen aufgedeckt; unveränderlich, ein Jahr
 //   sanitaet_bildschirme    Gekoppelte Bildschirme (Code und Schlüssel nur als Hash)
+//   sanitaet_auswertungen   Zahlen je beendeter Stelle, ohne Namen und ohne Kennung eines Patienten; bleiben
 // Alle API-Regeln sind gesperrt (scripts/sanitaet-einrichten.py); dieser Hook sperrt dazu jedes Anlegen, Ändern und
 // Löschen über die API, auch für den Superuser. Gelesen und geschrieben wird nur über die Routen unten.
 //
@@ -26,20 +27,20 @@
 
 onRecordCreateRequest((e) => {
   throw new ForbiddenError("Der Sanitätsdienst wird nur über die App geschrieben.")
-}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme")
+}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme", "sanitaet_auswertungen")
 
 onRecordUpdateRequest((e) => {
   throw new ForbiddenError("Der Sanitätsdienst wird nur über die App geschrieben.")
-}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme")
+}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme", "sanitaet_auswertungen")
 
 onRecordDeleteRequest((e) => {
   throw new ForbiddenError("Der Sanitätsdienst löscht nach festen Fristen selbst.")
-}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme")
+}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme", "sanitaet_auswertungen")
 
-// Verlauf und Zugriffe ändert niemand, auch kein eigener Code
+// Verlauf, Zugriffe und Auswertungen ändert niemand, auch kein eigener Code
 onRecordUpdate((e) => {
-  throw new BadRequestError("Verlauf und Zugriffsprotokoll sind unveränderlich.")
-}, "sanitaet_verlauf", "sanitaet_zugriffe")
+  throw new BadRequestError("Verlauf, Zugriffsprotokoll und Auswertung sind unveränderlich.")
+}, "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_auswertungen")
 
 // Löschen nur nach den Fristen (Takt), auf jedem Weg, auch beim Leeren der Sammlung
 onRecordDelete((e) => {
@@ -48,7 +49,7 @@ onRecordDelete((e) => {
     throw new BadRequestError("Diese Daten des Sanitätsdienstes bleiben bis zum Ende ihrer Frist.")
   }
   return e.next()
-}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme")
+}, "sanitaet_einstellungen", "sanitaet_standorte", "sanitaet_stellen", "sanitaet_dienstliste", "sanitaet_faelle", "sanitaet_dokus", "sanitaet_verlauf", "sanitaet_zugriffe", "sanitaet_bildschirme", "sanitaet_auswertungen")
 
 onCollectionDelete((e) => {
   if (e.collection.name.indexOf("sanitaet_") === 0) throw new BadRequestError("Diese Sammlung gehört zum Sanitätsdienst und bleibt.")
@@ -186,3 +187,14 @@ routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/freihalten", (e) => requir
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/zeit-berichtigen", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "zeit-berichtigen"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/ort-trupp", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "ort-trupp"))
 routerAdd("POST", "/api/responda/sanitaet/faelle/{id}/stelle", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "schritt", (d) => require(`${__hooks}/` + d), (c) => new Record(c), "stelle"))
+// Nachbereitung: nur Zahlen, und die Zeiten aus der Dienstliste als Vorschlag
+// GET auswertungen/{jahr}: alle beendeten Stellen eines Jahres (Führung, ärztliche Leitung, Leitung)
+routerAdd("GET", "/api/responda/sanitaet/auswertungen/{jahr}", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "auswertungen", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
+// GET einsatz/{id}/auswertung: die beendeten Stellen eines Einsatzes, ohne Namen
+routerAdd("GET", "/api/responda/sanitaet/einsatz/{id}/auswertung", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "auswertung", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
+// GET einsatz/{id}/nachbereitung: offene Protokolle, offene Einsatzzeiten, Zeiten aus der Dienstliste
+routerAdd("GET", "/api/responda/sanitaet/einsatz/{id}/nachbereitung", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "nachbereitung", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
+// GET nachbereitung: Dienste der letzten 30 Tage mit dem, was offen ist
+routerAdd("GET", "/api/responda/sanitaet/nachbereitung", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "nachbereitung-liste", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
+// GET meine-zeiten: eigene Zeiten aus der Dienstliste, Vorschlag für „Ich war dabei“
+routerAdd("GET", "/api/responda/sanitaet/meine-zeiten", (e) => require(`${__hooks}/sanitaet-server.js`).los(e, "meine-zeiten", (d) => require(`${__hooks}/` + d), (c) => new Record(c)))
