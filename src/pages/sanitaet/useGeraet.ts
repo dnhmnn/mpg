@@ -12,6 +12,7 @@ import { ENTWURF_ANFANG, liegende, liegendeSenden } from './liegend'
 const SPERRE = 'responda-sanitaet-senden'
 /** So oft wird ohne offene Seite nachgesehen, ob das Netz wieder da ist */
 const TAKT_MS = 20000
+const NOCHMAL_MS = 1500
 
 let dieses: Geraet | null = null
 let verbunden = false
@@ -37,8 +38,13 @@ async function allesSenden(g: Geraet) {
 function verbinden() {
   if (verbunden || typeof window === 'undefined') return
   verbunden = true
-  leitungHoeren(o => dieses?.leitung(o))
   const los = () => { if (dieses && dieses.wer.id === werAngemeldet()?.id && document.visibilityState !== 'hidden') void allesSenden(dieses) }
+  leitungHoeren(o => {
+    const warDa = dieses?.leitungWeg === false
+    dieses?.leitung(o)
+    // Oft ist es nur ein Aussetzer: gleich noch einmal, bevor jemand die Uhrzeit statt der Nummer aufs Bändchen schreibt
+    if (!o.gut && warDa) setTimeout(() => { if (dieses?.wartet()) los() }, NOCHMAL_MS)
+  })
   const neu = () => dieses?.neuLesen()
   window.addEventListener('online', los)
   document.addEventListener('visibilitychange', los)

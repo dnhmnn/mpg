@@ -127,9 +127,10 @@ export function FallSeite(p: SdProps & { fallId: string }) {
 
       <AbKopf titel="Verlauf" />
       {offen && darf.dokumentieren && <Notiz laeuft={laeuft} speichern={async text => !!(await schritt(f.id, 'notiz', { text }, 'Notiz gespeichert.'))?.ok} />}
-      <ul className="eza-liste sd-verlauf">
+      {alt && !!f.nummer && !d.verlauf.some(v => v.art === 'aufnahme') && <Hinweis>Frühere Einträge kennt dieses Gerät nicht. Sie stehen hier, sobald wieder Netz da ist.</Hinweis>}
+      {d.verlauf.length > 0 && <ul className="eza-liste sd-verlauf">
         {[...d.verlauf].reverse().map(v => <li key={v.id}>{fallVerlaufText(v)}<small>{[zeitText(v.am, jetzt), v.wer, v.nachgetragen ? 'nachgetragen' : ''].filter(Boolean).join(', ')}</small></li>)}
-      </ul>
+      </ul>}
       {darf.zugriffe && <Zugriffe fallId={f.id} jetzt={jetzt} />}
 
       {offen && (da ? darf.dokumentieren || darf.stornieren : darf.stornieren) && (

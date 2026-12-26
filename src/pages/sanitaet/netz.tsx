@@ -102,7 +102,7 @@ function Zeile({ e, g, l, jetzt, oeffne }: { e: Eintrag; g: Geraet; l: Eintrag[]
   if (e.lage === 'nummer') {
     return (
       <div className="sd-wz">
-        <b className="gross">{nummerText(e.nummer)}</b><p>Aufgenommen um {uhrzeitBerlin(zeitMs(e.am) ?? jetzt)}{e.wem && `, ${e.wem}`}. Bitte aufs Bändchen schreiben.</p>
+        <b className="gross">{nummerText(e.nummer)}</b><p>Aufgenommen um {uhrzeitBerlin(zeitMs(e.am) ?? jetzt)}{e.wem && ` (${e.wem})`}. Bitte aufs Bändchen schreiben.</p>
         {e.text && <p>{e.text}</p>}
         <div className="sd-knoepfe"><button type="button" className="eza-klein voll" onClick={() => g.verwerfen(e.id)}><Icon n="haken" />Erledigt</button><button type="button" className="eza-klein" onClick={() => oeffne('fall', { f: e.fall_id })}>Patient öffnen</button></div>
       </div>

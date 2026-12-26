@@ -227,10 +227,13 @@ export function stummel(e: Eintrag): Eintrag {
  * anderes etwas geändert hat. War die Antwort beim ersten Mal verloren (bereits), sagt der Server die Fassung davor nicht
  * mehr: Dann zählt genau der Sprung, den der eigene Schritt gemacht hätte.
  */
+/** Notiz und Nachgesehen lassen die Fassung am Server stehen (SCHRITTE in pb_hooks/sanitaet-server.js, „neu“) */
+const OHNE_FASSUNG: Art[] = ['notiz', 'nachgesehen']
+
 export function fassungNachziehen(l: Eintrag[], e: Eintrag, r: { version: number; vorher?: number; bereits?: boolean }): Eintrag[] {
   return l.map(x => {
     if (x.id === e.id || x.fall_id !== e.fall_id || x.lage !== 'wartet') return x
-    const davor = r.bereits || r.vorher === undefined ? r.version - (e.art === 'notiz' ? 0 : 1) : r.vorher
+    const davor = r.bereits || r.vorher === undefined ? r.version - (OHNE_FASSUNG.includes(e.art) ? 0 : 1) : r.vorher
     return e.art === 'aufnehmen' ? (r.version === 1 || !r.bereits ? { ...x, version: r.version } : x) : x.version === davor ? { ...x, version: r.version } : x
   })
 }

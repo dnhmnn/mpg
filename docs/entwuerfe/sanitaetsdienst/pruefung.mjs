@@ -297,9 +297,14 @@ for (const [n, q] of [['@collection', '@collection.sanitaet_faelle.name ~ "Muste
   const id = V(), am = zeit(-20), B1 = { id, beschwerde: 'Kreislauf', initialen: 'N. N.', stufe: 'gelb', am }
   r = await p(`stellen/${SID}/faelle`, B1, 'h1'); T('Aufnahme von vorhin', r.s === 200 && r.d.fall.ankunft_angegeben.slice(0, 16) === am.slice(0, 16), r)
   r = await p(`stellen/${SID}/faelle`, B1, 'h1'); T('… noch einmal: bereits', r.s === 200 && r.d.bereits === true && r.d.fall.version === 1, r)
-  const b = V(); r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: 7, vorgang: b }); T('Beenden mit falscher Fassung bleibt liegen', r.s === 409 && r.g === 'version', r)
-  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: 1, vorgang: b }); T('Beenden von vorhin', r.s === 200 && r.d.fall.stand === 'beendet' && Math.abs(Date.parse(zeile(id).beendet_am.replace(' ', 'T')) - (Date.now() - 5 * 60000)) < 5000, r)
-  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: 1, vorgang: b }); T('… Wiederholung zählt einmal', r.s === 200 && r.d.bereits === true, r)
+  // Mit „vorher“ erkennt das Gerät fremde Änderungen dazwischen; Notiz und Nachgesehen lassen die Fassung stehen
+  for (const [n, body, um] of [['notiz', { text: 'Verband' }, 0], ['nachgesehen', { am: zeit(-15) }, 0], ['einschaetzen', { stufe: 'gelb', am: zeit(-14) }, 1], ['stand', { stand: 'behandlung' }, 1], ['stand', { stand: 'wartet' }, 1]]) {
+    const v0 = zeile(id).version; r = await sch(id, n, { ...body, version: v0, vorgang: V() }); T(`vorher und Fassung: ${n}`, r.s === 200 && r.d.vorher === v0 && r.d.fall.version === v0 + um, r)
+  }
+  const vz = zeile(id).version
+  const b = V(); r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: vz + 6, vorgang: b }); T('Beenden mit falscher Fassung bleibt liegen', r.s === 409 && r.g === 'version', r)
+  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: vz, vorgang: b }); T('Beenden von vorhin', r.s === 200 && r.d.fall.stand === 'beendet' && Math.abs(Date.parse(zeile(id).beendet_am.replace(' ', 'T')) - (Date.now() - 5 * 60000)) < 5000, r)
+  r = await sch(id, 'beenden', { verbleib: 'gegangen', am: zeit(-5), version: vz, vorgang: b }); T('… Wiederholung zählt einmal', r.s === 200 && r.d.bereits === true, r)
   await sch(id, 'uebernehmen', { version: zeile(id).version }, 'h1'); r = await p(`faelle/${id}/abschliessen`, { version: 0, vorgang: V() }, 'h1'); T('… und abgeschlossen', r.s === 200, r)
 }
 

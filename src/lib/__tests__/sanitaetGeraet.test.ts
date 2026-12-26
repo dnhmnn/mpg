@@ -69,7 +69,7 @@ function welt() {
     const r = name === 'einschaetzen' ? S.einschaetzen(f, body, wer, t) : name === 'nachgesehen' ? S.nachgesehen(f, body, wer, t) : name === 'notiz' ? S.notieren(f, body, wer, t) : name === 'beenden' ? S.beenden(f, body, wer, t)
       : name === 'angaben' ? S.angabenAendern(f, body, wer, t) : S.standAendern(f, body.stand, wer, t)
     if (r.ok === false) return nein(400, r.grund, r.fehler)
-    faelle[i] = { ...f, ...r.setzen.fall, version: f.version! + (name === 'notiz' ? 0 : 1) }
+    faelle[i] = { ...f, ...r.setzen.fall, version: f.version! + (['notiz', 'nachgesehen'].includes(name) ? 0 : 1) }
     verlauf.push({ ...r.setzen.verlauf, id: String(body.vorgang), fall_id: f.id })
     return ok({ fall: alsVoll(faelle[i]), bereits: false, vorher: f.version })
   }
@@ -191,6 +191,15 @@ describe('Übertragen', () => {
     expect(a.g.tafel(ST)!.tafel.zahlen.anwesend).toBe(1)
     a.g.trotzdem(a.g.liste()[0].id); await a.g.uebertrage()
     expect([w.faelle[0].stand, a.g.liste()]).toEqual(['beendet', []])
+  })
+  it('verlorene Antwort: Die Wiederholung verdeckt nie, was jemand anderes geändert hat', async () => {
+    for (const art of ['nachgesehen', 'notiz', 'einschaetzen'] as const) for (const fremd of [false, true]) {
+      const w = welt(), a = w.geraet(ANNA), k = w.neu(ANNA, { stufe: 'gelb' }); await a.frisch(); a.netz.weg = 'aus'
+      a.g.schrittSichern(k, art, w.kennung(), art === 'notiz' ? { text: 'Verband' } : art === 'einschaetzen' ? { stufe: 'gruen' } : {}); a.g.schrittSichern(k, 'beenden', w.kennung(), { verbleib: 'gegangen' })
+      if (fremd) w.server(BEN, k, 'stand', { stand: 'behandlung' })
+      a.netz.weg = 'stumm'; await a.g.uebertrage(); a.netz.weg = 'an'; await a.g.uebertrage()
+      expect([art, fremd, w.faelle[0].stand, a.g.wartet() + a.g.offen()]).toEqual([art, fremd, fremd ? 'behandlung' : 'beendet', fremd ? 1 : 0])
+    }
   })
   it('Angaben: andere Felder gleichzeitig geändert stört nicht, dieselben schon', async () => {
     const w = welt(), a = w.geraet(ANNA), k = w.neu(ANNA, { beschwerde: 'Sturz' }), k2 = w.neu(ANNA, { beschwerde: 'Biene' }); await a.frisch(); a.netz.weg = 'aus'
