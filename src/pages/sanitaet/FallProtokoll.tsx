@@ -18,6 +18,7 @@ import { verlorenText } from './anzeige'
 import { FallAbschluss, KNOPF_LEISE, KNOPF_VOLL, KleineHilfe, Konflikte } from './karten'
 import type { Zustand } from './schreiber'
 import { useFallSchreiber } from './useFallSchreiber'
+import { useGeraet } from './useGeraet'
 
 const Doku = lazy(() => import('../public/doku/Doku'))
 
@@ -32,6 +33,10 @@ function Nachricht({ titel, children, knoepfe }: { titel: string; children?: Rea
       </div>
     </div>
   )
+}
+
+function OhneNetz({ text }: { text: string }) {
+  return <p role="status" style={{ margin: '0 0 14px', padding: '12px 14px', borderRadius: 12, background: 'var(--lbf-card)', borderLeft: '3px solid var(--lbf-akzent)', boxShadow: '0 1px 4px rgba(0,0,0,0.07)', color: 'var(--lbf-text)', fontSize: 14, lineHeight: 1.45 }}><b>Ohne Netz begonnen.</b> {text}</p>
 }
 
 const ABSATZ = { margin: '10px 0 0', fontSize: 14, color: 'var(--lbf-text)', lineHeight: 1.5 }
@@ -63,12 +68,17 @@ function speicherText(z: Zustand): { text: string; warnt: boolean } {
 }
 
 export default function FallProtokoll() {
+  const { user } = useAuth()
+  return user ? <MitGeraet key={user.id} wer={{ id: user.id, name: String(user.name ?? '') }} /> : <Zwischenschirm />
+}
+
+function MitGeraet({ wer }: { wer: { id: string; name: string } }) {
+  const g = useGeraet(wer)
   const { fallId = '' } = useParams<{ fallId: string }>()
   const navigate = useNavigate()
-  const { user } = useAuth()
   const { org, fehler } = useOrganisation()
-  const { schreiber, zustand: z } = useFallSchreiber(fallId, org?.org_code ?? '', user?.id ?? '')
-  const name = String(user?.name ?? '')
+  const { schreiber, zustand: z } = useFallSchreiber(fallId, org?.org_code ?? '', g)
+  const name = wer.name
 
   /** Für Maske und Pflichtliste: was feststeht, dazu; am Server setzt es der Abschluss selbst. */
   const werte = useMemo<Werte>(() => (z ? {
@@ -107,12 +117,13 @@ export default function FallProtokoll() {
         <Doku
           nurLesen={z.kopf?.dokumentieren === false}
           fall={{
-            werte, setWerte, titel: `Protokoll Nr. ${z.kopf?.nummer}`,
+            werte, setWerte, titel: z.kopf?.nummer ? `Protokoll Nr. ${z.kopf.nummer}` : 'Protokoll, noch ohne Nummer',
             zeile: stand.warnt ? stand.text : [z.kopf?.stelle, stand.text].filter(Boolean).join(' · '), warnt: stand.warnt,
             fest: { einsatz_nr: z.kopf?.einsatz_nr ?? '', unterschrift: name, ...(kleineHilfe(werte) ? { [KLEINE_HILFE_FELD]: String(werte[KLEINE_HILFE_FELD]) } : {}) },
             sichertNicht: z.sichertNicht, gesperrt: z.schliesst, onZurueck: zurueck,
             oben: (zettel, springen) => (
               <>
+                {z.ohneStand && <OhneNetz text={g.nochNichtDa(fallId) ? 'Dieser Patient ist noch nicht übertragen. Das Protokoll bleibt so lange verschlüsselt auf diesem Gerät.' : 'Was andere in diesem Protokoll schon eingetragen haben, siehst du erst wieder mit Netz. Dann wird alles zusammengeführt.'} />}
                 <Konflikte konflikte={z.konflikte} werte={z.werte} wer={z.konfliktVon} ich={name} onKlaeren={(k, wahl) => schreiber.klaeren(k, wahl)} onSpringen={springen} />
                 <KleineHilfe werte={werte} setWerte={setWerte} zettel={zettel} />
               </>

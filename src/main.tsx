@@ -6,7 +6,7 @@ import { einmalNeuLaden, istLadefehler, neueFassungAbfangen, wirdNeuGeladen } fr
 import { pb } from './lib/pocketbase'
 import { pushAbgleichEinrichten } from './lib/push/abgleich'
 import { swAnmelden } from './lib/swAnmelden'
-import { entwuerfeAufraeumen, fensterEinrichten, tresorBereit, tresorOeffnen } from './lib/tresor'
+import { entwuerfeAufraeumen, fensterEinrichten, TRESOR_SANITAET, TRESOR_STAENDE, tresorBereit, tresorOeffnen, tresorSchluesselMit } from './lib/tresor'
 import { ohneAnmeldungLeeren, veralteteLoeschen, wechselBeobachten } from './lib/zwischenspeicher'
 
 // Nach einer Veröffentlichung fehlen der alten Fassung im Gerät Teile — dann einmal neu laden
@@ -137,7 +137,15 @@ if (!root) {
   }
   tresorOeffnen({ api: String(pb.baseURL || '') }).then(zeigen, zeigen)
   // Verfallene Entwürfe (älter als ein Tag) vom Gerät nehmen, sobald der Tresor offen ist (Review F5)
-  void tresorBereit(30_000).then(() => { try { entwuerfeAufraeumen() } catch { /* beim nächsten Start */ } })
+  void tresorBereit(30_000).then(() => {
+    try { entwuerfeAufraeumen() } catch { /* beim nächsten Start */ }
+    // Sanitätsdienst ohne Netz: alte Stände weg, wartende Einträge übertragen (nur laden, wenn etwas da ist)
+    try {
+      if ([TRESOR_STAENDE, TRESOR_SANITAET].some((k) => tresorSchluesselMit(k).length > 0) || tresorSchluesselMit('doku_entwurf_').some((k) => k.includes('_fall_'))) {
+        void import('./pages/sanitaet/hintergrund').then((m) => m.sanitaetStart()).catch(() => { /* beim nächsten Start */ })
+      }
+    } catch { /* beim nächsten Start */ }
+  })
   // Wechselt die angemeldete Person (Abmelden, andere Person, Anmeldung abgelaufen): Antworten im
   // Zwischenspeicher des Service Workers löschen, damit die Nächste am Gerät nichts davon findet
   try {

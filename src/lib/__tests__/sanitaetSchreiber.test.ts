@@ -4,6 +4,7 @@ import type { Antwort, Fehler } from '../../pages/sanitaet/api'
 import {
   FallSchreiber, ZEITEN, basisMitEigenem, konflikteVereinen, type Ablage, type DokuStand, type FallEntwurf, type Kopf, type Netz,
 } from '../../pages/sanitaet/schreiber'
+import { liegende, liegendeSenden } from '../../pages/sanitaet/liegend'
 import { gleich, type Konflikt } from '../../pages/public/doku/zusammenfuehren'
 import { massnahmeEintragen, massnahmenLesen } from '../../pages/public/doku/massnahmen'
 import { verlaufEintragen, verlaufLesen } from '../../pages/public/doku/verlauf'
@@ -368,4 +369,63 @@ describe('Kleine Hilfeleistung unter mehreren', () => {
 it('zum selben Feld gibt es höchstens einen Konflikt, mit dem jüngsten eigenen Wert', () => {
   const k: Konflikt = { art: 'felder', felder: ['hf'], basis: {}, meins: { hf: '1' }, anderes: { hf: '2' } }
   expect(konflikteVereinen([k], [{ ...k, meins: { hf: '3' } }], { hf: '2' })).toEqual([{ ...k, meins: { hf: '3' } }])
+})
+
+describe('Ohne Netz begonnen (P8)', () => {
+  const KOPF: Kopf = { fall_id: 'f', nummer: 0, kennzeichen: '', stelle: 'Süd', einsatz_nr: 'S-1', stand: 'wartet', verbleib: '', dokumentieren: true, abschliessen: false, abgeschlossen: false, protokoll_id: '' }
+  const ohne = async (s: Server, g = new Geraet()) => {
+    s.stoerung = ['hin']
+    const p = new FallSchreiber({ netz: s.fuer('A'), ablage: g, neueKennung: () => `v${++n}`, ersatz: () => ({ kopf: KOPF, werte: { einsatz_nr: 'S-1', alter_wert: '34' } }) })
+    const o = p.oeffnen(); await vi.advanceTimersByTimeAsync(60); await o
+    return Object.assign(p, { g, setze1: (f: string, w: unknown) => p.aendern((v) => ({ ...v, [f]: w })) })
+  }
+  it('schreibt los und führt später mit dem zusammen, was andere eingetragen haben', async () => {
+    const s = new Server(); s.werte = { name: 'Mustermann', alter_wert: '34', hf: '80' }; s.version = 3; s.von = 'B'
+    const p = await ohne(s)
+    expect([p.zustand.phase, p.zustand.ohneStand, p.zustand.kopf?.nummer, p.zustand.werte.alter_wert]).toEqual(['bereit', true, 0, '34'])
+    p.setze1('spo2', '97'); await ruhe(8000)
+    expect([p.zustand.ohneStand, p.zustand.kopf?.nummer, p.zustand.konflikte]).toEqual([false, 7, []])
+    expect(s.werte).toMatchObject({ name: 'Mustermann', alter_wert: '34', hf: '80', spo2: '97' })
+    expect(p.g.liegt).toBeNull()
+  })
+  it('sagt nie „gespeichert“, solange es den Stand am Server nicht kennt, auch ohne eigene Eingabe', async () => {
+    const s = new Server(), p = await ohne(s)
+    s.stoerung = ['hin', 'hin']; await ruhe(3100)
+    expect([p.zustand.sync, p.zustand.ohneStand]).toEqual(['netz', true])
+    await ruhe(45000); expect([p.zustand.sync, p.zustand.ohneStand]).toEqual(['gespeichert', false])
+  })
+  it('beide haben dasselbe Feld gefüllt: ein Mensch entscheidet', async () => {
+    const s = new Server(); s.werte = { hf: '80' }; s.version = 1
+    const p = await ohne(s); p.setze1('hf', '120'); await ruhe(8000)
+    expect([p.zustand.konflikte.length, s.werte.hf]).toEqual([1, '80'])
+  })
+
+  const g = (nochNicht = false) => { const x = { wer: { id: 'u1', name: 'A' }, protokolle: [] as unknown[], wartetZu: () => false, nochNichtDa: () => nochNicht, protokolleSetzen(l: unknown[]) { x.protokolle = l } }; return x }
+  const senden = async (s: Server, abl: Geraet, x = g(), offen = false) => {
+    const r = liegendeSenden(x as never, { netz: () => s.fuer('A'), ablage: () => abl, offen: () => offen, neueKennung: () => `v${++n}`, schluessel: () => ['doku_entwurf_wache_u_u1_fall_f', 'doku_entwurf_wache_u_u2_fall_f', 'doku_entwurf_wache'] })
+    await ruhe(1000); await r
+    return x
+  }
+  const geschlossen = async (s: Server) => { const p = await ohne(s); p.setze1('spo2', '97'); s.stoerung = ['hin']; const v = p.verlassen(); await ruhe(100); await v; expect(p.g.liegt).not.toBeNull(); s.stoerung = []; return p.g }
+  it('findet nur die eigenen Entwürfe', () => {
+    expect(liegende(['doku_entwurf_wache_u_u1_fall_f', 'doku_entwurf_wache_u_u2_fall_f', 'doku_entwurf_wache', 'x_u_u1_fall_f'], 'u1')).toEqual([{ ort: 'wache_u_u1_fall_f', fall_id: 'f' }])
+  })
+  it('ein geschlossenes Protokoll geht von selbst raus, sobald Netz da ist', async () => {
+    const s = new Server(), abl = await geschlossen(s)
+    await senden(s, abl, g(true)); expect(s.version).toBe(0)
+    await senden(s, abl, g(), true); expect(s.version).toBe(0)
+    s.stoerung = ['hin', 'hin']; await senden(s, abl); expect(abl.liegt).not.toBeNull()
+    const x = await senden(s, abl)
+    expect([s.werte.spo2, abl.liegt, x.protokolle]).toEqual(['97', null, []])
+  })
+  it('Streit oder schon abgeschlossen: Der Entwurf bleibt, und jemand wird gebraucht', async () => {
+    const s = new Server(), abl = await geschlossen(s)
+    s.werte = { spo2: '91' }; s.version = 1
+    let x = await senden(s, abl); x = await senden(s, abl)
+    expect([x.protokolle.length, s.werte.spo2, abl.lesen()?.werte.spo2 === '97' || !!abl.lesen()?.konflikte.length]).toEqual([1, '91', true])
+    const s2 = new Server(), abl2 = await geschlossen(s2), vorher = abl2.lesen()?.werte
+    s2.kopf.abgeschlossen = true
+    x = await senden(s2, abl2)
+    expect([x.protokolle.length, abl2.lesen()?.werte]).toEqual([1, vorher])
+  })
 })

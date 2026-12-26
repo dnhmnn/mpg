@@ -1,6 +1,7 @@
 // Patient aufnehmen. Pflicht ist nichts: „Nur Nummer“ legt sofort an, alles andere geht später am Patienten. Die Stufe
 // hat keine Vorwahl. Ist viel los (Zahl der Organisation), fragt die Seite nur Kennzeichen und Platz.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { uhrzeitBerlin, zeitMs } from '../../lib/einsatzdoku/zeit'
 import { newId } from '../../lib/ids'
 import type { Aehnlich } from '../../lib/sanitaet/aehnlich'
 import type { Tafel } from '../../lib/sanitaet/anzeige'
@@ -8,10 +9,12 @@ import { LAENGEN, type StufeId } from '../../lib/sanitaet/typen'
 import { Abschnitt, Feld, Hinweis, Leiste, SchalterZeile, Seite } from '../benutzer/bausteine'
 import { san } from './api'
 import {
-  aehnlichFragen, aehnlichText, angabenBody, feldZuGrund, freiePlaetze, LEERE_ANGABEN, serverZeit, tafelInitialen, werText, type Angaben, type FallVoll, type TafelAntwort,
+  aehnlichFragen, aehnlichText, ankunftPb, angabenBody, feldZuGrund, freiePlaetze, LEERE_ANGABEN, tafelInitialen, werText, type Angaben, type FallVoll, type TafelAntwort,
 } from './patient'
 import { StufenWahl } from './patientTeile'
-import { TafelAlt, useTafel } from './tafel'
+import { zeitText } from './einrichten'
+import { SCHRITT_MS, type Geraet } from './geraet'
+import { TafelAlt, useTafel } from './netz'
 import { Laedt, Stoerung, type SdProps } from './teile'
 
 /** Freie Plätze als Knöpfe je Bereich; ohne: der Wartebereich */
@@ -69,9 +72,10 @@ export function AngabenFelder({ a, setze, fehler, anders = {}, ohneName, nachAlt
   )
 }
 
-export function AufnahmeSeite(p: SdProps & { stelleId: string; platzId: string }) {
-  const { stelleId, orgName, zurueck, oeffne } = p
-  const { d, fehler, laden } = useTafel(stelleId)
+/** papier: vom Papierbogen übertragen, mit der Uhrzeit von damals (höchstens 24 Stunden zurück) */
+export function AufnahmeSeite(p: SdProps & { stelleId: string; platzId: string; papier?: boolean }) {
+  const { stelleId, orgName, zurueck, oeffne, g, papier } = p
+  const { d, fehler, laden, alt } = useTafel(stelleId, g)
   const [runde, setRunde] = useState(0)
   if (!d) return <Seite titel="Patient aufnehmen" unter={orgName} zurueck={zurueck}>{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />}</Seite>
   if (!d.zugang.arbeiten || !d.stelle.offen) {
@@ -82,58 +86,74 @@ export function AufnahmeSeite(p: SdProps & { stelleId: string; platzId: string }
       </Seite>
     )
   }
-  return <Aufnahme key={runde} {...p} platzId={runde ? '' : p.platzId} d={d} alt={fehler} laden={laden} weiter={() => { setRunde(n => n + 1); window.scrollTo(0, 0) }} />
+  return <Aufnahme key={runde} {...p} platzId={runde ? '' : p.platzId} d={d} alt={alt} laden={laden} papier={!!papier} weiter={() => { setRunde(n => n + 1); window.scrollTo(0, 0) }} />
 }
 
-function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, d, alt, laden, weiter }: SdProps & { stelleId: string; platzId: string; d: TafelAntwort; alt: unknown; laden: () => Promise<void>; weiter: () => void }) {
+function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, g, d, alt, laden, papier, weiter }: SdProps & { stelleId: string; platzId: string; d: TafelAntwort; alt: boolean; laden: () => Promise<void>; papier: boolean; weiter: () => void }) {
   // Dieselbe Kennung bei jedem Versuch: Ging nur die Antwort verloren, entsteht kein zweiter Patient
   const [kennung] = useState(() => newId())
-  const gesendet = useRef('')
   const [a, setA] = useState<Angaben>(LEERE_ANGABEN)
   const [stufe, setStufe] = useState<StufeId | ''>('')
   const [platz, setPlatz] = useState(platzId)
   const [fehler, setFehler] = useState<{ feld: string; text: string } | null>(null)
   const [laeuft, setLaeuft] = useState('')
-  const [fertig, setFertig] = useState<FallVoll | null>(null)
+  const [fertig, setFertig] = useState<FallVoll | 'geraet' | null>(null)
   const [mehr, setMehr] = useState(false)
-  const viele = d.tafel.viele.ueber
+  const viele = d.tafel.viele.ueber && !papier
   const kurz = viele && !mehr
+  const papierZeit = papier ? zeitText(ankunftPb(a.ankunft, g.serverJetzt()) || '', g.serverJetzt()) : ''
+  const gestern = /[^\d:]/.test(papierZeit) ? papierZeit : ''
   const setze = (x: Partial<Angaben>) => { setA(v => ({ ...v, ...x })); setFehler(null) }
-  const aehnlich = useAehnlich(stelleId, a, !fertig)
+  const aehnlich = useAehnlich(g, stelleId, a, !fertig)
 
   async function anlegen(nur: boolean) {
     if (laeuft) return
-    const b = nur ? { ok: true as const, body: {} } : angabenBody(a, serverZeit(d, Date.now()))
+    // Vom Papier gilt die Uhrzeit dort als Zeitpunkt der Aufnahme
+    const damals = papier ? zeitMs(ankunftPb(a.ankunft, g.serverJetzt())) : null
+    const b = nur ? { ok: true as const, body: {} } : angabenBody(a, damals ?? g.serverJetzt())
     if (b.ok === false) { setFehler(b); melden(b.text, true); return }
-    const body = { ...b.body, ...(nur ? {} : { stufe }), platz_id: platz }
-    const jetzt = JSON.stringify(body)
+    const body: Record<string, unknown> = { ...b.body, ...(nur ? {} : { stufe }), platz_id: papier ? '' : platz }
+    if (papier) {
+      if (!body.ankunft_angegeben) { setFehler({ feld: 'ankunft', text: 'Bitte die Uhrzeit vom Papier eintragen.' }); melden('Bitte die Uhrzeit vom Papier eintragen.', true); return }
+      body.am = body.ankunft_angegeben
+    }
+    setFehler(null)
+    // Ohne Netz bleibt die Aufnahme auf dem Gerät. gesendet: Ein Versuch ging schon raus, ohne dass eine Antwort kam.
+    const sichern = (gesendet?: string) => {
+      const s = g.aufnahmeSichern(stelleId, kennung, body, gesendet)
+      if (s.ok === false) { setFehler({ feld: feldZuGrund(s.grund), text: s.text }); melden(s.text, true); return }
+      setFertig('geraet')
+      window.scrollTo(0, 0)
+    }
+    if (g.leitungWeg) { sichern(); void g.uebertrage(); return }
     setLaeuft(nur ? 'nur' : 'alles')
-    const r = await san<{ fall: FallVoll; bereits: boolean }>('POST', `stellen/${encodeURIComponent(stelleId)}/faelle`, { id: kennung, ...body })
+    const r = await san<{ fall: FallVoll }>('POST', `stellen/${encodeURIComponent(stelleId)}/faelle`, { id: kennung, ...body }, SCHRITT_MS)
     setLaeuft('')
     if (r.ok === true) {
-      const anders = r.d.bereits && gesendet.current !== '' && gesendet.current !== jetzt
+      g.fallMerken(r.d.fall)
       setFertig(r.d.fall)
       melden(`Aufgenommen: Nr. ${r.d.fall.nummer}.`)
       window.scrollTo(0, 0)
-      if (anders) melden('Der erste Versuch war schon angekommen. Bitte die Angaben am Patienten ansehen.', true)
       void laden()
       return
     }
-    if (r.grund === 'netz') { gesendet.current = gesendet.current || jetzt; melden('Keine Verbindung. Noch einmal versuchen: Es entsteht kein zweiter Patient.', true); return }
+    if (r.grund === 'netz') { const { am: _am, ...ohne } = body; sichern(JSON.stringify(ohne)); return }
     setFehler({ feld: feldZuGrund(r.grund), text: r.text })
     melden(r.text, true)
     if (r.grund.startsWith('platz')) { setPlatz(''); void laden() }
   }
 
+  if (fertig === 'geraet') return <OhneNummer {...{ g, kennung, d, zurueck, ersetze, weiter, oeffne }} papier={papier} />
   if (fertig) {
     return (
       <Seite titel="Aufgenommen" unter={d.stelle.name} zurueck={zurueck}>
         <section className="eza-auf" aria-label="Aufgenommen" role="status">
-          <div className="eza-kicker">Nummer für Bändchen oder Anhänger</div>
+          <div className="eza-kicker">{papier ? 'Nummer für den Papierbogen' : 'Nummer für Bändchen oder Anhänger'}</div>
           <span className="sd-nummer">Nr. {fertig.nummer}</span>
           <p className="eza-auf-zeile" style={{ fontSize: 15 }}>{[werText(fertig), fertig.wort, fertig.platz || 'Wartebereich'].filter(Boolean).join(' · ')}</p>
           <div className="sd-tun">
-            <button type="button" className="eza-vor" onClick={weiter}>Nächsten aufnehmen</button>
+            <button type="button" className="eza-vor" onClick={weiter}>{papier ? 'Nächster Bogen' : 'Nächsten aufnehmen'}</button>
+            {papier && <button type="button" className="eza-klein" onClick={() => oeffne('beenden', { f: fertig.id })}>Schon beendet</button>}
             <button type="button" className="eza-klein" onClick={() => ersetze('fall', { f: fertig.id })}>Patient öffnen</button>
             <button type="button" className="eza-klein" onClick={zurueck}>Fertig</button>
           </div>
@@ -148,39 +168,70 @@ function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, d, alt,
     </div>
   )
   return (
-    <Seite titel="Patient aufnehmen" unter={d.stelle.name} zurueck={zurueck}
-      leiste={<Leiste titel={tafelInitialen(a) || a.kennzeichen.trim() || 'Neuer Patient'} unter={platz ? undefined : 'Wartebereich'} knopf="Aufnehmen" onClick={() => { void anlegen(false) }} laeuft={laeuft === 'alles'} laeuftText="Nimmt auf…" disabled={!!laeuft} />}>
-      <TafelAlt d={d} fehler={alt} />
+    <Seite titel={papier ? 'Vom Papier übertragen' : 'Patient aufnehmen'} unter={d.stelle.name} zurueck={zurueck}
+      leiste={<Leiste titel={tafelInitialen(a) || a.kennzeichen.trim() || 'Neuer Patient'} unter={papier ? 'Danach: beenden oder Protokoll' : platz ? undefined : 'Wartebereich'} knopf="Aufnehmen" onClick={() => { void anlegen(false) }} laeuft={laeuft === 'alles'} laeuftText="Nimmt auf…" disabled={!!laeuft} />}>
+      <TafelAlt d={d} alt={alt} g={g} />
       {viele && <p className="sd-band" role="status"><b>Viele zugleich.</b> {d.tafel.viele.text}</p>}
-      <section className="eza-auf" aria-label="Nur Nummer">
+      {papier && <Hinweis oben>Ein Bogen nach dem anderen, mit den Uhrzeiten vom Papier. Das geht 24 Stunden lang. Danach das Protokoll am Patienten schreiben.</Hinweis>}
+      {!papier && <section className="eza-auf" aria-label="Nur Nummer">
         <div className="eza-kicker">Keine Hand frei?</div>
-        <p className="eza-auf-zeile" style={{ marginTop: 8 }}>Nur die Nummer vergeben. Alles andere geht später am Patienten.</p>
-        <div className="eza-auf-tun" style={{ marginTop: 14 }}><button type="button" className="eza-vor" disabled={!!laeuft} onClick={() => { void anlegen(true) }}>{laeuft === 'nur' ? 'Nimmt auf…' : 'Nur Nummer'}</button></div>
-      </section>
+        <p className="eza-auf-zeile" style={{ marginTop: 8 }}>{alt ? 'Ohne Angaben aufnehmen. Die Nummer kommt, sobald wieder Netz da ist.' : 'Nur die Nummer vergeben. Alles andere geht später am Patienten.'}</p>
+        <div className="eza-auf-tun" style={{ marginTop: 14 }}><button type="button" className="eza-vor" disabled={!!laeuft} onClick={() => { void anlegen(true) }}>{laeuft === 'nur' ? 'Nimmt auf…' : alt ? 'Ohne Angaben' : 'Nur Nummer'}</button></div>
+      </section>}
 
       <Abschnitt titel="Patient" rechts="alles freiwillig" />
       <Feld label="Kennzeichen" zusatz="Bändchen, Anhänger" erst fehler={fehler?.feld === 'kennzeichen' ? fehler.text : undefined}>
         <input className="bv-eingabe" value={a.kennzeichen} maxLength={LAENGEN.KENNZEICHEN} autoComplete="off" autoCapitalize="characters" onChange={e => setze({ kennzeichen: e.target.value })} />
       </Feld>
       {kurz ? hinweis : <AngabenFelder a={a} setze={setze} fehler={fehler} nachAlter={hinweis} />}
-      {!kurz && <Feld label="Angekommen um" zusatz="leer: jetzt" fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
+      {!kurz && <Feld label="Angekommen um" zusatz={papier ? 'vom Papier, Pflicht' : 'leer: jetzt'} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
+      {papier && gestern && <Hinweis>Gemeint ist {gestern} Uhr.</Hinweis>}
 
       {!kurz && <>
-        <Abschnitt titel="Stufe" rechts={stufe ? undefined : 'noch nicht gewählt'} />
+        <Abschnitt titel="Stufe" rechts={stufe ? undefined : papier ? 'wie auf dem Papier' : 'noch nicht gewählt'} />
         <StufenWahl wert={stufe} onChange={s => { setStufe(s); setFehler(null) }} abwaehlbar />
         <Hinweis>Ohne Stufe steht der Patient als „Noch nicht eingeschätzt“ oben im Wartebereich.</Hinweis>
       </>}
       {kurz && <button type="button" className="bv-aufklapp" onClick={() => setMehr(true)}>Weitere Angaben und Stufe</button>}
 
-      <Abschnitt titel="Platz" />
-      {fehler?.feld === 'platz' && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
-      <PlatzWahl t={d.tafel} wert={platz} onChange={x => { setPlatz(x); setFehler(null) }} ohne="Wartebereich" />
+      {!papier && <>
+        <Abschnitt titel="Platz" />
+        {fehler?.feld === 'platz' && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
+        <PlatzWahl t={d.tafel} wert={platz} onChange={x => { setPlatz(x); setFehler(null) }} ohne="Wartebereich" />
+        {alt && <Hinweis>Ohne Netz kann ein Platz inzwischen belegt sein. Dann kommt der Patient in den Wartebereich.</Hinweis>}
+      </>}
     </Seite>
   )
 }
 
-/** Leiser Hinweis auf ähnliche Fälle, kurz nach dem Tippen; ohne Verbindung einfach nichts */
-function useAehnlich(stelleId: string, a: Angaben, an: boolean): Aehnlich[] {
+/** Aufgenommen, aber nur auf diesem Gerät: Uhrzeit aufs Bändchen, die Nummer kommt, sobald sie da ist. */
+function OhneNummer({ g, kennung, d, zurueck, ersetze, oeffne, weiter, papier }: Pick<SdProps, 'g' | 'zurueck' | 'ersetze' | 'oeffne'> & { kennung: string; d: TafelAntwort; weiter: () => void; papier: boolean }) {
+  const e = g.liste().find(x => x.id === kennung), f = g.fall(kennung)?.fall
+  const nummer = e?.nummer || f?.nummer || 0
+  // Gesehen: Der Merkzettel auf der Seite „Noch auf dem Gerät“ ist damit erledigt
+  const los = (tun: () => void) => () => { if (e?.lage === 'nummer') g.verwerfen(kennung); tun() }
+  const um = e ? uhrzeitBerlin(zeitMs(e.am) ?? g.serverJetzt()) : ''
+  return (
+    <Seite titel="Aufgenommen" unter={d.stelle.name} zurueck={los(zurueck)}>
+      <section className="eza-auf" aria-label="Aufgenommen" role="status">
+        <div className="eza-kicker">{nummer ? (papier ? 'Nummer für den Papierbogen' : 'Nummer für Bändchen oder Anhänger') : 'Auf dem Gerät gesichert, noch ohne Nummer'}</div>
+        <span className="sd-nummer">{nummer ? `Nr. ${nummer}` : um}</span>
+        <p className="eza-auf-zeile" style={{ fontSize: 15 }}>{f ? [werText(f), f.wort, f.platz || 'Wartebereich'].filter(Boolean).join(' · ') : ''}</p>
+        {!nummer && !papier && <p className="eza-auf-zeile">Bitte {um}{f && (f.kennzeichen || werText(f)) ? '' : ' und ein Merkmal'} aufs Bändchen schreiben. Die Nummer kommt, sobald wieder Netz da ist, und steht dann hier und auf der Tafel.</p>}
+        {e?.text && <p className="eza-auf-zeile">{e.text}</p>}
+        <div className="sd-tun">
+          <button type="button" className="eza-vor" onClick={los(weiter)}>{papier ? 'Nächster Bogen' : 'Nächsten aufnehmen'}</button>
+          {papier && <button type="button" className="eza-klein" onClick={los(() => oeffne('beenden', { f: kennung }))}>Schon beendet</button>}
+          <button type="button" className="eza-klein" onClick={los(() => ersetze('fall', { f: kennung }))}>Patient öffnen</button>
+          <button type="button" className="eza-klein" onClick={los(zurueck)}>Fertig</button>
+        </div>
+      </section>
+    </Seite>
+  )
+}
+
+/** Leiser Hinweis auf ähnliche Fälle, kurz nach dem Tippen; ohne Verbindung nach dem Stand des Geräts */
+function useAehnlich(g: Geraet, stelleId: string, a: Angaben, an: boolean): Aehnlich[] {
   const [liste, setListe] = useState<Aehnlich[]>([])
   const frage = useMemo(() => (an && aehnlichFragen(a) ? JSON.stringify({
     kennzeichen: a.kennzeichen, vorname: a.vorname, name: a.name, initialen: a.initialen, alter_wert: a.alter_wert, alter_einheit: a.alter_einheit, alter_geschaetzt: a.alter_geschaetzt,
@@ -189,9 +240,9 @@ function useAehnlich(stelleId: string, a: Angaben, an: boolean): Aehnlich[] {
     if (!frage) { setListe([]); return }
     let gilt = true
     const uhr = setTimeout(() => {
-      void san<{ aehnlich: Aehnlich[] }>('POST', `stellen/${encodeURIComponent(stelleId)}/aehnlich`, JSON.parse(frage)).then(r => { if (gilt) setListe(r.ok === true ? r.d.aehnlich : []) })
+      void san<{ aehnlich: Aehnlich[] }>('POST', `stellen/${encodeURIComponent(stelleId)}/aehnlich`, JSON.parse(frage)).then(r => { if (gilt) setListe(r.ok === true ? r.d.aehnlich : r.grund === 'netz' ? g.aehnlich(stelleId, JSON.parse(frage)) : []) })
     }, 700)
     return () => { gilt = false; clearTimeout(uhr) }
-  }, [frage, stelleId])
+  }, [frage, stelleId, g])
   return liste
 }

@@ -8,6 +8,7 @@ import type { StufeId } from '../../lib/sanitaet/typen'
 import { Icon } from '../benutzer/bausteine'
 import { san } from './api'
 import { helferKurz, standZeile, stufeMarke, vorlesen, werText, type NameAntwort } from './patient'
+import type { Eintrag } from './ohneNetz'
 import { Sym, type SdProps } from './teile'
 
 export function Marke({ stufe, gross }: { stufe: StufeId | ''; gross?: boolean }) {
@@ -28,7 +29,7 @@ export function FallZeile({ z, onClick, faellig, rechts, disabled }: { z: TafelZ
   const ort = rechts ?? (z.platz || (z.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz'))
   const inhalt = (
     <>
-      <span className="nr"><small>Nr.</small><b>{z.nummer}</b></span>
+      <span className="nr">{z.nummer ? <><small>Nr.</small><b>{z.nummer}</b></> : <b className="neu">neu</b>}</span>
       <span className="tx">
         <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}{nb(z.alter)}</> : <i>ohne Angaben</i>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
         {z.beschwerde && <span className="be">{z.beschwerde}</span>}
@@ -49,8 +50,8 @@ export function FallZeile({ z, onClick, faellig, rechts, disabled }: { z: TafelZ
 export function KachelInhalt({ z, oben, rechts }: { z: TafelZeile; oben: string; rechts?: string }) {
   return (
     <>
-      <span className="ob"><span>{oben}</span><b>{rechts ?? `Nr. ${z.nummer}`}</b></span>
-      <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}<span>{nb(z.alter)}</span></> : <b>Nr. {z.nummer}</b>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
+      <span className="ob"><span>{oben}</span><b className={z.nummer ? undefined : 'neu'}>{rechts ?? (z.nummer ? `Nr. ${z.nummer}` : 'neu')}</b></span>
+      <span className="wer">{werText(z) ? <><b>{z.kurz}</b>{z.kurz && z.alter ? ', ' : ''}<span>{nb(z.alter)}</span></> : <b>{z.nummer ? `Nr. ${z.nummer}` : 'Neu aufgenommen'}</b>}{z.gleich && <em className="gleich">{z.gleich}</em>}</span>
       <Marke stufe={z.stufe} />
       {z.beschwerde && <span className="be">{z.beschwerde}</span>}
       {z.faellig.length ? z.faellig.map(t => <span key={t} className="fa">{nb(t)}</span>) : null}
@@ -97,22 +98,23 @@ export function StufenWahl({ wert, onChange, jetzt, abwaehlbar }: { wert: StufeI
 }
 
 /** Name auf Antippen: 30 Sekunden, dann wieder zu; auch beim Verlassen der App. Der Server protokolliert jedes Aufdecken. */
-export function NameZeile({ fallId, hatName, unbekannt, melden }: { fallId: string; hatName: boolean; unbekannt: boolean; melden: SdProps['melden'] }) {
-  const { name, rest, laeuft, zeigen, zu } = useName(fallId, melden)
+export function NameZeile({ fallId, hatName, unbekannt, melden, lokal }: { fallId: string; hatName: boolean; unbekannt: boolean; melden: SdProps['melden']; lokal?: Eintrag | null }) {
+  const { name, rest, laeuft, zeigen, zu } = useName(fallId, melden, lokal)
   const da = name !== null
   return (
     <div className="sd-name">
       <Sym n="auge" />
       <span className="tx" aria-live="polite">
         {da ? <b>{[name.vorname, name.name].filter(Boolean).join(' ') || 'Kein Name eingetragen'}</b> : hatName ? <b aria-label="Name verdeckt">•••• ••••</b> : <b className="kein">{unbekannt ? 'Name unbekannt' : 'Kein Name eingetragen'}</b>}
-        <small>{da ? `schließt in ${rest} s` : hatName ? 'Aufdecken wird protokolliert' : 'Eintragen unter „Angaben“'}</small>
+        <small>{da ? `schließt in ${rest} s` : hatName ? (lokal ? 'Noch nicht übertragen' : 'Aufdecken wird protokolliert') : 'Eintragen unter „Angaben“'}</small>
       </span>
       {(hatName || da) && <button type="button" className="eza-klein" disabled={laeuft} onClick={() => { if (da) zu(); else void zeigen() }}>{da ? 'Verdecken' : laeuft ? 'Lädt…' : 'Zeigen'}</button>}
     </div>
   )
 }
 
-export function useName(fallId: string, melden: SdProps['melden']) {
+/** lokal: Die eigene Aufnahme liegt noch auf diesem Gerät, der Server kennt den Namen nicht */
+export function useName(fallId: string, melden: SdProps['melden'], lokal?: Eintrag | null) {
   const [name, setName] = useState<NameAntwort | null>(null)
   const [rest, setRest] = useState(0)
   const [laeuft, setLaeuft] = useState(false)
@@ -127,6 +129,11 @@ export function useName(fallId: string, melden: SdProps['melden']) {
     return () => { clearInterval(uhr); document.removeEventListener('visibilitychange', weg) }
   }, [name])
   async function zeigen(): Promise<NameAntwort | null> {
+    if (lokal) {
+      const n = { vorname: String(lokal.body.vorname ?? ''), name: String(lokal.body.name ?? ''), sekunden: 30 } as NameAntwort
+      setRest(n.sekunden); setName(n)
+      return n
+    }
     setLaeuft(true)
     const r = await san<NameAntwort>('POST', `faelle/${encodeURIComponent(fallId)}/name`, {})
     if (!da.current) return null

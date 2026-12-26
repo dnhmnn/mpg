@@ -47,9 +47,15 @@ export type Speicher = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export type KlarSpeicher = Speicher & Partial<Pick<Storage, 'key' | 'length'>>
 
 /** Listen, die je Eintrag abgelegt werden. */
-export const TRESOR_LISTEN: string[] = ['formular_warteschlange_']
+export const TRESOR_LISTEN: string[] = ['formular_warteschlange_', 'sanitaet_warteschlange_']
 /** Einzelwerte. */
-export const TRESOR_EINZELN: string[] = ['offline_queue_', 'doku_entwurf_', 'patientendoku_']
+export const TRESOR_EINZELN: string[] = ['offline_queue_', 'doku_entwurf_', 'patientendoku_', 'sanitaet_stand_']
+/**
+ * Sanitätsdienst ohne Netz (src/pages/sanitaet/geraet.ts): letzter Stand der Tafel (ohne Namen, nur im Tresor, höchstens
+ * 6 Stunden, beim Abmelden gelöscht) und Einträge, die noch auf das Netz warten (je Person, höchstens 24 Stunden).
+ */
+export const TRESOR_STAENDE = 'sanitaet_stand_'
+export const TRESOR_SANITAET = 'sanitaet_warteschlange_'
 /** Entwürfe (beim Abmelden gelöscht, F13). */
 export const TRESOR_ENTWUERFE: string[] = ['doku_entwurf_', 'patientendoku_']
 /** Nach dieser Zeit gilt ein Entwurf als vergessen: nicht mehr angeboten, beim nächsten Start entfernt. */
@@ -1079,6 +1085,18 @@ export function tresorWartend(): number {
   try { return anzahlAlle(klar as Storage) } catch { return 0 }
 }
 
+/** Schlüssel mit diesem Anfang, im Tresor und als Klartext (Rückfall ohne Tresor). */
+export function tresorSchluesselMit(anfang: string): string[] {
+  const aus = new Set<string>(kern.zustand === 'verschluesselt' ? kern.schluessel().filter((k) => k.startsWith(anfang)) : [])
+  const klar = lokalerSpeicher()
+  if (klar) {
+    try {
+      for (let i = 0; i < klar.length; i++) { const k = klar.key(i); if (k && k.startsWith(anfang)) aus.add(k) }
+    } catch { /* nicht lesbar */ }
+  }
+  return [...aus]
+}
+
 /** Gibt es ein begonnenes Protokoll auf dem Gerät? */
 export function tresorEntwuerfe(): number {
   const schl = new Set<string>(kern.zustand === 'verschluesselt' ? kern.entwuerfe() : [])
@@ -1175,10 +1193,10 @@ export function entwurfNachruecken(basis: string): boolean {
   return true
 }
 
-/** Begonnene Protokolle löschen (Abmelden, F13); die Warteschlange bleibt. */
+/** Begonnene Protokolle und gespeicherte Tafeln löschen (Abmelden, F13); die Warteschlangen bleiben. */
 export async function tresorEntwuerfeLoeschen(): Promise<void> {
   if (kern.zustand === 'verschluesselt') {
-    for (const k of kern.entwuerfe()) kern.removeItem(k)
+    for (const k of [...kern.entwuerfe(), ...tresorSchluesselMit(TRESOR_STAENDE)]) kern.removeItem(k)
     await kern.geschrieben()
   }
   const klar = lokalerSpeicher()

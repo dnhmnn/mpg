@@ -6,16 +6,20 @@
 import { einzeilig, txt } from '../../lib/einsatzdoku/text'
 import { berlinTeile, berlinZuUtc, MINUTE, pbZeit, STUNDE, uhrzeitBerlin, zeitMs } from '../../lib/einsatzdoku/zeit'
 import type { Aehnlich } from '../../lib/sanitaet/aehnlich'
-import type { FallAnsicht } from '../../lib/sanitaet/ansicht'
+import type { FallAnsicht, FallRoh } from '../../lib/sanitaet/ansicht'
 import { initialenAus, initialenSauber, type Tafel, type TafelPlatz, type TafelZeile } from '../../lib/sanitaet/anzeige'
 import { stufeInfo } from '../../lib/sanitaet/stufen'
-import { GRENZEN, STAENDE, type AlterEinheit, type Platz, type SanFall, type StufeId } from '../../lib/sanitaet/typen'
+import { GRENZEN, STAENDE, type AlterEinheit, type Platz, type SanFall, type SanWerte, type StufeId } from '../../lib/sanitaet/typen'
 import { anWenPflicht, verbleibInfo } from '../../lib/sanitaet/verbleib'
 import { zeitText, type DienstEintrag, type StelleVoll, type VerlaufZeile, type ZugangKurz } from './einrichten'
 
 // ── Was der Server schickt ───────────────────────────────────────────────────────────────────────
 
-export interface TafelAntwort { stelle: StelleVoll; tafel: Tafel; zugang: ZugangKurz; einsatz: { id: string; nummer: string; stichwort: string }; jetzt: string }
+export interface TafelAntwort {
+  stelle: StelleVoll; tafel: Tafel; zugang: ZugangKurz; einsatz: { id: string; nummer: string; stichwort: string }; jetzt: string
+  /** Nur im Dienst: womit das Gerät ohne Netz weiterrechnet (ohneNetz.ts), nie ein Name */
+  geraet?: { werte: SanWerte; faelle: FallRoh[] } | null
+}
 export type FallVoll = FallAnsicht
 export interface FallVerlaufZeile extends VerlaufZeile { id: string; nachgetragen?: boolean }
 export interface FallDarf { arbeiten: boolean; dokumentieren: boolean; abschliessen: boolean; uebernehmen: boolean; stornieren: boolean; zugriffe?: boolean }
@@ -39,9 +43,14 @@ export function werText(z: Kurz): string {
   return [z.kurz, z.alter].filter(Boolean).join(', ')
 }
 
+/** Die Nummer vergibt der Server; ohne Netz aufgenommen gibt es noch keine (0). */
+export function nummerText(nummer: number): string {
+  return nummer ? `Nr. ${nummer}` : 'Noch ohne Nummer'
+}
+
 /** „Nr. 7 · P. N., 19 J.“ zum Abgleich vor jedem Schritt */
 export function fallTitel(z: Kurz): string {
-  return [`Nr. ${z.nummer}`, werText(z)].filter(Boolean).join(' · ')
+  return [nummerText(z.nummer), werText(z)].filter(Boolean).join(' · ')
 }
 
 /** Wer zuständig ist, kurz und klar als Helfer erkennbar: „Lena B.“, nie nur Buchstaben wie bei Patienten. */

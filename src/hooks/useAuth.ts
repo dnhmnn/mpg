@@ -3,7 +3,7 @@ import { pb } from '../lib/pocketbase'
 import { ROLES, getRoleTemplate } from '../lib/apps'
 import { verknuepfungen, vorlageMitVerknuepfungen } from '../lib/verknuepfung'
 import { istEigeneRolleId, vorlageBereinigen } from '../lib/rollen'
-import { leerenOhneWarteschlange, tresorEntwuerfe, tresorEntwuerfeLoeschen, tresorWartend, tresorZustand, verlassenErlauben } from '../lib/tresor'
+import { leerenOhneWarteschlange, TRESOR_SANITAET, tresorEntwuerfe, tresorEntwuerfeLoeschen, tresorSchluesselMit, tresorWartend, tresorZustand, verlassenErlauben } from '../lib/tresor'
 import { apiZwischenspeicherLeeren } from '../lib/zwischenspeicher'
 import { pushBeimAbmelden } from '../lib/push/abgleich'
 import { geraeteMerkerBleibt } from '../lib/hinweise'
@@ -231,6 +231,15 @@ export function useAuth() {
     if (formulare > 0) formularTeile.push(formulare === 1
       ? `Ein ausgefülltes Formular wartet noch auf diesem Gerät. Es bleibt ${wie} und geht raus, sobald Netz da ist.`
       : `${formulare} ausgefüllte Formulare warten noch auf diesem Gerät. Sie bleiben ${wie} und gehen raus, sobald Netz da ist.`)
+    // Sanitätsdienst: ohne Netz erfasst und noch nicht am Server (bleibt für dieselbe Person liegen, höchstens 24 h)
+    let sanitaet = 0
+    try {
+      if (tresorSchluesselMit(TRESOR_SANITAET).length) {
+        const { sanitaetWartend } = await import('../pages/sanitaet/hintergrund')
+        sanitaet = sanitaetWartend((pb.authStore.model as unknown as { id?: string } | null)?.id ?? '')
+      }
+    } catch { /* nicht zählen */ }
+    if (sanitaet > 0) formularTeile.push(`Im Sanitätsdienst ${sanitaet === 1 ? 'ist ein Eintrag' : `sind ${sanitaet} Einträge`} noch nicht übertragen. ${sanitaet === 1 ? 'Er bleibt' : 'Sie bleiben'} ${wie} und ${sanitaet === 1 ? 'geht' : 'gehen'} erst raus, wenn du dich auf diesem Gerät wieder anmeldest, höchstens 24 Stunden lang.`)
     if (entwuerfe > 0) warnungen.push(entwuerfe === 1 ? 'Ein begonnenes Protokoll auf diesem Gerät wird beim Abmelden gelöscht.' : `${entwuerfe} begonnene Protokolle auf diesem Gerät werden beim Abmelden gelöscht.`)
     const lagerTeile: string[] = []
     if (lagerEigene > 0) lagerTeile.push(`${lagerEigene} deiner Lager-Buchungen ${lagerEigene === 1 ? 'ist' : 'sind'} noch nicht übertragen. Sie bleiben auf diesem Gerät und gehen raus, sobald du dich hier wieder anmeldest — oder jemand aus deiner Organisation sie unter deinem Namen überträgt. Besser vorher mit Netz übertragen (Lager → Abzeichen).`)

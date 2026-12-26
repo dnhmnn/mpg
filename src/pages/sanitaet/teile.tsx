@@ -4,8 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { newId } from '../../lib/ids'
 import { Hinweis } from '../benutzer/bausteine'
 import { san, type Antwort, type Fehler } from './api'
+import { SCHRITT_MS, type Geraet } from './geraet'
+import { OHNE_NETZ } from './ohneNetz'
+import type { FallVoll } from './patient'
 
 export interface SdProps {
+  /** Was dieses Gerät behält und nachreicht (Arbeiten ohne Netz) */
+  g: Geraet
   wer: { id: string; name: string }
   orgName: string
   oeffne: (seite: string, p?: Record<string, string>) => void
@@ -22,15 +27,20 @@ export const TAKT_MS = 30000
 /**
  * Lesen über eine Route: beim Öffnen, beim Zurückkommen aus dem Hintergrund und im Takt. Ohne Netz bleibt der letzte
  * Stand stehen (fehler sagt es dazu); lehnt der Server ab, verschwindet er. Eine überholte Antwort zählt nicht.
+ * pfad leer: gerade nichts zu laden. bei: jede geltende Antwort, um sie auf dem Gerät zu behalten oder zu vergessen.
  */
-export function useLaden<T>(pfad: string, taktMs = 0): { d: T | null; fehler: Fehler | null; laden: () => Promise<void> } {
+export function useLaden<T>(pfad: string, taktMs = 0, bei?: (r: Antwort<T>) => void): { d: T | null; fehler: Fehler | null; laden: () => Promise<void> } {
+  const merken = useRef(bei)
+  merken.current = bei
   const [stand, setStand] = useState<{ pfad: string; d: T | null; fehler: Fehler | null }>({ pfad, d: null, fehler: null })
   const nr = useRef(0), gilt = useRef(0), da = useRef(true)
   const laden = useCallback(async () => {
+    if (!pfad) return
     const n = ++nr.current
     const r = await san<T>('GET', pfad)
     if (!da.current || n < gilt.current) return
     gilt.current = n
+    merken.current?.(r)
     setStand(vorher => {
       const alt = vorher.pfad === pfad ? vorher.d : null
       if (r.ok === true) return { pfad, d: r.d, fehler: null }
@@ -52,7 +62,9 @@ export function useLaden<T>(pfad: string, taktMs = 0): { d: T | null; fehler: Fe
  * Etwas am Server tun, ein Schritt nach dem anderen (laeuft sperrt die Knöpfe). Ohne Antwort ist offen, ob es
  * angekommen ist: Das sagt die Meldung, und die Seite lädt danach neu.
  */
-export function useTun(melden: SdProps['melden'], danach?: () => void | Promise<void>) {
+export function useTun(melden: SdProps['melden'], danach?: () => void | Promise<void>, ohneNetz?: { ms: number; geht: (was: string) => boolean }) {
+  const ohne = useRef(ohneNetz)
+  ohne.current = ohneNetz
   const [laeuft, setLaeuft] = useState('')
   const frei = useRef(true)
   const tun = useCallback(async <T,>(was: string, pfad: string, body: Record<string, unknown>, ok?: string): Promise<Antwort<T> | null> => {
@@ -60,8 +72,11 @@ export function useTun(melden: SdProps['melden'], danach?: () => void | Promise<
     frei.current = false
     setLaeuft(was)
     try {
-      const r = await san<T>('POST', pfad, body)
+      // Geht der Schritt auch ohne Netz, wartet niemand lange auf eine Antwort, und die Meldung kommt danach
+      const kann = !!ohne.current?.geht(was)
+      const r = await san<T>('POST', pfad, body, kann ? ohne.current!.ms : undefined)
       if (r.ok === true) { if (ok) melden(ok) }
+      else if (kann && r.grund === 'netz') return r
       else melden(r.grund === 'netz' ? 'Keine Verbindung. Bitte ansehen, ob es angekommen ist, und sonst noch einmal versuchen.' : r.text, true)
       await danach?.()
       return r
@@ -75,19 +90,57 @@ export function useTun(melden: SdProps['melden'], danach?: () => void | Promise<
 
 /**
  * Ein Schritt am Patienten. Jeder trägt eine Kennung: Ging nur die Antwort verloren und jemand tippt noch einmal
- * dasselbe, zählt es am Server trotzdem einmal.
+ * dasselbe, zählt es am Server trotzdem einmal. Ohne Netz bleiben Einschätzen, Nachsehen, Notiz, Angaben und Beenden auf
+ * dem Gerät und gehen später raus (geraet.ts); alles andere sagt, dass es Netz braucht.
  */
-export function useSchritt(melden: SdProps['melden'], danach?: () => void | Promise<void>) {
-  const { tun, laeuft } = useTun(melden, danach)
+const OHNE = { ms: SCHRITT_MS, geht: (was: string) => OHNE_NETZ.includes(was) }
+export function useSchritt(melden: SdProps['melden'], g: Geraet, danach?: () => void | Promise<void>) {
+  const { tun, laeuft } = useTun(melden, danach, OHNE)
   const offen = useRef<{ was: string; vorgang: string } | null>(null)
   const schritt = useCallback(async <T,>(fallId: string, name: string, body: Record<string, unknown>, ok?: string): Promise<Antwort<T> | null> => {
     const was = JSON.stringify([fallId, name, { ...body, version: 0 }])
     if (offen.current?.was !== was) offen.current = { was, vorgang: newId() }
-    const r = await tun<T>(name, `faelle/${encodeURIComponent(fallId)}/${name}`, { ...body, vorgang: offen.current.vorgang }, ok)
+    const vorgang = offen.current.vorgang
+    const sichern = (): Antwort<T> => {
+      const s = g.schrittSichern(fallId, name, vorgang, body)
+      if (s.ok === false) { melden(s.text, true); return { ok: false, status: 0, grund: s.grund, text: s.text, d: {} } }
+      offen.current = null
+      melden('Auf dem Gerät gesichert. Geht raus, sobald wieder Netz da ist.')
+      return { ok: true, d: {} as T }
+    }
+    const kann = OHNE_NETZ.includes(name)
+    // Liegt zu diesem Patienten schon etwas, reiht sich alles Weitere dahinter ein
+    if (kann && (g.leitungWeg || g.wartetZu(fallId) || g.nochNichtDa(fallId))) { const r = sichern(); void g.uebertrage(); return r }
+    if (!kann && !(await g.vorher(fallId))) {
+      const text = 'Das geht nur mit Netz: Zuerst müssen deine wartenden Eingaben zu diesem Patienten übertragen sein.'
+      melden(text, true)
+      return { ok: false, status: 0, grund: 'netz', text, d: {} }
+    }
+    const r = await tun<T>(name, `faelle/${encodeURIComponent(fallId)}/${name}`, { ...body, vorgang }, ok)
+    if (r?.ok === false && r.grund === 'netz' && kann) return sichern()
     if (r && (r.ok === true || r.grund !== 'netz')) offen.current = null
+    const neu = r?.ok ? (r.d as { fall?: FallVoll } | null)?.fall : undefined
+    if (neu) g.fallMerken(neu)
     return r
-  }, [tun])
+  }, [tun, g, melden])
   return { schritt, laeuft }
+}
+
+/** Nach dieser Zeit ohne Antwort zeigt die Seite, was das Gerät weiß */
+export function useLangsam(laedt: boolean, ms = 3000): boolean {
+  const [lang, setLang] = useState(false)
+  useEffect(() => {
+    if (!laedt) { setLang(false); return }
+    const uhr = setTimeout(() => setLang(true), ms)
+    return () => clearTimeout(uhr)
+  }, [laedt, ms])
+  return laedt && lang
+}
+
+/** Neu laden, sobald Wartendes am Server angekommen ist */
+export function useNachUebertragen(g: Geraet, laden: () => Promise<void>) {
+  const n = g.uebertragen, vorher = useRef(n)
+  useEffect(() => { if (n !== vorher.current) { vorher.current = n; void laden() } }, [n, laden])
 }
 
 /** Statt des Inhalts: noch nicht eingerichtet, nicht freigeschaltet, kein Zugang, keine Verbindung. */
@@ -113,7 +166,7 @@ export function Veraltet({ f }: { f: Fehler | null }) {
 
 export const Laedt = () => <Hinweis oben>Wird geladen …</Hinweis>
 
-export type SymName = 'stelle' | 'ort' | 'uhr' | 'plus' | 'person' | 'liste' | 'protokoll' | 'verlauf' | 'einsatz' | 'schirm' | 'auge' | 'liege'
+export type SymName = 'stelle' | 'ort' | 'uhr' | 'plus' | 'person' | 'liste' | 'protokoll' | 'verlauf' | 'einsatz' | 'schirm' | 'auge' | 'liege' | 'papier'
 const SYM: Record<SymName, React.ReactNode> = {
   stelle: <><path d="M3 11l9-7 9 7" /><path d="M5 11v9h14v-9" /><path d="M10 20v-5h4v5" /></>,
   ort: <><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></>,
@@ -123,6 +176,7 @@ const SYM: Record<SymName, React.ReactNode> = {
   liste: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></>,
   protokoll: <><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></>,
   verlauf: <><path d="M4 12a8 8 0 1 0 2.6-5.9" /><path d="M4 4v4h4" /><path d="M12 8v4l3 2" /></>,
+  papier: <><path d="M7 8V3.5h10V8" /><path d="M7 17H4.5a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1H17" /><path d="M7 14h10v6.5H7z" /></>,
   schirm: <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M9 20h6M12 16v4" /></>,
   auge: <><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" /><circle cx="12" cy="12" r="2.6" /></>,
   liege: <><path d="M3 6v12M3 15h18v3" /><path d="M21 15v-2a3 3 0 0 0-3-3h-7v5" /><circle cx="7" cy="11" r="1.8" /></>,

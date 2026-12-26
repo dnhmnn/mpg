@@ -853,7 +853,8 @@ function fallSchritt(x) {
     vieleVermerken(y, l, vorher, faelleDer(l), werte)
     // Wer jetzt abgeschlossen oder übernommen hat, darf den Fall danach sehen
     l.zugang = zugang(y, l)
-    return gut(y, { fall: fallAntwort(y, l, neu, werte), bereits: false })
+    // vorher: So erkennt ein Gerät, das mehrere Einträge nachreicht, ob dazwischen jemand anderes geändert hat
+    return gut(y, { fall: fallAntwort(y, l, neu, werte), bereits: false, vorher: f.version })
   })
 }
 

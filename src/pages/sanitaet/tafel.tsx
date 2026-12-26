@@ -6,25 +6,14 @@ import { AbKopf, KopfZahlen, PlusWeg, Werkzeug, Werkzeuge } from '../einsaetze/t
 import { uhrzeitBerlin } from '../../lib/einsatzdoku/zeit'
 import type { TafelZeile } from '../../lib/sanitaet/anzeige'
 import { dienstTitel } from './einrichten'
-import { bereichText, fallTitel, ohnePlatzAlle, platzVon, serverZeit, wartende, type TafelAntwort } from './patient'
+import { bereichText, fallTitel, ohnePlatzAlle, platzVon, serverZeit, wartende } from './patient'
 import { FallKachel, FallZeile, LeereKachel } from './patientTeile'
-import { Laedt, Stoerung, Sym, useLaden, useSchritt, type SdProps } from './teile'
-
-/** Mehrere arbeiten gleichzeitig: die Tafel fragt öfter nach als die übrigen Seiten */
-export const TAFEL_TAKT_MS = 15000
-
-export function useTafel(stelleId: string) {
-  return useLaden<TafelAntwort>(`stellen/${encodeURIComponent(stelleId)}/tafel`, TAFEL_TAKT_MS)
-}
-
-/** Ohne Verbindung ist die Tafel ein alter Stand: deutlich, mit der Uhrzeit */
-export function TafelAlt({ d, fehler }: { d: TafelAntwort; fehler: unknown }) {
-  return fehler ? <p className="sd-band" role="alert"><b>Keine Verbindung.</b> Stand {uhrzeitBerlin(serverZeit(d, Date.now()))}. Plätze und Zeiten können sich geändert haben.</p> : null
-}
+import { TafelAlt, useTafel, WartetBand } from './netz'
+import { Laedt, Stoerung, Sym, useSchritt, type SdProps } from './teile'
 
 export function TafelSeite(p: SdProps & { stelleId: string }) {
-  const { stelleId, orgName, zurueck, oeffne } = p
-  const { d, fehler, laden } = useTafel(stelleId)
+  const { stelleId, orgName, zurueck, oeffne, g } = p
+  const { d, fehler, laden, alt } = useTafel(stelleId, g)
   if (!d) return <Seite titel="Tafel" unter={orgName} zurueck={zurueck}>{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />}</Seite>
 
   const { tafel: t, zugang, stelle, einsatz } = d
@@ -42,7 +31,8 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
       </>}>
       <div className="sd-tafel">
         <section className="li" aria-label="Patienten">
-          <TafelAlt d={d} fehler={fehler} />
+          <WartetBand g={g} oeffne={oeffne} />
+          <TafelAlt d={d} alt={alt} g={g} />
           {t.hinweis && <p className="sd-band" role="status">{t.hinweis}</p>}
           {t.viele.ueber && <p className="sd-band" role="status"><b>Viele zugleich.</b> {t.viele.text}</p>}
           {!zugang.namen && <p className="sd-band">Du siehst die Tafel. Patienten öffnen kann, wer im Dienst ist. <button type="button" className="sd-verweis" onClick={() => oeffne('dienst', { id: einsatz.id })}>Dienstliste</button></p>}
@@ -73,6 +63,7 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
           <Werkzeuge>
             <Werkzeug sym={<Sym n="liste" />} text="Dienstliste" onClick={() => oeffne('dienst', { id: einsatz.id })} />
             <Werkzeug sym={<Sym n="stelle" />} text="Ende und Plätze" onClick={() => oeffne('stelle', { id: einsatz.id, s: stelleId })} />
+            {aufnehmen && <Werkzeug sym={<Sym n="papier" />} text="Papier und Nachtragen" onClick={() => oeffne('papier', s)} />}
             {zugang.leiten && <Werkzeug sym={<Sym n="schirm" />} text="Bildschirme" onClick={() => oeffne('bildschirme', s)} />}
           </Werkzeuge>
           <p className="eza-fuss" style={{ marginTop: 24 }}>Die Stufe legt immer ein Mensch fest. Die Tafel erinnert, sie alarmiert nicht.</p>
@@ -84,9 +75,9 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
 
 /** Ein freier Platz: jemanden, der schon da ist, hierher legen oder einen neuen Patienten aufnehmen */
 export function PlatzSeite(p: SdProps & { stelleId: string; platzId: string }) {
-  const { stelleId, platzId, orgName, zurueck, ersetze, melden } = p
-  const { d, fehler, laden } = useTafel(stelleId)
-  const { schritt, laeuft } = useSchritt(melden, laden)
+  const { stelleId, platzId, orgName, zurueck, ersetze, melden, g } = p
+  const { d, fehler, laden, alt } = useTafel(stelleId, g)
+  const { schritt, laeuft } = useSchritt(melden, g, laden)
   if (!d) return <Seite titel="Platz" unter={orgName} zurueck={zurueck}>{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />}</Seite>
   const platz = platzVon(d.tafel, platzId)
   const liste = ohnePlatzAlle(d.tafel)
@@ -96,14 +87,15 @@ export function PlatzSeite(p: SdProps & { stelleId: string; platzId: string }) {
   }
   return (
     <Seite titel={platz?.name || 'Platz'} unter={d.stelle.name} zurueck={zurueck}>
-      <TafelAlt d={d} fehler={fehler} />
+      <TafelAlt d={d} alt={alt} g={g} />
       {!platz ? <Hinweis oben>Diesen Platz gibt es nicht mehr.</Hinweis> : !platz.frei ? (
         <div className="bv-notiz"><b>{platz.gesperrt ? 'Gesperrt' : 'Inzwischen belegt'}</b><p>{platz.gesperrt ? 'Freigeben geht unter „Ende und Plätze“.' : `Hier ist jetzt ${platz.faelle.map(fallTitel).join(', ')}.`}</p></div>
       ) : <>
         <PlusWeg sym={<Icon n="personplus" />} text="Neuen Patienten hier aufnehmen" onClick={() => ersetze('aufnahme', { s: stelleId, p: platzId })} />
         <AbKopf titel="Wer schon da ist" zahl={liste.length || undefined} />
-        {liste.length ? <div className="sd-reihe">{liste.map(z => <FallZeile key={z.id} z={z} rechts="Hierher" disabled={!!laeuft} onClick={() => { void hinlegen(z) }} />)}</div>
+        {liste.length ? <div className="sd-reihe">{liste.map(z => <FallZeile key={z.id} z={z} rechts={alt ? '' : 'Hierher'} disabled={!!laeuft || alt} onClick={() => { void hinlegen(z) }} />)}</div>
           : <div className="bv-notiz"><p>Alle, die da sind, haben schon einen Platz.</p></div>}
+        {alt && liste.length > 0 && <Hinweis>Einen Platz zuweisen geht nur mit Netz: Sonst liegen zwei auf derselben Liege. Neu aufnehmen geht.</Hinweis>}
         <Hinweis>Der Stand ändert sich dadurch nicht: Wer wartet, wartet weiter, bis „In Behandlung“ gewählt ist.</Hinweis>
       </>}
     </Seite>

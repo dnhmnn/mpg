@@ -5,15 +5,44 @@ import { newId } from '../../lib/ids'
 import { pb } from '../../lib/pocketbase'
 import { ENTWURF_FRIST_MS, entwurfNachruecken, tresorBereit } from '../../lib/tresor'
 import { entwurfSchluessel, entwurfSpeicher } from '../public/doku/entwurf'
-import { san } from './api'
-import { FallSchreiber, ZEITEN, type Ablage, type FallEntwurf, type Netz, type Zustand } from './schreiber'
+import { vorbelegungAus } from '../../lib/sanitaet/vorbelegung'
+import type { SanFall } from '../../lib/sanitaet/typen'
+import type { Werte } from '../public/doku/DokuFeld'
+import { san, type Antwort, type Fehler } from './api'
+import { SCHRITT_MS, type Geraet } from './geraet'
+import { FallSchreiber, ZEITEN, type Ablage, type FallEntwurf, type Kopf, type Netz, type Zustand } from './schreiber'
 
-function netzVon(fallId: string): Netz {
+/** Protokolle, die in diesem Fenster gerade offen sind (liegend.ts lässt sie in Ruhe) */
+export const offeneProtokolle = new Set<string>()
+
+const NOCH_NICHT: Fehler = { ok: false, status: 0, grund: 'netz', text: 'Die Eingaben zu diesem Patienten sind noch nicht übertragen.', d: {} }
+
+/** Zuerst geht raus, was zu diesem Patienten auf dem Gerät wartet: Ohne seine Aufnahme kennt ihn der Server nicht. */
+export function netzVon(fallId: string, g: Geraet): Netz {
   const pfad = `faelle/${encodeURIComponent(fallId)}`
+  const danach = async <T>(alles: boolean, tun: () => Promise<Antwort<T>>): Promise<Antwort<T>> => {
+    if (g.wartetZu(fallId)) await g.vorher(fallId)
+    return g.nochNichtDa(fallId) || (alles && g.wartetZu(fallId)) ? NOCH_NICHT : tun()
+  }
   return {
-    holen: () => san('GET', `${pfad}/doku`),
-    speichern: (werte, version) => san('POST', `${pfad}/doku`, { werte, version }),
-    abschliessen: (o) => san('POST', `${pfad}/abschliessen`, o),
+    // Kennt das Gerät den Patienten, wartet niemand lange: Dann beginnt das Protokoll ohne Netz
+    holen: () => danach(false, () => san('GET', `${pfad}/doku`, undefined, g.fall(fallId) ? SCHRITT_MS : undefined)),
+    speichern: (werte, version) => danach(false, () => san('POST', `${pfad}/doku`, { werte, version })),
+    abschliessen: (o) => danach(true, () => san('POST', `${pfad}/abschliessen`, o)),
+  }
+}
+
+/** Womit ein Protokoll ohne Netz beginnt: was die Tafel auf dem Gerät weiß, und der Name nur, wenn er hier eingetippt wurde */
+export function ersatzVon(fallId: string, g: Geraet): { kopf: Kopf; werte: Werte } | null {
+  const d = g.fall(fallId)
+  if (!d || !d.darf.dokumentieren) return null
+  const f = d.fall, b = g.aufnahme(fallId)?.body
+  return {
+    kopf: {
+      fall_id: fallId, nummer: f.nummer, kennzeichen: f.kennzeichen, stelle: d.stelle.name, einsatz_nr: d.einsatz.nummer, stand: f.stand, verbleib: f.verbleib,
+      dokumentieren: true, abschliessen: false, abgeschlossen: false, protokoll_id: '',
+    },
+    werte: vorbelegungAus({ ...f, vorname: String(b?.vorname ?? ''), name: String(b?.name ?? '') } as Partial<SanFall>, { nummer: d.einsatz.nummer }) as Werte,
   }
 }
 
@@ -47,13 +76,15 @@ export function ablageVon(ort: string, darf: () => boolean = () => true): Ablage
 
 const NICHTS = () => () => {}
 
-export function useFallSchreiber(fallId: string, orgCode: string, userId: string): { schreiber: FallSchreiber | null; zustand: Zustand | null } {
+export function useFallSchreiber(fallId: string, orgCode: string, g: Geraet): { schreiber: FallSchreiber | null; zustand: Zustand | null } {
   const [schreiber, setSchreiber] = useState<FallSchreiber | null>(null)
+  const userId = g.wer.id
 
   useEffect(() => {
     if (!fallId || !orgCode || !userId) return
-    const s = new FallSchreiber({ netz: netzVon(fallId), ablage: ablageVon(`${orgCode}_u_${userId}_fall_${fallId}`, () => nochAngemeldet(userId)), neueKennung: newId })
+    const s = new FallSchreiber({ netz: netzVon(fallId, g), ersatz: () => ersatzVon(fallId, g), ablage: ablageVon(`${orgCode}_u_${userId}_fall_${fallId}`, () => nochAngemeldet(userId)), neueKennung: newId })
     let aus = false
+    offeneProtokolle.add(fallId)
     // Erst den Gerätespeicher öffnen, sonst bliebe ein liegender Entwurf unbemerkt
     void tresorBereit().then(() => { if (!aus) { setSchreiber(s); void s.oeffnen() } })
     const uhr = setInterval(() => { if (document.visibilityState !== 'hidden') void s.frisch() }, ZEITEN.FRISCH_MS)
@@ -70,9 +101,9 @@ export function useFallSchreiber(fallId: string, orgCode: string, userId: string
       window.removeEventListener('online', online)
       window.removeEventListener('pagehide', weg)
       setSchreiber(null)
-      void s.verlassen()
+      void s.verlassen().finally(() => { offeneProtokolle.delete(fallId) })
     }
-  }, [fallId, orgCode, userId])
+  }, [fallId, orgCode, userId, g])
 
   const leer = useCallback(() => null, [])
   const zustand = useSyncExternalStore<Zustand | null>(schreiber?.hoeren ?? NICHTS, schreiber?.lesen ?? leer)

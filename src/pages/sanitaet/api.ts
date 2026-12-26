@@ -16,9 +16,22 @@ export function unklar(f: Fehler): boolean {
   return f.grund === 'netz'
 }
 
-export async function san<T>(weg: 'GET' | 'POST', pfad: string, body?: Record<string, unknown>): Promise<Antwort<T>> {
+/** Nach jeder Anfrage: Kam eine Antwort, und wie spät ist es am Server? (geraet.ts: Leitung, Uhr, Nachreichen) */
+export type Leitung = (o: { gut: boolean; jetzt?: unknown; mitte: number }) => void
+const hoerer = new Set<Leitung>()
+export function leitungHoeren(f: Leitung): () => void { hoerer.add(f); return () => { hoerer.delete(f) } }
+
+export async function san<T>(weg: 'GET' | 'POST', pfad: string, body?: Record<string, unknown>, zeitMs = ZEIT_MS): Promise<Antwort<T>> {
+  const start = Date.now()
+  const r = await fragen<T>(weg, pfad, body, zeitMs)
+  const mitte = (start + Date.now()) / 2
+  hoerer.forEach(f => f({ gut: r.ok === true || r.grund !== 'netz', jetzt: r.ok === true ? (r.d as { jetzt?: unknown } | null)?.jetzt : undefined, mitte }))
+  return r
+}
+
+async function fragen<T>(weg: 'GET' | 'POST', pfad: string, body: Record<string, unknown> | undefined, zeitMs: number): Promise<Antwort<T>> {
   const ende = new AbortController()
-  const uhr = setTimeout(() => ende.abort(), ZEIT_MS)
+  const uhr = setTimeout(() => ende.abort(), zeitMs)
   try {
     return { ok: true, d: await pb.send<T>(`/api/responda/sanitaet/${pfad}`, { method: weg, body, requestKey: null, signal: ende.signal }) }
   } catch (e) {

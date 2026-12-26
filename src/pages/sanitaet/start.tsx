@@ -6,7 +6,8 @@ import { AbKopf, Aufmacher, Buendel, BuendelZeile, KopfZahlen, TagFeld, Werkzeug
 import { tagTeile } from '../einsaetze/start'
 import { zeitMs } from '../../lib/einsatzdoku/zeit'
 import { dienstTitel, dienstZeile, eigenerStand, startAnsicht, stelleZeit, zeitText, type DienstKurz, type Uebersicht } from './einrichten'
-import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useTun, Veraltet, type SdProps } from './teile'
+import { WartetBand } from './netz'
+import { Laedt, Stoerung, Sym, TAKT_MS, useLaden, useLangsam, useTun, Veraltet, type SdProps } from './teile'
 
 /** So viele Einsätze ohne Behandlungsstelle zeigt die Seite, bevor „N weitere“ kommt (bei der Feuerwehr laufen viele). */
 const OHNE_KURZ = 3
@@ -20,8 +21,11 @@ function DienstZeileKarte({ d, jetzt, onClick }: { d: DienstKurz; jetzt: number;
 }
 
 export function Start(p: SdProps) {
-  const { orgName, oeffne, zurHub, geheZu, melden } = p
-  const { d, fehler, laden } = useLaden<Uebersicht>('uebersicht', TAKT_MS)
+  const { orgName, oeffne, zurHub, geheZu, melden, g } = p
+  const { d: frisch, fehler, laden } = useLaden<Uebersicht>('uebersicht', TAKT_MS, r => { if (r.ok === true) g.startMerken(r.d); else if (r.status === 403) g.startWeg() })
+  const langsam = useLangsam(!frisch && !fehler)
+  // Ohne Antwort: was dieses Gerät zuletzt gesehen hat, damit der Weg zur Tafel offen bleibt
+  const d = frisch ?? (fehler?.grund === 'netz' || langsam ? g.startStand() : null)
   const { tun, laeuft } = useTun(melden, laden)
   const [ohneAlle, setOhneAlle] = useState(false)
   const jetzt = Date.now()
@@ -58,6 +62,7 @@ export function Start(p: SdProps) {
     const einrichten = d.person.darf_standorte || d.person.darf_ziele
     return (
       <>
+        <WartetBand g={g} oeffne={oeffne} />
         <Veraltet f={fehler} />
         {einrichten && !d.ziele.gueltig && (
           <section className="eza-auf" aria-label="Zuerst einrichten" style={{ marginBottom: haupt ? 18 : 0 }}>
@@ -116,6 +121,7 @@ export function Start(p: SdProps) {
             {d.person.darf_standorte && <Werkzeug sym={<Sym n="einsatz" />} text="Dienst anlegen" onClick={() => geheZu('/einsaetze?seite=neu')} />}
             {d.person.darf_standorte && <Werkzeug sym={<Sym n="ort" />} text="Standorte" onClick={() => oeffne('standorte')} />}
             <Werkzeug sym={<Sym n="uhr" />} text="Ziele und Takte" onClick={() => oeffne('ziele')} />
+            <Werkzeug sym={<Sym n="papier" />} text="Papiervorlagen" onClick={() => oeffne('papier')} />
           </Werkzeuge>
         )}
         <p className="eza-fuss" style={{ marginTop: 30 }}>Responda alarmiert nicht und ersetzt keine ärztliche Entscheidung. Wie dringend jemand ist, legt immer ein Mensch fest.</p>

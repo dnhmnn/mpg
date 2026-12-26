@@ -6,7 +6,7 @@
 // - Die Stufe setzt immer ein Mensch, Zielzeiten gibt Responda nicht vor, Responda alarmiert nie.
 // Seiten in der Adresse: ?seite=dienst&id=<Einsatz>, eintragen&id, eintrag&id&e=<Eintrag>, eroeffnen&id,
 // stelle&id&s=<Stelle>, standorte, standort&id, standort-neu, ziele; tafel&s, platz&s&p=<Platz>, aufnahme&s(&p),
-// bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f. Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
+// nachtrag&s (vom Papier), papier&s, wartet (noch auf dem Gerät, geraet.ts), bildschirme&s, fall&f=<Fall>, angaben&f, beenden&f. Protokoll eines Falls: /sanitaetsdienst/protokoll/:id; der große
 // Bildschirm (gekoppeltes Gerät, ohne Anmeldung): /sanitaetsdienst/bildschirm.
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -20,21 +20,30 @@ import { AufnahmeSeite } from './sanitaet/aufnahme'
 import { BildschirmeSeite } from './sanitaet/bildschirme'
 import { DienstSeite, Eintragen, EintragSeite } from './sanitaet/dienst'
 import { AngabenSeite, BeendenSeite, FallSeite } from './sanitaet/fall'
+import { NETZ_CSS, WartetSeite } from './sanitaet/netz'
+import { PapierSeite } from './sanitaet/papier'
 import { PT_CSS } from './sanitaet/patientTeile'
 import { StandortForm, Standorte, StandortSeite } from './sanitaet/standorte'
 import { Start } from './sanitaet/start'
 import { Eroeffnen, StelleSeite } from './sanitaet/stelle'
 import { PlatzSeite, TafelSeite } from './sanitaet/tafel'
 import { SD_CSS, type SdProps } from './sanitaet/teile'
+import { useGeraet } from './sanitaet/useGeraet'
 import { Ziele } from './sanitaet/ziele'
 
-const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS
-const MIT_LEISTE = ['eintragen', 'eroeffnen', 'standort', 'standort-neu', 'ziele', 'aufnahme', 'angaben', 'beenden']
+const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + NETZ_CSS
+const MIT_LEISTE = ['eintragen', 'eroeffnen', 'standort', 'standort-neu', 'ziele', 'aufnahme', 'nachtrag', 'angaben', 'beenden']
 const scrollOben = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; document.documentElement.scrollTop = 0 }
 
 export default function Sanitaetsdienst() {
   const { user, loading } = useAuth()
   useStatusleiste('--lbf-kopf', { kopf: '.bv-kopf' })
+  if (loading || !user) return <><style>{STIL}</style><Zwischenschirm /></>
+  return <Seiten key={user.id} wer={{ id: user.id, name: user.name || '' }} orgName={user.organization_name || 'Responda'} />
+}
+
+function Seiten({ wer, orgName }: { wer: SdProps['wer']; orgName: string }) {
+  const g = useGeraet(wer)
   const navigate = useNavigate()
   const ort = useLocation()
   const [adr] = useSearchParams()
@@ -48,11 +57,8 @@ export default function Sanitaetsdienst() {
   }, [meldung])
   useLayoutEffect(() => { scrollOben() }, [seite, id, e, s, f, platz])
 
-  if (loading || !user) return <><style>{STIL}</style><Zwischenschirm /></>
-
   const p: SdProps = {
-    wer: { id: user.id, name: user.name || '' },
-    orgName: user.organization_name || 'Responda',
+    g, wer, orgName,
     oeffne: (z, q = {}) => navigate({ search: `?${new URLSearchParams({ seite: z, ...q })}` }, { state: { sdUnter: true } }),
     ersetze: (z, q = {}) => navigate({ search: z ? `?${new URLSearchParams({ seite: z, ...q })}` : '' }, { replace: true, state: ort.state }),
     zurueck: () => { if ((ort.state as { sdUnter?: boolean } | null)?.sdUnter) navigate(-1); else navigate({ search: '' }, { replace: true }) },
@@ -74,6 +80,9 @@ export default function Sanitaetsdienst() {
     case 'tafel': inhalt = <TafelSeite key={s} {...p} stelleId={s} />; break
     case 'platz': inhalt = <PlatzSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
     case 'aufnahme': inhalt = <AufnahmeSeite key={s + platz} {...p} stelleId={s} platzId={platz} />; break
+    case 'nachtrag': inhalt = <AufnahmeSeite key={'papier' + s} {...p} stelleId={s} platzId="" papier />; break
+    case 'papier': inhalt = <PapierSeite key={s} {...p} stelleId={s} />; break
+    case 'wartet': inhalt = <WartetSeite {...p} />; break
     case 'bildschirme': inhalt = <BildschirmeSeite key={s} {...p} stelleId={s} />; break
     case 'fall': inhalt = <FallSeite key={f} {...p} fallId={f} />; break
     case 'angaben': inhalt = <AngabenSeite key={f} {...p} fallId={f} />; break

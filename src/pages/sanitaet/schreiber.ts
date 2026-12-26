@@ -55,6 +55,8 @@ export type Zustand = {
   /** Wer beim jüngsten Konflikt den anderen Wert eingetragen hat */
   konfliktVon: string
   geschrieben: { name: string; am: string }[]
+  /** Ohne Netz begonnen: Was andere schon geschrieben haben, ist hier noch nicht zu sehen */
+  ohneStand: boolean
   /** Das Gerät behält keinen Entwurf (privates Fenster) */
   sichertNicht: boolean
   schliesst: boolean
@@ -133,7 +135,7 @@ export const konfliktSchluessel = schluessel
 
 const LEER: Zustand = {
   phase: 'laedt', text: '', kopf: null, werte: {}, konflikte: [], signature: '', sync: 'gespeichert', syncText: '', gespeichertAm: '', konfliktVon: '',
-  geschrieben: [], sichertNicht: false, schliesst: false, meldung: '', protokollId: '', protokollOffen: false, verloren: [],
+  geschrieben: [], ohneStand: false, sichertNicht: false, schliesst: false, meldung: '', protokollId: '', protokollOffen: false, verloren: [],
 }
 
 export class FallSchreiber {
@@ -156,7 +158,10 @@ export class FallSchreiber {
   private ablage: Ablage
   private neueKennung: () => string
   private jetzt: () => number
-  constructor(o: { netz: Netz; ablage: Ablage; neueKennung: () => string; jetzt?: () => number }) {
+  private ersatz: () => { kopf: Kopf; werte: Werte } | null
+  /** ersatz: womit das Protokoll beginnt, wenn weder der Server noch ein Entwurf da ist (Stand der Tafel auf dem Gerät) */
+  constructor(o: { netz: Netz; ablage: Ablage; neueKennung: () => string; jetzt?: () => number; ersatz?: () => { kopf: Kopf; werte: Werte } | null }) {
+    this.ersatz = o.ersatz ?? (() => null)
     this.netz = o.netz
     this.ablage = o.ablage
     this.neueKennung = o.neueKennung
@@ -203,6 +208,14 @@ export class FallSchreiber {
       this.version = e.version
       this.unterwegs = e.unterwegs
       this.setze({ phase: 'bereit', kopf: e.kopf, werte: e.werte, konflikte: e.konflikte, sync: 'netz', syncText: r.text })
+      this.wiederholen()
+      return
+    }
+    const neu = unklar(r) ? this.ersatz() : null
+    if (neu) {
+      this.basis = gemeinsam(neu.werte)
+      this.version = 0
+      this.setze({ phase: 'bereit', kopf: neu.kopf, werte: this.kleineHilfe(this.basis), sync: 'netz', syncText: r.text, ohneStand: true })
       this.wiederholen()
       return
     }
@@ -289,7 +302,21 @@ export class FallSchreiber {
     await this.laeuft
   }
 
+  /** Ohne Netz begonnen: Erst den Stand des Servers einarbeiten, dann speichern. false: geht noch nicht. */
+  private async standHolen(): Promise<boolean> {
+    const r = await this.netz.holen()
+    if (this.zuEnde || this.zustand.phase !== 'bereit') return false
+    if (r.ok === true) {
+      this.setze({ ohneStand: false })
+      this.uebernehmen(r.d)
+      return !this.istZu(r.d.kopf)
+    }
+    if (unklar(r)) { this.setze({ sync: 'netz', syncText: r.text }); this.entwurf(); this.wiederholen() } else this.schliessen(r.text, false)
+    return false
+  }
+
   private async durchgang() {
+    if (this.zustand.ohneStand && !(await this.standHolen())) return
     for (let i = 0; i < SOFORT; i++) {
       this.spaetestens = 0
       if (!this.offen && !this.unterwegs) { this.erledigt(); return }
@@ -435,6 +462,9 @@ export class FallSchreiber {
     this.entwurfUhr = null
     this.speicherUhr = null
   }
+
+  /** Ohne Seite benutzt (liegend.ts): aufhören, ohne noch etwas zu senden oder zu löschen. */
+  beiseite() { this.zuEnde = true; this.uhrenAus() }
 
   /** Seite verlassen: den Entwurf sichern und den Rest noch abschicken. */
   verlassen(): Promise<void> {
