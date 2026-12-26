@@ -26,7 +26,7 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
     <Seite titel={stelle.name} unter={`${dienstTitel(einsatz)}${einsatz.nummer ? ` · Nr. ${einsatz.nummer}` : ''}`} zurueck={zurueck}
       rechts={aufnehmen ? <button type="button" className="bv-rund hell" aria-label="Patient aufnehmen" onClick={() => oeffne('aufnahme', s)}><Icon n="personplus" /></button> : undefined}
       reiter={<>
-        <KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.draussen), name: 'Draußen' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }]} />
+        <KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.draussen), name: 'Außerhalb' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }]} />
         <div className="sd-kopfzeile"><b>{stelle.status === 'offen' ? `Dienst bis ${t.stelle.bis}` : 'Beendet'}</b> · Stand {uhrzeitBerlin(serverZeit(d, Date.now()))} Uhr</div>
       </>}>
       <div className="sd-tafel">
@@ -34,16 +34,16 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
           <WartetBand g={g} oeffne={oeffne} />
           <TafelAlt d={d} alt={alt} g={g} />
           {t.hinweis && <p className="sd-band" role="status">{t.hinweis}</p>}
-          {t.viele.ueber && <p className="sd-band" role="status"><b>Viele zugleich.</b> {t.viele.text}</p>}
+          {t.viele.ueber && <p className="sd-band" role="status"><b>Hohes Patientenaufkommen.</b> {t.viele.text}</p>}
           {!zugang.namen && <p className="sd-band">Du siehst die Tafel. Patienten öffnen kann, wer im Dienst ist. <button type="button" className="sd-verweis" onClick={() => oeffne('dienst', { id: einsatz.id })}>Dienstliste</button></p>}
           {aufnehmen && <div className="dr-zwei">
             <button type="button" className="eza-vor" onClick={() => oeffne('aufnahme', s)}><Icon n="personplus" />Patient aufnehmen</button>
-            <button type="button" className="eza-klein" onClick={() => oeffne('draussen', s)}><Sym n="ort" />Notfall draußen</button>
+            <button type="button" className="eza-klein" onClick={() => oeffne('draussen', s)}><Sym n="ort" />Außeneinsatz</button>
           </div>}
           {t.jetztFaellig.length > 0 && <><AbKopf titel="Jetzt fällig" zahl={t.jetztFaellig.length} />{zeilen(t.jetztFaellig, true)}</>}
-          {t.draussen.length > 0 && <><AbKopf titel="Draußen" zahl={`${t.draussen.length}, noch nicht hier`} />{zeilen(t.draussen)}</>}
-          <AbKopf titel="Wartebereich" zahl={warten.length ? `${warten.length}, nach Stufe und Wartezeit` : undefined} />
-          {warten.length ? zeilen(warten, false, z => z.platz) : <div className="bv-notiz"><p>Niemand wartet.</p></div>}
+          {t.draussen.length > 0 && <><AbKopf titel="Außeneinsätze" zahl={`${t.draussen.length}, noch nicht eingetroffen`} />{zeilen(t.draussen)}</>}
+          <AbKopf titel="Wartebereich" zahl={warten.length ? `${warten.length}, nach Dringlichkeit und Wartezeit` : undefined} />
+          {warten.length ? zeilen(warten, false, z => z.platz) : <div className="bv-notiz"><p>Keine wartenden Patienten.</p></div>}
         </section>
         <section className="pl" aria-label="Plätze">
           {t.bereiche.map(b => (
@@ -70,7 +70,7 @@ export function TafelSeite(p: SdProps & { stelleId: string }) {
             {aufnehmen && <Werkzeug sym={<Sym n="papier" />} text="Papier und Nachtragen" onClick={() => oeffne('papier', s)} />}
             {zugang.leiten && <Werkzeug sym={<Sym n="schirm" />} text="Bildschirme" onClick={() => oeffne('bildschirme', s)} />}
           </Werkzeuge>
-          <p className="eza-fuss" style={{ marginTop: 24 }}>Die Stufe legt immer ein Mensch fest. Die Tafel erinnert, sie alarmiert nicht.</p>
+          <p className="eza-fuss" style={{ marginTop: 24 }}>Die Dringlichkeitsstufe legt immer das Personal fest. Die Tafel erinnert, sie alarmiert nicht.</p>
         </section>
       </div>
     </Seite>
@@ -103,21 +103,21 @@ export function PlatzSeite(p: SdProps & { stelleId: string; platzId: string }) {
     <Seite titel={platz?.name || 'Platz'} unter={d.stelle.name} zurueck={zurueck}>
       <TafelAlt d={d} alt={alt} g={g} />
       {!platz ? <Hinweis oben>Diesen Platz gibt es nicht mehr.</Hinweis> : !platz.frei ? (
-        <div className="bv-notiz"><b>{platz.gesperrt ? 'Gesperrt' : 'Inzwischen belegt'}</b><p>{platz.gesperrt ? 'Freigeben geht unter „Ende und Plätze“.' : `Hier ist jetzt ${platz.faelle.map(fallTitel).join(', ')}.`}</p></div>
+        <div className="bv-notiz"><b>{platz.gesperrt ? 'Gesperrt' : 'Inzwischen belegt'}</b><p>{platz.gesperrt ? 'Freigeben ist möglich unter „Ende und Plätze“.' : `Hier ist jetzt ${platz.faelle.map(fallTitel).join(', ')}.`}</p></div>
       ) : <>
-        {platz.halt && <div className="bv-notiz"><b>Freigehalten für Nr. {platz.halt.nummer}</b><p>{wegText(platz.halt)}. Belegen geht trotzdem.</p>
+        {platz.halt && <div className="bv-notiz"><b>Freigehalten für Nr. {platz.halt.nummer}</b><p>{wegText(platz.halt)}. Belegen bleibt möglich.</p>
           {!alt && <p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} disabled={!!laeuft} onClick={() => { void nichtMehr(platz.halt!) }}>Nicht mehr freihalten</button></p>}</div>}
         <PlusWeg sym={<Icon n="personplus" />} text="Neuen Patienten hier aufnehmen" onClick={() => ersetze('aufnahme', { s: stelleId, p: platzId })} />
         {alt || !draussen.length ? null : <>
-          <AbKopf titel="Freihalten für" zahl="kommt von draußen" />
+          <AbKopf titel="Freihalten für" zahl="aus dem Außeneinsatz" />
           <div className="sd-reihe">{draussen.map(z => <FallZeile key={z.id} z={z} disabled={!!laeuft} onClick={() => { void freihalten(z) }} />)}</div>
         </>}
-        <AbKopf titel="Wer schon da ist" zahl={liste.length || undefined} />
-        {liste.length ? <div className="sd-reihe">{liste.map(z => <FallZeile key={z.id} z={z} rechts={alt ? '' : 'Hierher'} disabled={!!laeuft || alt} onClick={() => { void hinlegen(z) }} />)}</div>
-          : <div className="bv-notiz"><p>Alle, die da sind, haben schon einen Platz.</p></div>}
-        {alt && liste.length > 0 && <Hinweis>Einen Platz zuweisen geht nur mit Netz: Sonst liegen zwei auf derselben Liege. Neu aufnehmen geht.</Hinweis>}
-        {!alt && draussen.length > 0 && <Hinweis>Freihalten ist ein Vermerk, keine Sperre: Wer den Platz dringender braucht, kann ihn trotzdem belegen.</Hinweis>}
-        <Hinweis>Der Stand ändert sich dadurch nicht: Wer wartet, wartet weiter, bis „In Behandlung“ gewählt ist.</Hinweis>
+        <AbKopf titel="Anwesende Patienten" zahl={liste.length || undefined} />
+        {liste.length ? <div className="sd-reihe">{liste.map(z => <FallZeile key={z.id} z={z} rechts={alt ? '' : 'Zuweisen'} disabled={!!laeuft || alt} onClick={() => { void hinlegen(z) }} />)}</div>
+          : <div className="bv-notiz"><p>Alle anwesenden Patienten haben bereits einen Platz.</p></div>}
+        {alt && liste.length > 0 && <Hinweis>Plätze lassen sich nur mit Netz zuweisen, um Doppelbelegungen zu vermeiden. Neuaufnahmen sind möglich.</Hinweis>}
+        {!alt && draussen.length > 0 && <Hinweis>Freihalten ist ein Vermerk, keine Sperre: Bei höherer Dringlichkeit lässt sich der Platz trotzdem belegen.</Hinweis>}
+        <Hinweis>Der Status ändert sich dadurch nicht. „In Behandlung“ wird am Patienten gewählt.</Hinweis>
       </>}
     </Seite>
   )

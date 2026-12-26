@@ -70,9 +70,9 @@ export function Start(p: SdProps) {
         {einrichten && !d.ziele.gueltig && (
           <section className="eza-auf" aria-label="Zuerst einrichten" style={{ marginBottom: haupt ? 18 : 0 }}>
             <div className="eza-kicker">Zuerst einrichten</div>
-            <h2 className="eza-auf-titel klein">Ziele und Takte</h2>
+            <h2 className="eza-auf-titel klein">Zielzeiten und Intervalle</h2>
             <p className="eza-auf-zeile">{d.person.darf_ziele
-              ? 'Responda gibt keine Zahlen vor. Erst wenn ihr eure eingetragen und bestätigt habt, lässt sich eine Behandlungsstelle eröffnen.'
+              ? 'Responda gibt keine Werte vor. Eine Behandlungsstelle lässt sich erst eröffnen, wenn die Werte der Organisation eingetragen und bestätigt sind.'
               : 'Die ärztliche Leitung oder die Leitung muss sie noch eintragen und bestätigen. Vorher lässt sich keine Behandlungsstelle eröffnen.'}</p>
             <div className="eza-auf-tun"><button type="button" className="eza-vor" onClick={() => oeffne('ziele')}>{d.person.darf_ziele ? (d.ziele.entwurf ? 'Weiter ausfüllen' : 'Eintragen') : 'Ansehen'}</button></div>
           </section>
@@ -83,7 +83,7 @@ export function Start(p: SdProps) {
         )}
         {!haupt && !(einrichten && !d.ziele.gueltig) && (
           <div className="bv-notiz">
-            <b>Gerade kein Sanitätsdienst</b>
+            <b>Kein laufender Sanitätsdienst</b>
             <p>{d.person.darf_standorte ? 'Ein Dienst ist ein Einsatz: Lege ihn an oder wähle unten einen laufenden, und eröffne dort die Behandlungsstelle.' : 'Sobald eine Behandlungsstelle eröffnet ist, erscheint der Dienst hier, und du kannst den Zugang anfragen.'}</p>
           </div>
         )}
@@ -99,21 +99,21 @@ export function Start(p: SdProps) {
                 wert={`bis ${zeitText(f.bis, jetzt)}`} wertStill onClick={() => geheZu(`/sanitaetsdienst/protokoll/${f.fall_id}`)} />
             ))}
           </Buendel>
-          <p className="eza-fuss">Bis dahin kannst du sie fertigschreiben und abschließen, auch nach dem Dienst.</p>
+          <p className="eza-fuss">Bis dahin kannst du sie vervollständigen und abschließen, auch nach dem Dienst.</p>
         </>}
         {d.offene_protokolle.length > 0 && <>
           <AbKopf titel="Noch nicht abgeschlossen" zahl={d.offene_protokolle.length} />
           <Buendel className="umbruch">
             {d.offene_protokolle.map(f => (
               <BuendelZeile key={f.fall_id} vorn={<ZeilenIcon><Sym n="protokoll" /></ZeilenIcon>} titel={`Patient Nr. ${f.nummer}`}
-                unter={[f.stelle, f.zustaendig ? `zuständig: ${f.zustaendig}` : 'niemand zuständig'].filter(Boolean).join(' · ')} wert={zeitText(f.beendet_am, jetzt)} wertStill
+                unter={[f.stelle, f.zustaendig ? `zuständig: ${f.zustaendig}` : 'keine zuständige Person'].filter(Boolean).join(' · ')} wert={zeitText(f.beendet_am, jetzt)} wertStill
                 onClick={() => geheZu(`/sanitaetsdienst/protokoll/${f.fall_id}`)} />
             ))}
           </Buendel>
           <p className="eza-fuss">Behandlung beendet, Protokoll noch offen. 24 Stunden nach dem Ende der Behandlungsstelle übernimmt der Server es als „nicht abgeschlossen“.</p>
         </>}
         {!!nach?.dienste.length && <>
-          <AbKopf titel="Nach dem Dienst" zahl="letzte 30 Tage" />
+          <AbKopf titel="Nachbereitung" zahl="letzte 30 Tage" />
           <Buendel className="umbruch">
             {nach.dienste.map(x => {
               const t = tagTeile(zeitMs(x.einsatz.beginn)), offen = dienstOffen(x)
@@ -132,12 +132,12 @@ export function Start(p: SdProps) {
           <Werkzeuge>
             {d.person.darf_standorte && <Werkzeug sym={<Sym n="einsatz" />} text="Dienst anlegen" onClick={() => geheZu('/einsaetze?seite=neu')} />}
             {d.person.darf_standorte && <Werkzeug sym={<Sym n="ort" />} text="Standorte" onClick={() => oeffne('standorte')} />}
-            <Werkzeug sym={<Sym n="uhr" />} text="Ziele und Takte" onClick={() => oeffne('ziele')} />
+            <Werkzeug sym={<Sym n="uhr" />} text="Zielzeiten und Intervalle" onClick={() => oeffne('ziele')} />
             <Werkzeug sym={<Sym n="liste" />} text="Auswertung" onClick={() => oeffne('jahr')} />
             <Werkzeug sym={<Sym n="papier" />} text="Papiervorlagen" onClick={() => oeffne('papier')} />
           </Werkzeuge>
         )}
-        <p className="eza-fuss" style={{ marginTop: 30 }}>Responda alarmiert nicht und ersetzt keine ärztliche Entscheidung. Wie dringend jemand ist, legt immer ein Mensch fest.</p>
+        <p className="eza-fuss" style={{ marginTop: 30 }}>Responda alarmiert nicht und ersetzt keine ärztliche Entscheidung. Die Dringlichkeitsstufe legt immer das Personal fest.</p>
       </>
     )
   }

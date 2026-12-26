@@ -348,7 +348,7 @@ function DabeiForm({ d, user, r, orgName, zurueck, oeffne, ersetze, a, einsatz, 
         laeuftText={ortet ? 'Standort …' : undefined} />}>
       {probe && <ProbeBand />}
       {gfModus && !r.fuehrung && selbst && !alt && <Hinweis oben>{TEXT_MODUS_GF} Führst du ein Fahrzeug, trägst du danach seine Besatzung ein.</Hinweis>}
-      {ausListe && <Hinweis oben>Beginn und Ende stehen wie in der Dienstliste des Sanitätsdienstes. Stimmt etwas nicht, ändere es.</Hinweis>}
+      {ausListe && <Hinweis oben>Beginn und Ende sind aus der Dienstliste des Sanitätsdienstes übernommen. Bitte prüfen und bei Bedarf ändern.</Hinweis>}
       <fieldset disabled={!!gesendet || d.busy || ortet} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         {fuer && (
           <Feld label="Person" gruppe erst fehler={fehlerAnzeige?.feld === 'person' ? fehlerAnzeige.text : undefined}>

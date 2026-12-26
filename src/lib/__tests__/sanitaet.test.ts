@@ -50,7 +50,7 @@ describe('Stufen', () => {
   it('fünf Stufen mit Wort, in der Reihenfolge der Dringlichkeit', () => {
     expect(S.STUFEN.map(s => [s.id, s.wort])).toEqual([['rot', 'Sofort'], ['orange', 'Sehr dringend'], ['gelb', 'Dringend'], ['gruen', 'Normal'], ['blau', 'Nicht dringend']])
     expect(S.stufeText('orange')).toBe('Sehr dringend · orange')
-    expect(S.stufeText('')).toBe('Noch nicht eingeschätzt')
+    expect(S.stufeText('')).toBe('Ersteinschätzung offen')
   })
   it('Unbekanntes ist nie eine Stufe', () => {
     for (const x of ['schwarz', 'ROT', null, undefined, 1, {}, 'constructor']) expect(S.stufeLesen(x)).toBe('')
@@ -61,7 +61,7 @@ describe('Stufen', () => {
   })
 })
 
-describe('Ziele und Takte', () => {
+describe('Zielzeiten und Intervalle', () => {
   const voll = { ...W, ziel: { ...W.ziel }, takt: { ...W.takt } }
   const leer: S.SanEinstellungen = { gueltig: null, entwurf: null }
   it('Responda gibt keine Zahl vor', () => {
@@ -123,7 +123,7 @@ describe('Fristen', () => {
     expect(S.erinnerung(f, W, JETZT).istFaellig).toBe(false)
     expect(S.erinnerung(f, W, JETZT + 1000).istFaellig).toBe(true)
   })
-  it('ohne Stufe zählt die Ankunft; Nachsehen schiebt die Ersteinschätzung nicht auf', () => {
+  it('ohne Stufe zählt die Ankunft; Kontrolle schiebt die Ersteinschätzung nicht auf', () => {
     const f = seit(9, { letzte_sichtung_am: pb(JETZT) })
     expect(S.erinnerung(f, W, JETZT).istFaellig).toBe(true)
     expect(S.erinnerung({ ...f, ankunft_angegeben: pb(JETZT - 8 * MINUTE) }, W, JETZT).istFaellig).toBe(false)
@@ -158,7 +158,7 @@ describe('Fristen', () => {
   it('viele zugleich: ab der Zahl, reines Zählen', () => {
     const f = (n: number, x: Partial<SanFall>) => Array.from({ length: n }, () => fall(x))
     expect(S.vieleZugleich(f(4, { stufe: 'blau' }), W).ueber).toBe(false)
-    expect(S.vieleZugleich(f(5, { stufe: 'blau' }), W)).toMatchObject({ ueber: true, wartend: 5, offen: 0, text: 'Viele Patienten zugleich: Wartebereich 5, noch nicht eingeschätzt 0' })
+    expect(S.vieleZugleich(f(5, { stufe: 'blau' }), W)).toMatchObject({ ueber: true, wartend: 5, offen: 0, text: 'Viele Patienten zugleich: Wartebereich 5, Ersteinschätzung offen 0' })
     expect(S.vieleZugleich(f(5, { stand: 'transport' }), W).ueber).toBe(true)
     expect(S.vieleZugleich(f(50, { stand: 'beendet' }), W).ueber).toBe(false)
     expect(S.vieleZugleich(f(50, {}), { ...W, manv: null }).ueber).toBe(false)
@@ -520,7 +520,7 @@ describe('Aufnehmen', () => {
     expect(f({ alter_einheit: 'monate', alter_geschaetzt: true })).toMatchObject({ alter_wert: '', alter_einheit: '', alter_geschaetzt: false })
     expect([auf({ alter_wert: 131 }), auf({ alter_wert: 37, alter_einheit: 'monate' }), auf({ alter_wert: '3,5' }), auf({ alter_wert: 3, alter_einheit: 'tage' })].map(grund)).toEqual(['alter_wert', 'alter_wert', 'alter_wert', 'alter_einheit'])
   })
-  it('„Angekommen um“ höchstens 3 h zurück, nie in der Zukunft', () => {
+  it('„Ankunft um“ höchstens 3 h zurück, nie in der Zukunft', () => {
     expect(f({ ankunft_angegeben: pb(JETZT - 3 * STUNDE) }).ankunft_angegeben).toBe(pb(JETZT - 3 * STUNDE))
     expect(f({ ankunft_angegeben: pb(JETZT + MINUTE) }).ankunft_angegeben).toBe(pb(JETZT))
     expect([auf({ ankunft_angegeben: pb(JETZT - 3 * STUNDE - 1000) }), auf({ ankunft_angegeben: pb(JETZT + 3 * MINUTE) }), auf({ ankunft_angegeben: '14:30' })].map(grund)).toEqual(['ankunft', 'ankunft', 'ankunft'])
@@ -668,11 +668,11 @@ describe('Anzeige', () => {
   it('„Jetzt fällig“ als Text', () => {
     const f = (min: number, x: Partial<SanFall>) => S.faelligTexte(fall({ erfasst_am: pb(JETZT - min * MINUTE), ...x }), W, JETZT)
     expect(f(45, { stufe: 'gelb', letzte_sichtung_am: pb(JETZT) })).toEqual(['Ziel 41 min, wartet 45 min'])
-    expect(f(12, {})).toEqual(['Einschätzung fällig, da seit 12 min'])
-    expect(f(90, { stand: 'behandlung', behandlung_ab: pb(JETZT - STUNDE), stufe: 'rot', letzte_sichtung_am: pb(JETZT - 64 * MINUTE) })).toEqual(['Zuletzt gesehen vor 1 h 4 min, Takt 23 min'])
+    expect(f(12, {})).toEqual(['Ersteinschätzung fällig, Ankunft vor 12 min'])
+    expect(f(90, { stand: 'behandlung', behandlung_ab: pb(JETZT - STUNDE), stufe: 'rot', letzte_sichtung_am: pb(JETZT - 64 * MINUTE) })).toEqual(['Letzte Kontrolle vor 1 h 4 min, Intervall 23 min'])
     expect(f(5, { stufe: 'gelb' })).toEqual([])
     expect(f(500, { stand: 'beendet' })).toEqual([])
-    expect(f(0, { erfasst_am: '', stufe: 'gelb' })).toEqual(['Zeit nicht lesbar, bitte nachsehen'])
+    expect(f(0, { erfasst_am: '', stufe: 'gelb' })).toEqual(['Zeit nicht lesbar, bitte kontrollieren'])
   })
   it('gleiche Initialen fallen auf, gezählt nur Anwesende', () => {
     const a = fall({ initialen: 'L. M.' }), b = fall({ initialen: 'L. M.' }), c = fall({ initialen: 'L. M.', stand: 'beendet' })

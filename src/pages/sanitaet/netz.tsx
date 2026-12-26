@@ -51,7 +51,7 @@ export function TafelAlt({ d, alt, g }: { d: TafelAntwort; alt: boolean; g: Gera
   return (
     <p className="sd-band" role="alert">
       <b>Keine Verbindung.</b> Stand {t === null ? 'unbekannt' : zeitText(d.jetzt, g.serverJetzt())}. Plätze und was andere eintragen, können sich geändert haben.
-      {d.geraet ? ' Aufnehmen, „Notfall draußen“, Einschätzen, Nachsehen, Notizen und Beenden gehen weiter.' : ''}
+      {d.geraet ? ' Aufnahme, Außeneinsatz, Ersteinschätzung, Kontrolle, Notizen und Beenden sind weiter möglich.' : ''}
     </p>
   )
 }
@@ -70,21 +70,21 @@ export function WartetSeite({ g, orgName, zurueck, oeffne, geheZu }: SdProps) {
   const zeile = (e: Eintrag) => <Zeile key={e.id} e={e} g={g} l={l} jetzt={jetzt} oeffne={oeffne} />
   return (
     <Seite titel="Noch auf dem Gerät" unter={orgName} zurueck={zurueck}>
-      {g.anmelden && <p className="sd-band" role="alert"><b>Bitte neu anmelden.</b> Deine Anmeldung ist abgelaufen. Die Eingaben bleiben liegen und gehen danach raus.</p>}
+      {g.anmelden && <p className="sd-band" role="alert"><b>Bitte neu anmelden.</b> Deine Anmeldung ist abgelaufen. Die Eingaben bleiben gespeichert und werden danach übertragen.</p>}
       {!l.length && !g.protokolle.length && <div className="bv-notiz"><b>Alles übertragen</b><p>Auf diesem Gerät wartet nichts.</p></div>}
-      {(offene.length > 0 || g.protokolle.length > 0) && <><AbKopf titel="Braucht dich" zahl={offene.length + g.protokolle.length} /><div className="sd-reihe sd-warte">
+      {(offene.length > 0 || g.protokolle.length > 0) && <><AbKopf titel="Rückmeldung erforderlich" zahl={offene.length + g.protokolle.length} /><div className="sd-reihe sd-warte">
         {offene.map(zeile)}
         {g.protokolle.map(x => (
           <div key={x.fall_id} className="sd-wz"><b>Protokoll {nummerText(x.nummer)}</b><p>{x.text}</p>
             <div className="sd-knoepfe"><button type="button" className="eza-klein voll" onClick={() => geheZu(`/sanitaetsdienst/protokoll/${x.fall_id}`)}>Protokoll öffnen</button></div></div>
         ))}
       </div></>}
-      {nummern.length > 0 && <><AbKopf titel="Nummern fürs Bändchen" zahl={nummern.length} /><div className="sd-reihe sd-warte">{nummern.map(zeile)}</div></>}
+      {nummern.length > 0 && <><AbKopf titel="Nummern für das Patientenband" zahl={nummern.length} /><div className="sd-reihe sd-warte">{nummern.map(zeile)}</div></>}
       {warten.length > 0 && <>
         <AbKopf titel="Wartet auf das Netz" zahl={warten.length} />
         <button type="button" className="eza-vor" style={{ marginBottom: 14 }} disabled={g.laeuft} onClick={() => g.jetzt()}>{g.laeuft ? 'Überträgt…' : 'Jetzt übertragen'}</button>
         <div className="sd-reihe sd-warte">{warten.map(zeile)}</div>
-        <Hinweis>Die Eingaben liegen nur auf diesem Gerät und gehen von selbst raus, sobald Netz da ist. Nach 24 Stunden löscht das Gerät sie. Bitte so lange angemeldet bleiben.</Hinweis>
+        <Hinweis>Die Eingaben liegen nur auf diesem Gerät und werden automatisch übertragen, sobald Netz verfügbar ist. Nach 24 Stunden löscht das Gerät sie. Bitte so lange angemeldet bleiben.</Hinweis>
       </>}
     </Seite>
   )
@@ -102,13 +102,13 @@ function Zeile({ e, g, l, jetzt, oeffne }: { e: Eintrag; g: Geraet; l: Eintrag[]
   if (e.lage === 'nummer') {
     return (
       <div className="sd-wz">
-        <b className="gross">{nummerText(e.nummer)}</b><p>{e.body.draussen ? 'Draußen begonnen' : 'Aufgenommen'} um {uhrzeitBerlin(zeitMs(e.am) ?? jetzt)}{e.wem && ` (${e.wem})`}. Bitte aufs Bändchen schreiben.</p>
+        <b className="gross">{nummerText(e.nummer)}</b><p>{e.body.draussen ? 'Außeneinsatz begonnen' : 'Aufgenommen'} um {uhrzeitBerlin(zeitMs(e.am) ?? jetzt)}{e.wem && ` (${e.wem})`}. Bitte auf das Patientenband schreiben.</p>
         {e.text && <p>{e.text}</p>}
         <div className="sd-knoepfe"><button type="button" className="eza-klein voll" onClick={() => g.verwerfen(e.id)}><Icon n="haken" />Erledigt</button><button type="button" className="eza-klein" onClick={() => oeffne('fall', { f: e.fall_id })}>Patient öffnen</button></div>
       </div>
     )
   }
-  const text = e.lage === 'wartet' && wartetAufAufnahme(l, e) ? 'Geht erst raus, wenn die Aufnahme angekommen ist.' : e.text
+  const text = e.lage === 'wartet' && wartetAufAufnahme(l, e) ? 'Wird übertragen, sobald die Aufnahme übertragen ist.' : e.text
   return (
     <div className="sd-wz">
       <b>{wasText(e)}</b><p>{zeitText(e.am, jetzt)} · {fuerWen(e, l, jetzt)} · {e.stelle}</p>

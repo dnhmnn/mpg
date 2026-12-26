@@ -44,4 +44,4 @@ export async function liegendeSenden(g: Geraet, o: LiegendOptionen): Promise<voi
     g.protokolleSetzen(klaeren)
   } finally { laeuft = false }
 }
-const STREIT = 'Jemand anderes hat dieselben Angaben anders eingetragen. Bitte ansehen und entscheiden.'
+const STREIT = 'Eine andere Person hat abweichende Angaben eingetragen. Bitte prüfen und entscheiden.'

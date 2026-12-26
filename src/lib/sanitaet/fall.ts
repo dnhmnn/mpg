@@ -53,7 +53,7 @@ export function naechsteNummer(faelle: Partial<SanFall>[]): number {
 export const STAMMFELDER = ['kennzeichen', 'name', 'vorname', 'initialen', 'unbekannt', 'alter_wert', 'alter_einheit', 'alter_geschaetzt', 'beschwerde', 'ankunft_angegeben'] as const
 const FELD_NAMEN: Record<string, string> = {
   kennzeichen: 'Kennzeichen', name: 'Name', vorname: 'Vorname', initialen: 'Initialen', unbekannt: 'unbekannt', alter_wert: 'Alter',
-  alter_einheit: 'Alter', alter_geschaetzt: 'Alter', beschwerde: 'Kurzbeschwerde', ankunft_angegeben: 'Ankunft',
+  alter_einheit: 'Alter', alter_geschaetzt: 'Alter', beschwerde: 'Leitbeschwerde', ankunft_angegeben: 'Ankunft',
 }
 
 /** Kennzeichen, Name, Alter, Kurzbeschwerde und Ankunft prüfen; `bisher` füllt, was die Eingabe nicht nennt. */
@@ -62,7 +62,7 @@ function stammdatenPruefen(body: Record<string, unknown>, bisher: Partial<SanFal
   const kennzeichen = einzeilig(wert('kennzeichen')), name = einzeilig(wert('name')), vorname = einzeilig(wert('vorname')), beschwerde = einzeilig(wert('beschwerde'))
   if (kennzeichen.length > LAENGEN.KENNZEICHEN) return nein('kennzeichen', `Das Kennzeichen hat höchstens ${LAENGEN.KENNZEICHEN} Zeichen.`)
   if (name.length > LAENGEN.NAME || vorname.length > LAENGEN.NAME) return nein('name', `Der Name hat höchstens ${LAENGEN.NAME} Zeichen.`)
-  if (beschwerde.length > LAENGEN.BESCHWERDE) return nein('beschwerde', `Die Kurzbeschwerde hat höchstens ${LAENGEN.BESCHWERDE} Zeichen.`)
+  if (beschwerde.length > LAENGEN.BESCHWERDE) return nein('beschwerde', `Die Leitbeschwerde hat höchstens ${LAENGEN.BESCHWERDE} Zeichen.`)
 
   const alter = einzeilig(wert('alter_wert'))
   const einheit = txt(wert('alter_einheit')) || 'jahre'
@@ -108,7 +108,7 @@ export function aufnehmen(o: {
   const s = stammdatenPruefen(body, {}, am, am - GRENZEN.ANKUNFT_RUECK_H * STUNDE)
   if (s.ok === false) return s
   const stufe = stufeLesen(body.stufe)
-  if (txt(body.stufe) !== '' && !stufe) return nein('stufe', 'Diese Stufe gibt es nicht.')
+  if (txt(body.stufe) !== '' && !stufe) return nein('stufe', 'Diese Dringlichkeitsstufe gibt es nicht.')
   const p = platzPruefen(body.platz_id, '', stelle.plaetze, faelle.filter(f => f.stelle_id === stelle.id))
   if (p.ok === false) return p
   const zeit = pbZeit(am)
@@ -130,14 +130,14 @@ export function aufnehmen(o: {
 /** Gemeinsame Sperre: storniert oder Protokoll schon angelegt → nichts mehr ändern. */
 export function offen(f: SanFall): { ok: false; grund: string; fehler: string } | null {
   if (f.stand === 'storniert') return nein('storniert', 'Dieser Fall ist storniert.')
-  if (txt(f.ueberfuehrt_am)) return nein('abgeschlossen', 'Das Protokoll ist schon abgeschlossen.')
+  if (txt(f.ueberfuehrt_am)) return nein('abgeschlossen', 'Das Protokoll ist bereits abgeschlossen.')
   return null
 }
 
-const NICHT_DA = nein('nicht_da', 'Dieser Fall ist schon beendet.')
+const NICHT_DA = nein('nicht_da', 'Dieser Fall ist bereits beendet.')
 /** Das geht nur mit jemandem, der hier ist: noch draußen oder schon fort? */
 export function nichtDa(f: SanFall) {
-  return istDraussen(f) ? nein('noch_draussen', 'Der Patient ist noch draußen. Zuerst „Angekommen“ eintragen.') : NICHT_DA
+  return istDraussen(f) ? nein('noch_draussen', 'Der Patient ist noch im Außeneinsatz. Zuerst „Eingetroffen“ eintragen.') : NICHT_DA
 }
 
 /** Einschätzen oder neu einschätzen. Die Stufe muss gewählt sein; dieselbe Stufe noch einmal ist eine neue Einschätzung. */
@@ -145,7 +145,7 @@ export function einschaetzen(f: SanFall, body: Record<string, unknown>, wer: Wer
   const zu = offen(f)
   if (zu) return zu
   const neu = stufeInfo(body.stufe)
-  if (!neu) return nein('stufe', 'Bitte eine Stufe wählen.')
+  if (!neu) return nein('stufe', 'Bitte eine Dringlichkeitsstufe wählen.')
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
   const { am, nachgetragen } = a.setzen
@@ -169,7 +169,7 @@ export function nachgesehen(f: SanFall, body: Record<string, unknown>, wer: Wer,
   if (a.ok === false) return a
   const { am, nachgetragen } = a.setzen
   if (!istLaufend(f) && !nachgetragen) return NICHT_DA
-  if (!stufeLesen(f.stufe) && (f.stand === 'wartet' || f.stand === 'transport' || istDraussen(f))) return nein('erst_einschaetzen', 'Noch nicht eingeschätzt: Bitte zuerst eine Stufe wählen.')
+  if (!stufeLesen(f.stufe) && (f.stand === 'wartet' || f.stand === 'transport' || istDraussen(f))) return nein('erst_einschaetzen', 'Ersteinschätzung offen: Bitte zuerst eine Dringlichkeitsstufe wählen.')
   const gesehen = zeitMs(f.letzte_sichtung_am)
   const gilt = istLaufend(f) && (gesehen === null || am >= gesehen)
   return {
@@ -186,9 +186,9 @@ export function nachgesehenZurueck(f: SanFall, wer: Wer, jetzt: number): Setzen<
   const zu = offen(f)
   if (zu) return zu
   const t = zeitMs(f.letzte_sichtung_am)
-  if (!txt(f.letzte_sichtung_von) || t === null) return nein('nichts', 'Hier gibt es nichts zurückzunehmen.')
-  if (f.letzte_sichtung_von !== wer.id) return nein('fremd', 'Zurücknehmen kann nur, wer nachgesehen hat.')
-  if (jetzt - t > GRENZEN.RUECKGAENGIG_MIN * MINUTE) return nein('zu_spaet', `Zurücknehmen geht ${GRENZEN.RUECKGAENGIG_MIN} Minuten lang.`)
+  if (!txt(f.letzte_sichtung_von) || t === null) return nein('nichts', 'Es gibt keine Kontrolle zum Zurücknehmen.')
+  if (f.letzte_sichtung_von !== wer.id) return nein('fremd', 'Zurücknehmen kann nur, wer die Kontrolle eingetragen hat.')
+  if (jetzt - t > GRENZEN.RUECKGAENGIG_MIN * MINUTE) return nein('zu_spaet', `Zurücknehmen ist nur ${GRENZEN.RUECKGAENGIG_MIN} Minuten lang möglich.`)
   return {
     ok: true,
     setzen: { fall: { letzte_sichtung_am: txt(f.sichtung_davor), letzte_sichtung_von: '', sichtung_davor: '' }, verlauf: eintrag('nachgesehen_zurueck', jetzt, wer) },
@@ -204,7 +204,7 @@ export function standAendern(f: SanFall, neu: unknown, wer: Wer, jetzt: number):
   if (zu) return zu
   if (!istAnwesend(f)) return nichtDa(f)
   const stand = neu as Stand
-  if (ANWESEND.indexOf(stand) < 0) return nein('stand', 'Bitte einen Stand wählen. Beenden geht über den Verbleib.')
+  if (ANWESEND.indexOf(stand) < 0) return nein('stand', 'Bitte einen Status wählen. Beendet wird über den Verbleib.')
   if (stand === f.stand) return nein('gleich', 'Daran ändert sich nichts.')
   const fall: Partial<SanFall> = { stand }
   if (stand === 'wartet') fall.behandlung_ab = ''
@@ -335,7 +335,7 @@ export function stornieren(f: SanFall, grundRoh: unknown, dokuIstLeer: boolean, 
   if (zu) return zu
   const grund = einzeilig(grundRoh)
   if (!z.leiten && !z.aufsicht) return nein('recht', 'Stornieren dürfen die Leitung der Stelle, Leitung und ärztliche Leitung.')
-  if (!dokuIstLeer && !z.aufsicht) return nein('doku', 'Es ist schon etwas dokumentiert. Stornieren dürfen dann nur Leitung und ärztliche Leitung.')
+  if (!dokuIstLeer && !z.aufsicht) return nein('doku', 'Es liegt bereits eine Dokumentation vor. Stornieren dürfen dann nur Leitung und ärztliche Leitung.')
   if (!grund) return nein('grund', 'Bitte einen Grund angeben, zum Beispiel „doppelt angelegt“.')
   if (grund.length > LAENGEN.GRUND) return nein('grund', `Der Grund hat höchstens ${LAENGEN.GRUND} Zeichen.`)
   return { ok: true, setzen: { fall: { stand: 'storniert', storniert_am: pbZeit(jetzt), storno_grund: grund }, verlauf: eintrag('storniert', jetzt, wer, { von: standName(f.stand), text: grund }) } }

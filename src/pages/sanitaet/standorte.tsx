@@ -21,7 +21,7 @@ export function Standorte(p: SdProps) {
       {!d ? (fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />) : <>
         <Veraltet f={fehler} />
         {da.length ? <Buendel className="umbruch">{da.map(zeile)}</Buendel>
-          : <div className="bv-notiz"><b>Noch keine Standorte</b><p>Lege Orte an, an denen ihr öfter eine Behandlungsstelle habt, mit ihren Liegen und Stühlen. Beim Eröffnen wählst du dann nur noch den Ort.</p></div>}
+          : <div className="bv-notiz"><b>Noch keine Standorte</b><p>Standorte mit ihren Plätzen als Vorlage anlegen. Beim Eröffnen einer Behandlungsstelle genügt dann die Auswahl des Standorts.</p></div>}
         <PlusWeg sym={<Icon n="plus" />} text="Standort anlegen" onClick={() => oeffne('standort-neu')} />
         {archiv.length > 0 && <>
           <button type="button" className="bv-aufklapp" aria-expanded={archivAuf} onClick={() => setArchivAuf(!archivAuf)}><Icon n={archivAuf ? 'runter' : 'weiter'} className="bv-klein" />Archiviert ({archiv.length})</button>
@@ -75,9 +75,9 @@ export function StandortForm({ s, orgName, zurueck, melden, neuLaden }: SdProps 
       {fehler?.feld === 'plaetze' && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
       <PlaetzeFeld plaetze={plaetze} onChange={x => { setPlaetze(x); setFehler(null) }} />
       <Hinweis>Die Plätze werden beim Eröffnen kopiert. Änderungen hier gelten ab der nächsten Behandlungsstelle.</Hinweis>
-      <Abschnitt titel="Orte draußen" rechts={orteAusText(orte).length || undefined} />
+      <Abschnitt titel="Einsatzorte" rechts={orteAusText(orte).length || undefined} />
       <Feld label="Ein Ort je Zeile" zusatz="optional" erst fehler={fehler?.feld === 'orte' ? fehler.text : undefined}><textarea className="bv-eingabe" style={{ minHeight: 120 }} value={orte} onChange={e => { setOrte(e.target.value); setFehler(null) }} placeholder={'Bühne 1\nBühne 2\nEingang Nord'} /></Feld>
-      <Hinweis>Stehen bei „Notfall draußen“ zum Antippen bereit, auch in einer schon laufenden Behandlungsstelle. Ein anderer Ort lässt sich dort immer eintippen.</Hinweis>
+      <Hinweis>Stehen beim Außeneinsatz zur Auswahl, auch in laufenden Behandlungsstellen. Andere Orte lassen sich dort jederzeit eingeben.</Hinweis>
       {s && <EndeWege><button type="button" className={s.archiviert ? undefined : 'aus'} disabled={!!amArchiv} onClick={() => { void archivieren() }}>{s.archiviert ? 'Wieder zur Wahl stellen' : 'Archivieren'}</button></EndeWege>}
     </Seite>
   )

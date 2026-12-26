@@ -268,8 +268,8 @@ export function verlaufText(v: VerlaufZeile, jetzt: number): string {
     case 'dienst_rolle': return `${wer}: jetzt ${v.nach}`
     case 'dienst_ausgetragen': return `${wer}: ausgetragen`
     case 'dienst_entzogen': return `${wer}: Zugang entzogen`
-    case 'viele_zugleich': return 'Viele zugleich: Schwelle erreicht'
-    case 'viele_zugleich_ende': return 'Viele zugleich: wieder unter der Schwelle'
+    case 'viele_zugleich': return 'Hohes Patientenaufkommen: Schwelle erreicht'
+    case 'viele_zugleich_ende': return 'Hohes Patientenaufkommen: Schwelle wieder unterschritten'
     case 'bildschirm_code': return 'Bildschirm: Code erzeugt'
     case 'bildschirm_gekoppelt': return 'Bildschirm gekoppelt'
     case 'bildschirm_getrennt': return 'Bildschirm getrennt'

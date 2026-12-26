@@ -19,13 +19,13 @@ import { GRENZEN, LAENGEN, type ListenEintrag, type Platz, type SanFall, type Sa
 import { gehaltenFuer, platzName, truppLesen, WEG } from './weg'
 import { eintragGilt, stelleOffen } from './zugang'
 
-const NICHT_DRAUSSEN = nein('nicht_draussen', 'Der Patient ist nicht mehr draußen.')
+const NICHT_DRAUSSEN = nein('nicht_draussen', 'Der Außeneinsatz ist bereits beendet.')
 const NACH = { nachgetragen: true }
 
 function ortPruefen(body: Record<string, unknown>, bisher: Partial<SanFall>): Setzen<{ ort: string; ort_genau: string }> {
   const ort = einzeilig(hat(body, 'ort') ? body.ort : bisher.ort), genau = einzeilig(hat(body, 'ort_genau') ? body.ort_genau : bisher.ort_genau)
-  if (ort.length > LAENGEN.ORT) return nein('ort', `Der Ort hat höchstens ${LAENGEN.ORT} Zeichen. Alles Weitere gehört zu „Genauer“.`)
-  if (genau.length > LAENGEN.ORT_GENAU) return nein('ort_genau', `„Genauer“ hat höchstens ${LAENGEN.ORT_GENAU} Zeichen.`)
+  if (ort.length > LAENGEN.ORT) return nein('ort', `Der Ort hat höchstens ${LAENGEN.ORT} Zeichen. Alles Weitere gehört zu „Nähere Angabe“.`)
+  if (genau.length > LAENGEN.ORT_GENAU) return nein('ort_genau', `„Nähere Angabe“ hat höchstens ${LAENGEN.ORT_GENAU} Zeichen.`)
   return { ok: true, setzen: { ort, ort_genau: genau } }
 }
 
@@ -41,7 +41,7 @@ export function truppAuswahl(roh: unknown, dienst: ListenEintrag[], bisher: Wer[
     const d = dienst.find(e => e.user_id === id && eintragGilt(e, jetzt)), alt = bisher.find(p => p.id === id)
     if (d) aus.push({ id, name: einzeilig(d.name).slice(0, LAENGEN.PERSON_NAME) })
     else if (alt) aus.push(alt)
-    else if (streng) return nein('trupp', 'Jemand aus dem Trupp steht gerade nicht im Dienst.')
+    else if (streng) return nein('trupp', 'Eine Person aus dem Trupp ist derzeit nicht im Dienst.')
   }
   if (aus.length > GRENZEN.TRUPP_MAX) return streng ? nein('trupp', `Höchstens ${GRENZEN.TRUPP_MAX} Personen im Trupp.`) : { ok: true, setzen: aus.slice(0, GRENZEN.TRUPP_MAX) }
   return { ok: true, setzen: aus }
@@ -54,7 +54,7 @@ export function beginnen(o: {
 }): Setzen<{ fall: Omit<SanFall, 'id'>; verlauf: VerlaufEintrag }> {
   const { body, stelle, wer, jetzt } = o
   const w = body.draussen === 'los' ? WEG[0] : body.draussen === 'patient' ? WEG[1] : null
-  if (!w) return nein('draussen', 'Bitte „Wir gehen los“ oder „Wir sind schon beim Patienten“ wählen.')
+  if (!w) return nein('draussen', 'Bitte „Trupp rückt aus“ oder „Bereits beim Patienten“ wählen.')
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
   const p = ortPruefen(body, {})
@@ -86,14 +86,14 @@ export function zeitMelden(f: SanFall, body: Record<string, unknown>, wer: Wer, 
   const zu = offen(f)
   if (zu) return zu
   const i = WEG.findIndex(w => w.id === body.zeit)
-  if (i !== 1 && i !== 2) return nein('zeit', 'Bitte „Beim Patienten“ oder „Unterwegs“ wählen.')
+  if (i !== 1 && i !== 2) return nein('zeit', 'Bitte „Beim Patienten“ oder „Transportbeginn“ wählen.')
   if (!vonDraussen(f)) return NICHT_DRAUSSEN
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
   const { am, nachgetragen } = a.setzen, da = zeitMs(f[WEG[i].feld]), rest = nachgetragen ? NACH : {}
-  if (!nachgetragen && da !== null) return nein('gleich', `„${WEG[i].name}“ steht schon da: ${uhrzeitBerlin(da)} Uhr.`)
+  if (!nachgetragen && da !== null) return nein('gleich', `„${WEG[i].name}“ ist bereits eingetragen: ${uhrzeitBerlin(da)} Uhr.`)
   if (!nachgetragen && !istDraussen(f)) return NICHT_DRAUSSEN
-  if (da !== null) return { ok: true, setzen: { fall: {}, verlauf: eintrag('weg', am, wer, { nach: WEG[i].name, text: `Es gilt ${uhrzeitBerlin(da)} Uhr, das stand schon da.`, ...rest }) } }
+  if (da !== null) return { ok: true, setzen: { fall: {}, verlauf: eintrag('weg', am, wer, { nach: WEG[i].name, text: `Es gilt die bereits eingetragene Zeit: ${uhrzeitBerlin(da)} Uhr.`, ...rest }) } }
   const gilt = dazwischen(f, i, am)
   return { ok: true, setzen: { fall: { [WEG[i].feld]: pbZeit(gilt) }, verlauf: eintrag('weg', gilt, wer, { nach: WEG[i].name, ...rest }) } }
 }
@@ -111,8 +111,8 @@ export function angekommen(f: SanFall, body: Record<string, unknown>, plaetze: P
   const { am, nachgetragen } = a.setzen, rest = nachgetragen ? NACH : {}
   if (!istDraussen(f)) {
     // Jemand anderes hat es schon gemeldet oder den Fall draußen beendet: Der späte Tipp steht nur im Verlauf
-    if (nachgetragen) return { ok: true, setzen: { fall: {}, verlauf: eintrag('angekommen', am, wer, { text: 'Das stand schon da.', ...rest }) } }
-    return istAnwesend(f) ? nein('gleich', 'Der Patient ist schon als angekommen eingetragen.') : NICHT_DRAUSSEN
+    if (nachgetragen) return { ok: true, setzen: { fall: {}, verlauf: eintrag('angekommen', am, wer, { text: 'Bereits eingetragen.', ...rest }) } }
+    return istAnwesend(f) ? nein('gleich', 'Die Ankunft des Patienten ist bereits eingetragen.') : NICHT_DRAUSSEN
   }
   const p = platzPruefen(body.platz_id, f.id, plaetze, faelle.filter(x => x.stelle_id === f.stelle_id))
   if (p.ok === false) return p
@@ -138,7 +138,7 @@ export function zeitBerichtigen(f: SanFall, body: Record<string, unknown>, wer: 
   const i = WEG.findIndex(w => w.id === body.zeit)
   if (i < 0) return nein('zeit', 'Diese Zeit gibt es nicht.')
   const w = WEG[i], alt = zeitMs(f[w.feld]), hier = w.id === 'angekommen'
-  if (hier && alt === null) return nein('nicht_da', 'Zuerst „Angekommen“ tippen, dann lässt sich die Zeit berichtigen.')
+  if (hier && alt === null) return nein('nicht_da', 'Zuerst „Eingetroffen“ eintragen, dann lässt sich die Zeit berichtigen.')
   const a = amLesen(body.am, jetzt)
   if (a.ok === false) return a
   const rest = { text: w.name, von: alt === null ? 'noch offen' : uhrzeitBerlin(alt), ...(a.setzen.nachgetragen ? NACH : {}) }
@@ -146,8 +146,8 @@ export function zeitBerichtigen(f: SanFall, body: Record<string, unknown>, wer: 
   if (txt(body.um).trim() === '') {
     if (alt === null) return nein('gleich', 'Daran ändert sich nichts.')
     if (hier) {
-      if (f.stand !== 'wartet' || zeitMs(f.behandlung_ab) !== null) return nein('in_behandlung', 'Entfernen geht nur, solange der Patient hier noch wartet. Die Uhrzeit lässt sich berichtigen.')
-      return { ok: true, setzen: { fall: { stand: 'draussen', angekommen_am: '', platz_id: '' }, verlauf: eintrag('zeit_berichtigt', a.setzen.am, wer, { ...rest, nach: 'entfernt, noch draußen' }) } }
+      if (f.stand !== 'wartet' || zeitMs(f.behandlung_ab) !== null) return nein('in_behandlung', 'Entfernen ist nur möglich, solange der Patient im Wartebereich ist. Die Uhrzeit lässt sich berichtigen.')
+      return { ok: true, setzen: { fall: { stand: 'draussen', angekommen_am: '', platz_id: '' }, verlauf: eintrag('zeit_berichtigt', a.setzen.am, wer, { ...rest, nach: 'entfernt, wieder im Außeneinsatz' }) } }
     }
     if (i < 2 && zeitMs(f[WEG[1 - i].feld]) === null) return nein('zeit_beginn', 'Der Beginn muss stehen bleiben. Bitte die Uhrzeit berichtigen.')
     return { ok: true, setzen: { fall: { [w.feld]: '' }, verlauf: eintrag('zeit_berichtigt', a.setzen.am, wer, { ...rest, nach: 'entfernt' }) } }
@@ -211,7 +211,7 @@ export function freihalten(f: SanFall, body: Record<string, unknown>, plaetze: P
   const p = platzPruefen(id, f.id, plaetze, hier)
   if (p.ok === false) return p
   const andere = gehaltenFuer(id, hier.filter(x => x.id !== f.id))
-  if (andere) return nein('platz_gehalten', `${platzName(id, plaetze, 'Der Platz')} ist schon für Nr. ${andere.nummer} freigehalten.`)
+  if (andere) return nein('platz_gehalten', `${platzName(id, plaetze, 'Der Platz')} ist bereits für Nr. ${andere.nummer} freigehalten.`)
   return { ok: true, setzen: { fall: { halt_platz_id: id }, verlauf: eintrag('freihalten', jetzt, wer, { ...(alt ? { von: platzName(alt, plaetze, 'Platz') } : {}), nach: platzName(id, plaetze, '') }) } }
 }
 
@@ -219,7 +219,7 @@ export function freihalten(f: SanFall, body: Record<string, unknown>, plaetze: P
 export function stelleWechseln(f: SanFall, ziel: SanStelle | null, von: SanStelle, alle: SanFall[], wer: Wer, jetzt: number): Setzen<Schritt> {
   const zu = offen(f)
   if (zu) return zu
-  if (!istDraussen(f)) return istAnwesend(f) ? nein('nicht_draussen', 'Der Patient ist schon hier. Zum Übergeben bitte beenden mit „An eine andere Behandlungsstelle“.') : nichtDa(f)
+  if (!istDraussen(f)) return istAnwesend(f) ? nein('nicht_draussen', 'Der Patient ist bereits in der Behandlungsstelle. Zur Übergabe bitte beenden mit „An eine andere Behandlungsstelle“.') : nichtDa(f)
   if (!ziel || ziel.einsatz_id !== f.einsatz_id || ziel.organization_id !== f.organization_id) return nein('stelle', 'Diese Behandlungsstelle gibt es in diesem Dienst nicht.')
   if (ziel.id === f.stelle_id) return nein('gleich', 'Daran ändert sich nichts.')
   if (!stelleOffen(ziel, alle, jetzt)) return nein('stelle_zu', `${ziel.name} ist nicht mehr offen.`)

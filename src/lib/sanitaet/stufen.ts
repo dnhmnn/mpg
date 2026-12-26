@@ -24,7 +24,7 @@ export const STUFEN: StufeInfo[] = [
 ]
 export const STUFEN_IDS: StufeId[] = STUFEN.map(s => s.id)
 
-export const OHNE_STUFE = 'Noch nicht eingeschätzt'
+export const OHNE_STUFE = 'Ersteinschätzung offen'
 
 export function stufeInfo(x: unknown): StufeInfo | null {
   const id = txt(x)

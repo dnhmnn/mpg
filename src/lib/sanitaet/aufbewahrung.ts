@@ -9,7 +9,7 @@ import { darfAbschliessen, stelleEnde, type FallKurz, type Zugang } from './zuga
 /** Darf aus diesem Fall jetzt das Protokoll in patients entstehen? Genau einmal, erst nach dem Verbleib. */
 export function abschlussPruefen(f: SanFall, z: Zugang, personId: string): Setzen<{ fallId: string }> {
   if (f.stand === 'storniert') return { ok: false, grund: 'storniert', fehler: 'Dieser Fall ist storniert.' }
-  if (txt(f.ueberfuehrt_am)) return { ok: false, grund: 'abgeschlossen', fehler: 'Das Protokoll ist schon abgeschlossen.' }
+  if (txt(f.ueberfuehrt_am)) return { ok: false, grund: 'abgeschlossen', fehler: 'Das Protokoll ist bereits abgeschlossen.' }
   if (!darfAbschliessen(z, personId, f)) return { ok: false, grund: 'recht', fehler: 'Dieses Protokoll kannst du nicht abschließen.' }
   if (f.stand !== 'beendet') return { ok: false, grund: 'verbleib', fehler: 'Zuerst den Verbleib eintragen.' }
   return { ok: true, setzen: { fallId: f.id } }

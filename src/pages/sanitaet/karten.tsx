@@ -49,9 +49,9 @@ export function Konflikte({ konflikte, werte, wer, ich, onKlaeren, onSpringen }:
 }) {
   if (konflikte.length === 0) return null
   return (
-    <Karte titel={konflikte.length === 1 ? 'Verschieden eingetragen' : `${konflikte.length} Angaben verschieden eingetragen`} warn>
+    <Karte titel={konflikte.length === 1 ? 'Abweichende Angabe' : `${konflikte.length} abweichende Angaben`} warn>
       <p style={{ margin: '0 0 4px', fontSize: 13, color: TEXT, lineHeight: 1.45 }}>
-        {wer && wer === ich ? 'Auf einem anderen Gerät hast du gleichzeitig' : `${wer || 'Jemand anderes'} hat gleichzeitig`} geschrieben. Was stimmt?
+        {wer && wer === ich ? 'Auf einem anderen Gerät hast du gleichzeitig' : `${wer || 'Eine andere Person'} hat gleichzeitig`} dokumentiert. Bitte die zutreffende Angabe wählen.
       </p>
       {konflikte.map((k) => {
         const t = konfliktText(k, werte)
@@ -64,12 +64,12 @@ export function Konflikte({ konflikte, werte, wer, ich, onKlaeren, onSpringen }:
               <button type="button" onClick={() => onKlaeren(k, 'lassen')} style={{ ...LEISE, textAlign: 'left', color: TEXT, fontWeight: 400 }}>
                 <span style={{ display: 'block', fontSize: 11, fontStyle: 'italic', color: GRAU }}>Steht im Protokoll</span>
                 <span style={{ display: 'block', fontSize: 15, fontWeight: 700, overflowWrap: 'anywhere' }}>{t.jetzt}</span>
-                <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: ROT, marginTop: 3 }}>So lassen</span>
+                <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: ROT, marginTop: 3 }}>Beibehalten</span>
               </button>
               <button type="button" onClick={() => onKlaeren(k, 'meins')} style={{ ...LEISE, textAlign: 'left', color: TEXT, fontWeight: 400 }}>
                 <span style={{ display: 'block', fontSize: 11, fontStyle: 'italic', color: GRAU }}>Deine Eingabe</span>
                 <span style={{ display: 'block', fontSize: 15, fontWeight: 700, overflowWrap: 'anywhere' }}>{t.meins}</span>
-                <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: ROT, marginTop: 3 }}>Meine nehmen</span>
+                <span style={{ display: 'block', fontSize: 12, fontWeight: 700, color: ROT, marginTop: 3 }}>Eigene Eingabe übernehmen</span>
               </button>
             </div>
           </div>
@@ -107,9 +107,9 @@ export function KleineHilfe({ werte, setWerte, zettel }: { werte: Werte; setWert
   if (an && hier) {
     return (
       <Karte titel="Kleine Hilfeleistung">
-        <Frage label="Was ist passiert?" beispiel="z. B. neue Schuhe, seit zwei Stunden Schmerzen" wert={String(werte.notfallgeschehen ?? '')} onWert={(t) => setWerte((v) => ({ ...v, notfallgeschehen: t }))} />
-        <Frage label="Was wurde festgestellt?" beispiel="z. B. Blase an der Ferse, geschlossen" wert={String(werte.diagnosetext ?? '')} onWert={(t) => setWerte((v) => ({ ...v, diagnosetext: t }))} />
-        <Frage label="Was wurde getan?" beispiel="z. B. Blasenpflaster" wert={kleineHilfeGetan(werte)} onWert={(t) => setWerte((v) => kleineHilfeGetanSetzen(v, t))} />
+        <Frage label="Anlass" beispiel="z. B. neue Schuhe, seit zwei Stunden Schmerzen" wert={String(werte.notfallgeschehen ?? '')} onWert={(t) => setWerte((v) => ({ ...v, notfallgeschehen: t }))} />
+        <Frage label="Befund" beispiel="z. B. Blase an der Ferse, geschlossen" wert={String(werte.diagnosetext ?? '')} onWert={(t) => setWerte((v) => ({ ...v, diagnosetext: t }))} />
+        <Frage label="Maßnahme" beispiel="z. B. Blasenpflaster" wert={kleineHilfeGetan(werte)} onWert={(t) => setWerte((v) => kleineHilfeGetanSetzen(v, t))} />
         <p style={{ margin: '0 0 8px', fontSize: 12, fontStyle: 'italic', color: GRAU, lineHeight: 1.45 }}>
           Im Protokoll steht: Befund und Vitalwerte nicht erhoben. Sobald du einen Messwert, einen Befund oder eine erweiterte Maßnahme einträgst, gilt wieder das volle Protokoll.
         </p>
@@ -128,7 +128,7 @@ export function KleineHilfe({ werte, setWerte, zettel }: { werte: Werte; setWert
   if (!hier || hindernisse.length > 0 || werte[KLEINE_HILFE] === true) return null
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px 8px 12px', marginBottom: 10, background: 'var(--lbf-card)', border: `0.5px solid ${LINIE}`, borderRadius: 12 }}>
-      <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontStyle: 'italic', color: GRAU, lineHeight: 1.4 }}>Nur Pflaster oder Kühlen, ohne Messwerte?</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 12, fontStyle: 'italic', color: GRAU, lineHeight: 1.4 }}>Versorgung ohne Messwerte, zum Beispiel Pflaster oder Kühlung</span>
       <button type="button" onClick={() => setWerte((v) => kleineHilfeSetzen(v, true))} style={{ ...LEISE, flexShrink: 0 }}>Kleine Hilfeleistung</button>
     </div>
   )
@@ -152,17 +152,17 @@ export function FallAbschluss({ zustand, werte, name, onAbschliessen, onSpringen
   }
   return (
     <Karte titel="Abschluss">
-      {ohneVerbleib ? <Hinweis>Der Verbleib fehlt noch. Abschließen geht, sobald der Fall beendet ist.</Hinweis> : (
+      {ohneVerbleib ? <Hinweis>Der Verbleib fehlt noch. Der Abschluss ist möglich, sobald der Fall beendet ist.</Hinweis> : (
         <p style={{ margin: '0 0 10px', fontSize: 13, color: TEXT, lineHeight: 1.45 }}>Verbleib: <b>{verbleibInfo(k?.verbleib)?.name}</b></p>
       )}
       <PflichtListe haelt={haelt} fehlt={fehlt} onSpringen={onSpringen} />
-      {zustand.konflikte.length > 0 ? <Hinweis>Oben sind noch Angaben verschieden eingetragen. Bitte zuerst klären.</Hinweis> : null}
+      {zustand.konflikte.length > 0 ? <Hinweis>Oben stehen noch abweichende Angaben. Bitte zuerst klären.</Hinweis> : null}
       {zustand.meldung ? <Hinweis>{zustand.meldung}</Hinweis> : null}
       <button
         type="button" disabled={gesperrt || zustand.schliesst} onClick={onAbschliessen}
         style={{ ...VOLL, width: '100%', minHeight: 48, borderRadius: 12, fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.06em', background: gesperrt ? 'rgba(var(--lbf-rot-rgb),0.15)' : ROT_GRUND, cursor: gesperrt || zustand.schliesst ? 'default' : 'pointer' }}
       >
-        {zustand.schliesst ? 'Wird abgeschlossen …' : haelt.length > 0 ? 'Noch nicht vollständig' : ohneVerbleib ? 'Verbleib fehlt' : zustand.konflikte.length > 0 ? 'Erst klären' : 'Protokoll abschließen'}
+        {zustand.schliesst ? 'Wird abgeschlossen …' : haelt.length > 0 ? 'Noch nicht vollständig' : ohneVerbleib ? 'Verbleib fehlt' : zustand.konflikte.length > 0 ? 'Abweichungen klären' : 'Protokoll abschließen'}
       </button>
       <p style={{ margin: '7px 0 0', fontSize: 12, fontStyle: 'italic', color: GRAU, lineHeight: 1.5 }}>
         Du schließt als {name} ab. Danach können du und alle, die mitgeschrieben haben{andere.length > 0 ? ` (${andere.join(', ')})` : ''}, bis zur Freigabe nachtragen, höchstens 24 Stunden lang.

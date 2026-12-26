@@ -17,6 +17,6 @@ export function vieleZugleich(faelle: Partial<SanFall>[], w: SanWerte): VieleZug
   const wartend = faelle.filter(f => f.stand === 'wartet').length
   const offen = faelle.filter(ohneEinschaetzung).length
   const ueber = typeof w.manv === 'number' && w.manv > 0 && Math.max(wartend, offen) >= w.manv
-  const zahlen = `Wartebereich ${wartend}, noch nicht eingeschätzt ${offen}`
+  const zahlen = `Wartebereich ${wartend}, Ersteinschätzung offen ${offen}`
   return { ueber, wartend, offen, text: !ueber ? '' : w.manv_text ? `${w.manv_text} (${zahlen})` : `Viele Patienten zugleich: ${zahlen}` }
 }

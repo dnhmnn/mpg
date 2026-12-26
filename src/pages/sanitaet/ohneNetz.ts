@@ -305,28 +305,28 @@ const eingaben = (n: number) => (n === 1 ? '1 Eingabe' : `${n} Eingaben`)
 export function bandText(l: Eintrag[], o: { laeuft: boolean; anmelden: boolean; protokolle: number }): { fett: string; rest: string; braucht: boolean } | null {
   const o1 = offen(l).length + o.protokolle, w1 = wartend(l).length, n1 = l.filter(e => e.lage === 'nummer')
   const warten = !w1 ? '' : o.anmelden ? `${eingaben(w1)} noch auf dem Gerät: Zum Übertragen bitte neu anmelden.` : o.laeuft ? `${eingaben(w1)} ${w1 === 1 ? 'wird' : 'werden'} übertragen.` : `${eingaben(w1)} ${w1 === 1 ? 'wartet' : 'warten'} auf das Netz.`
-  const nummer = !n1.length ? '' : n1.length === 1 ? `${nummerText(n1[0].nummer)} bitte aufs Bändchen schreiben${n1[0].wem ? ` (${n1[0].wem})` : ''}.` : `${n1.length} neue Nummern bitte auf die Bändchen schreiben.`
-  const teile = [o1 ? `${eingaben(o1)} ${o1 === 1 ? 'braucht' : 'brauchen'} dich.` : '', nummer, warten].filter(Boolean)
+  const nummer = !n1.length ? '' : n1.length === 1 ? `${nummerText(n1[0].nummer)} bitte auf das Patientenband schreiben${n1[0].wem ? ` (${n1[0].wem})` : ''}.` : `${n1.length} neue Nummern bitte auf die Patientenbänder schreiben.`
+  const teile = [o1 ? `${eingaben(o1)} ${o1 === 1 ? 'erfordert' : 'erfordern'} deine Rückmeldung.` : '', nummer, warten].filter(Boolean)
   return teile.length ? { fett: teile[0], rest: teile.slice(1).join(' '), braucht: o1 > 0 || o.anmelden } : null
 }
 
 export function wasText(e: Eintrag): string {
   const b = e.body
   switch (e.art) {
-    case 'aufnehmen': return b.draussen ? `Notfall draußen${b.ort ? `, ${txt(b.ort)}` : ''}` : e.lage === 'abgelaufen' ? 'Aufnahme' : `Aufgenommen, ${stufeText((b.stufe || '') as never) || 'noch nicht eingeschätzt'}`
+    case 'aufnehmen': return b.draussen ? `Außeneinsatz${b.ort ? `, ${txt(b.ort)}` : ''}` : e.lage === 'abgelaufen' ? 'Aufnahme' : `Aufgenommen, ${stufeText((b.stufe || '') as never) || 'Ersteinschätzung offen'}`
     case 'einschaetzen': return b.stufe ? `Eingeschätzt: ${stufeText(b.stufe as never)}` : 'Einschätzung'
-    case 'nachgesehen': return 'Nachgesehen, unverändert'
+    case 'nachgesehen': return 'Kontrolliert, unverändert'
     case 'notiz': return b.text ? `Notiz: ${txt(b.text)}` : 'Notiz'
     case 'beenden': return b.verbleib ? `Beendet: ${verbleibInfo(b.verbleib)?.name ?? ''}` : 'Beendet'
     case 'angaben': return 'Angaben geändert'
-    case 'weg': return WEG.find(w => w.id === b.zeit)?.name ?? 'Zeit vom Weg'
-    case 'angekommen': return 'Angekommen'
+    case 'weg': return WEG.find(w => w.id === b.zeit)?.name ?? 'Zeit im Außeneinsatz'
+    case 'angekommen': return 'Eingetroffen'
     case 'zeit-berichtigen': return b.zeit ? `Zeit berichtigt: ${WEG.find(w => w.id === b.zeit)?.name ?? ''}${b.um ? `, ${uhrzeitBerlin(zeitMs(b.um) ?? 0)}` : ' entfernt'}` : 'Zeit berichtigt'
     case 'ort-trupp': return 'Ort und Trupp geändert'
   }
 }
 
-const FELD: [string, string][] = [['kennzeichen', 'Kennzeichen'], ['vorname', 'Vorname'], ['name', 'Nachname'], ['initialen', 'Initialen'], ['beschwerde', 'Beschwerde'], ['verbleib_an', 'An wen'], ['verbleib_text', 'Bemerkung'], ['text', 'Notiz'], ['ort', 'Ort'], ['ort_genau', 'Genauer']]
+const FELD: [string, string][] = [['kennzeichen', 'Kennzeichen'], ['vorname', 'Vorname'], ['name', 'Nachname'], ['initialen', 'Initialen'], ['beschwerde', 'Beschwerde'], ['verbleib_an', 'Übergeben an'], ['verbleib_text', 'Bemerkung'], ['text', 'Notiz'], ['ort', 'Ort'], ['ort_genau', 'Nähere Angabe']]
 /** Der ganze Inhalt zum Abschreiben, wenn der Server etwas nicht nimmt; mit Namen, erst nach „Ansehen“ */
 export function inhalt(e: Eintrag): { name: string; wert: string }[] {
   const b = e.body, aus: { name: string; wert: string }[] = []

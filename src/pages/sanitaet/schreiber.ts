@@ -444,7 +444,7 @@ export class FallSchreiber {
         const wer = String((r.d as { bearbeitet_von?: unknown }).bearbeitet_von ?? '')
         this.uebernehmen(r.d as unknown as DokuStand)
         this.geaendert()
-        this.setze({ meldung: `${wer || 'Jemand anderes'} hat inzwischen weitergeschrieben. Bitte kurz ansehen und noch einmal abschließen.` })
+        this.setze({ meldung: `${wer || 'Eine andere Person'} hat das Protokoll inzwischen ergänzt. Bitte prüfen und erneut abschließen.` })
         return
       }
       if (['abgeschlossen', 'storniert'].includes(r.grund) || r.status === 401) { this.schliessen(r.text, r.grund === 'abgeschlossen'); return }

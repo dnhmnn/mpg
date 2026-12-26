@@ -224,9 +224,9 @@ describe('Übertragen', () => {
   it('abgelehnt: Der Inhalt bleibt zum Abschreiben, andere Patienten gehen weiter, Verwerfen nimmt alles zum Patienten mit', async () => {
     const w = welt(), a = w.geraet(ANNA), k = w.neu(ANNA, {}); await a.frisch(); a.netz.weg = 'aus'
     const s = w.kennung(); a.g.aufnahmeSichern(ST, s, { beschwerde: 'Schwindel', vorname: 'Max' }); a.g.schrittSichern(s, 'notiz', w.kennung(), { text: 'Pflaster' })
-    a.g.schrittSichern(k, 'notiz', w.kennung(), { text: 'wartet draußen' })
+    a.g.schrittSichern(k, 'notiz', w.kennung(), { text: 'wartet im Außeneinsatz' })
     w.schliessen(); a.netz.weg = 'an'; await a.g.uebertrage()
-    expect(w.verlauf[w.verlauf.length - 1].text).toBe('wartet draußen')
+    expect(w.verlauf[w.verlauf.length - 1].text).toBe('wartet im Außeneinsatz')
     expect(a.g.liste().map(e => [e.art, e.lage])).toEqual([['aufnehmen', 'abgelehnt'], ['notiz', 'wartet']])
     expect(inhalt(a.g.liste()[0]).map(x => x.name)).toEqual(['Vorname', 'Beschwerde'])
     a.g.verwerfen(s); expect(a.g.liste()).toEqual([])
@@ -331,7 +331,7 @@ describe('Übertragen', () => {
   })
 })
 
-describe('Notfall draußen ohne Netz', () => {
+describe('Außeneinsatz ohne Netz', () => {
   const min = (m: number) => pbZeit(START + m * MINUTE)
   it('vom Losgehen bis zur Ankunft und Übergabe: Alles kommt mit den Uhrzeiten von damals an', async () => {
     const w = welt(), a = w.geraet(ANNA); await a.frisch(); a.netz.weg = 'aus'
@@ -398,7 +398,7 @@ describe('Notfall draußen ohne Netz', () => {
   it('in Worten: was gerade auf das Netz wartet', () => {
     const e = (art: string, body = {}) => wasText({ art, body, lage: 'wartet' } as unknown as Eintrag)
     expect([e('aufnehmen', { draussen: 'los', ort: 'Bühne 2' }), e('weg', { zeit: 'unterwegs' }), e('angekommen'), e('ort-trupp'), e('zeit-berichtigen', { zeit: 'los', um: '' })])
-      .toEqual(['Notfall draußen, Bühne 2', 'Unterwegs', 'Angekommen', 'Ort und Trupp geändert', 'Zeit berichtigt: Losgegangen entfernt'])
+      .toEqual(['Außeneinsatz, Bühne 2', 'Unterwegs', 'Eingetroffen', 'Ort und Trupp geändert', 'Zeit berichtigt: Ausgerückt entfernt'])
   })
 })
 
@@ -409,7 +409,7 @@ describe('In Worten und auf Papier', () => {
     expect(bandText([], o)).toBeNull()
     expect(bandText([e('wartet')], o)).toEqual({ fett: '1 Eingabe wartet auf das Netz.', rest: '', braucht: false })
     expect(bandText([e('wartet'), e('wartet'), e('braucht'), e('nummer', { nummer: 12, wem: 'E. M., 34 J.' })], { ...o, protokolle: 1 }))
-      .toEqual({ fett: '2 Eingaben brauchen dich.', rest: 'Nr. 12 bitte aufs Bändchen schreiben (E. M., 34 J.). 2 Eingaben warten auf das Netz.', braucht: true })
+      .toEqual({ fett: '2 Eingaben erfordern deine Rückmeldung.', rest: 'Nr. 12 bitte auf das Patientenband schreiben (E. M., 34 J.). 2 Eingaben warten auf das Netz.', braucht: true })
     expect(bandText([e('wartet')], { ...o, laeuft: true })!.fett).toBe('1 Eingabe wird übertragen.')
     expect(bandText([e('wartet')], { ...o, anmelden: true })).toMatchObject({ braucht: true, fett: '1 Eingabe noch auf dem Gerät: Zum Übertragen bitte neu anmelden.' })
   })

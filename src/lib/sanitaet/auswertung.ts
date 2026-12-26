@@ -152,7 +152,7 @@ export function auswerten(stelle: { id: string }, alle: FallKurz[], werte: SanWe
 
 /** Name eines Ausgangs in der Auswertung */
 export function ausgangName(id: string): string {
-  return VERBLEIB.find(v => v.id === id)?.name ?? 'Anderes'
+  return VERBLEIB.find(v => v.id === id)?.name ?? 'Sonstiger Verbleib'
 }
 
 /** Sehen: wer Einsätze verwaltet, die ärztliche Leitung und die Leitung. */

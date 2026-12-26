@@ -34,8 +34,8 @@ function abPruefen(roh: unknown, jetzt: number): Setzen<{ wirksam_ab: string }> 
 /** Selbst anfragen. Gibt noch keinen Zugang. */
 export function anfragen(p: Person | null, bisher: ListenEintrag | null): Setzen<Felder> {
   if (!p) return nein('konto', 'Dieses Konto kann nicht in die Dienstliste.')
-  if (bisher && bisher.status === 'aktiv') return nein('schon', 'Du stehst schon in der Dienstliste.')
-  if (bisher && bisher.status === 'angefragt') return nein('schon', 'Deine Anfrage wartet schon auf die Bestätigung.')
+  if (bisher && bisher.status === 'aktiv') return nein('schon', 'Du bist bereits in der Dienstliste eingetragen.')
+  if (bisher && bisher.status === 'angefragt') return nein('schon', 'Deine Anfrage wartet bereits auf Bestätigung.')
   if (bisher && bisher.status === 'entzogen') return nein('entzogen', 'Der Zugang wurde entzogen. Eintragen kann dich nur Führung oder Leitung.')
   return { ok: true, setzen: { user_id: p.id, rolle: 'helfer', status: 'angefragt', wirksam_ab: '', bestaetigt_von: '', bestaetigt_als: '', bestaetigt_am: '', ausgetragen_am: '' } }
 }
@@ -48,7 +48,7 @@ export function eintragen(o: {
   const als = bestaetigtAls(o.person, o.zugang)
   if (!als) return nein('recht', 'Eintragen und bestätigen dürfen Führung, Leitung oder die Leitung der Stelle.')
   if (!o.ziel || o.ziel.organization_id !== o.person.organization_id) return nein('ziel', 'Dieses Konto kann nicht in die Dienstliste.')
-  if (o.bisher && o.bisher.status === 'aktiv') return nein('schon', 'Diese Person steht schon in der Dienstliste.')
+  if (o.bisher && o.bisher.status === 'aktiv') return nein('schon', 'Diese Person ist bereits in der Dienstliste eingetragen.')
   if (o.bisher && o.bisher.status === 'entzogen' && als === 'leitung') return nein('entzogen', 'Der Zugang wurde entzogen. Neu eintragen nur durch Führung oder Leitung.')
   const rolle = txt(o.body.rolle) === '' ? 'helfer' : o.body.rolle as Rolle
   if (ROLLEN.indexOf(rolle) < 0) return nein('rolle', 'Bitte Helfer oder Leitung der Stelle wählen.')
@@ -66,7 +66,7 @@ export function eintragen(o: {
 
 export function ablehnen(e: ListenEintrag, p: Person | null, z: Zugang): Setzen<Felder> {
   if (!bestaetigtAls(p, z)) return nein('recht', 'Ablehnen dürfen Führung, Leitung oder die Leitung der Stelle.')
-  if (e.status !== 'angefragt') return nein('status', 'Hier wartet keine Anfrage.')
+  if (e.status !== 'angefragt') return nein('status', 'Es liegt keine Anfrage vor.')
   return { ok: true, setzen: { status: 'abgelehnt' } }
 }
 
@@ -109,7 +109,7 @@ export function austragen(o: {
   if (e.user_id !== p.id && als === 'leitung' && rolleVon(e) === 'leitung') return nein('rolle_recht', 'Eine Leitung der Stelle tragen nur Führung oder Leitung aus.')
   if (zugeordnet.length) return nein('uebergabe', `Zuerst übergeben: ${zugeordnet.map(f => 'Nr. ' + f.nummer).join(', ')}.`)
   const draussen = o.faelle.filter(f => istDraussen(f) && truppLesen(f.trupp).some(p => p.id === e.user_id))
-  if (draussen.length) return nein('uebergabe', `Noch mit einem Trupp draußen: ${draussen.map(f => 'Nr. ' + f.nummer).join(', ')}. Zuerst „Angekommen“ eintragen oder den Trupp ändern.`)
+  if (draussen.length) return nein('uebergabe', `Noch im Außeneinsatz: ${draussen.map(f => 'Nr. ' + f.nummer).join(', ')}. Zuerst „Eingetroffen“ eintragen oder den Trupp ändern.`)
   if (o.stelleOffen && rolleVon(e) === 'leitung' && !andereLeitung(e, o.liste, jetzt)) return nein('letzte_leitung', 'Zuerst eine andere Leitung der Stelle ernennen.')
   return { ok: true, setzen: { eintrag: { status: 'ausgetragen', ausgetragen_am: pbZeit(jetzt) }, ohneZustaendig: [] } }
 }

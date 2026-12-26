@@ -50,12 +50,12 @@ const tabelle = (spalten: string[], zeilen: number, klasse = '') =>
 /** Ein Patient auf einer Seite, in der Reihenfolge, in der Responda danach fragt */
 export function aufnahmebogenHtml(k: PapierKopf): string {
   return seite('Aufnahmebogen', 'portrait', `${kopf(k, 'Aufnahmebogen')}
-${reihe(feld('Bändchen oder Anhänger'), feld('Datum'), feld('Angekommen um'), feld('Platz'))}
+${reihe(feld('Patientenband oder Anhänger'), feld('Datum'), feld('Ankunft um'), feld('Platz'))}
 ${reihe(feld('Nachname', 'b2'), feld('Vorname', 'b2'), feld('Alter oder Geburtsdatum'))}
-${reihe(feld('Kurze Beschwerde, was ist passiert', 'b3'), feld('Allergien, Medikamente, Vorerkrankungen', 'b3'))}
-<h2>Stufe, festgelegt von einem Menschen</h2>
+${reihe(feld('Beschwerde und Hergang', 'b3'), feld('Allergien, Medikamente, Vorerkrankungen', 'b3'))}
+<h2>Ersteinschätzung, Dringlichkeitsstufe durch das Personal festgelegt</h2>
 <div class="wahl">${STUFEN.map(s => `<span class="w"><span class="k"></span><span class="p" style="background:${s.farbe}"></span>${h(s.wort)} <i>${h(s.farbname)}</i></span>`).join('')}</div>
-<div class="felder" style="margin-top:8px">${feld('Eingeschätzt um')}${feld('Eingeschätzt von', 'b2')}</div>
+<div class="felder" style="margin-top:8px">${feld('Ersteinschätzung um')}${feld('Ersteinschätzung durch', 'b2')}</div>
 <h2>Nachgesehen und neu eingeschätzt</h2>
 ${tabelle(['Uhrzeit', 'Stufe', 'Von', 'Uhrzeit', 'Stufe', 'Von'], 3)}
 <h2>Werte</h2>
@@ -73,6 +73,6 @@ ${tabelle(['Uhrzeit', 'Atmung /min', 'SpO₂ %', 'Puls /min', 'Blutdruck', 'Temp
 /** Statt der Tafel: alle Patienten einer Behandlungsstelle auf einen Blick */
 export function uebersichtslisteHtml(k: PapierKopf): string {
   return seite('Übersichtsliste', 'landscape', `${kopf(k, 'Übersichtsliste')}
-${tabelle(['Bändchen', 'Angekommen', 'Initialen, Alter', 'Beschwerde', 'Stufe', 'Platz', 'Zuständig', 'Zuletzt nachgesehen (Uhrzeiten)', 'Beendet um', 'Verbleib', 'Übertragen, Nr.'], 15, 'liste')}
-<p class="fuss">Nur Initialen, keine Namen. Stufen: ${STUFEN.map(s => `${h(s.wort)} (${h(s.farbname)})`).join(', ')}. Die Stufe legt immer ein Mensch fest.</p>`)
+${tabelle(['Patientenband', 'Ankunft', 'Initialen, Alter', 'Beschwerde', 'Stufe', 'Platz', 'Zuständig', 'Verlaufskontrollen (Uhrzeiten)', 'Beendet um', 'Verbleib', 'Übertragen, Nr.'], 15, 'liste')}
+<p class="fuss">Nur Initialen, keine Namen. Dringlichkeitsstufen: ${STUFEN.map(s => `${h(s.wort)} (${h(s.farbname)})`).join(', ')}. Die Dringlichkeitsstufe legt immer das Personal fest.</p>`)
 }

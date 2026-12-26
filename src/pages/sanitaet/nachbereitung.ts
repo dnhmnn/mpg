@@ -63,31 +63,30 @@ export function stundenText(ms: number): string {
 /** Überschrift und Satz der Karte „Nachbereitung“ */
 export function nachText(n: Nachbereitung): { titel: string; zeile: string; offen: number } {
   const p = n.protokolle.offen.length, z = n.zeiten?.offen ?? 0
-  const teile = [p ? `${p === 1 ? 'ein Protokoll' : `${p} Protokolle`} fertigschreiben` : '', z ? `${z === 1 ? 'eine Zeit' : `${z} Zeiten`} prüfen` : ''].filter(Boolean)
+  const teile = [p ? `${anzahl(p, 'Protokoll', 'Protokolle')} vervollständigen` : '', z ? `${anzahl(z, 'Einsatzzeit', 'Einsatzzeiten')} prüfen` : ''].filter(Boolean)
   if (teile.length) {
-    const satz = teile.join(', ')
-    return { titel: teile.length === 1 ? 'Noch eins offen' : 'Noch zwei Dinge offen', zeile: `${satz.charAt(0).toUpperCase()}${satz.slice(1)}.`, offen: teile.length }
+    return { titel: anzahl(teile.length, 'Aufgabe offen', 'Aufgaben offen'), zeile: `${teile.join(', ')}.`, offen: teile.length }
   }
   const fehlt = n.zeiten?.fehlt ?? 0
   return {
-    titel: 'Alles erledigt', offen: 0,
-    zeile: [n.protokolle.gesamt ? 'Alle Protokolle sind fertig.' : 'Es gab keine Patienten.', n.zeiten && (fehlt ? `${fehlt === 1 ? 'Eine Person hat' : `${fehlt} Personen haben`} noch keine Zeit eingetragen.` : 'Die Einsatzzeiten sind geprüft.')].filter(Boolean).join(' '),
+    titel: 'Keine offenen Aufgaben', offen: 0,
+    zeile: [n.protokolle.gesamt ? 'Alle Protokolle sind abgeschlossen.' : 'Es wurden keine Patienten aufgenommen.', n.zeiten && (fehlt ? `${fehltText(fehlt)}.` : 'Alle Einsatzzeiten sind geprüft.')].filter(Boolean).join(' '),
   }
 }
 
-export const protokollWer = (o: OffenesProtokollKurz) => `Nr. ${o.nummer}, ${o.zustaendig || 'niemand zuständig'}`
+export const protokollWer = (o: OffenesProtokollKurz) => `Nr. ${o.nummer}, ${o.zustaendig || 'keine zuständige Person'}`
 export const protokollBis = (o: OffenesProtokollKurz, jetzt: number) => (o.bis ? `noch bis ${zeitText(o.bis, jetzt)}` : '')
 export function protokolleTitel(p: Nachbereitung['protokolle']): string {
-  return p.offen.length ? `${p.fertig} von ${p.gesamt} Protokollen fertig` : p.gesamt === 1 ? 'Das Protokoll ist fertig' : `Alle ${p.gesamt} Protokolle fertig`
+  return p.offen.length ? `${p.fertig} von ${p.gesamt} Protokollen abgeschlossen` : p.gesamt === 1 ? 'Protokoll abgeschlossen' : `Alle ${p.gesamt} Protokolle abgeschlossen`
 }
 export function fehltText(n: number): string {
-  return n ? `${n === 1 ? 'Eine Person hat' : `${n} Personen haben`} sich noch nicht eingetragen` : 'Alle haben sich eingetragen'
+  return n ? `Einsatzzeit von ${n === 1 ? 'einer Person' : `${n} Personen`} ausstehend` : 'Alle Einsatzzeiten eingetragen'
 }
 /** Zeile eines Dienstes auf der Startseite */
 export function dienstOffen(d: NachDienst): string {
   return [
     d.protokolle_offen ? anzahl(d.protokolle_offen, 'Protokoll offen', 'Protokolle offen') : '',
-    d.zeiten_offen ? anzahl(d.zeiten_offen, 'Zeit zu prüfen', 'Zeiten zu prüfen') : '',
+    d.zeiten_offen ? anzahl(d.zeiten_offen, 'Einsatzzeit zu prüfen', 'Einsatzzeiten zu prüfen') : '',
   ].filter(Boolean).join(', ')
 }
 
@@ -125,31 +124,31 @@ export function saeulenBild(z: AuswertungZahlen): SaeulenBild {
 /** Wartezeit unter einer Stufe */
 export function wartezeitText(s: StufeZahl): string {
   if (!s.stufe) return ''
-  if (!s.gemessen) return 'Beginn der Behandlung nicht eingetragen'
-  if (s.schnitt === null) return `Zeiten zeigt Responda erst ab ${ZEITEN_AB} Patienten`
+  if (!s.gemessen) return 'Behandlungsbeginn nicht dokumentiert'
+  if (s.schnitt === null) return `Wartezeit wird ab ${ZEITEN_AB} Patienten ausgewiesen`
   const ohne = s.n - s.gemessen
   return [
-    s.schnitt ? `im Schnitt ${s.schnitt} min gewartet` : 'im Schnitt sofort behandelt',
-    s.ziel !== null && s.im_ziel !== null ? `${s.im_ziel} von ${s.gemessen} in eurem Ziel` : '',
-    ohne ? `${ohne} ohne Beginn` : '',
+    `Mittlere Wartezeit ${s.schnitt ? `${s.schnitt} min` : 'unter 1 min'}`,
+    s.ziel !== null && s.im_ziel !== null ? `Zielzeit (${s.ziel ? `${s.ziel} min` : 'sofort'}) bei ${s.im_ziel} von ${s.gemessen} eingehalten` : '',
+    ohne ? `bei ${ohne} kein Behandlungsbeginn dokumentiert` : '',
   ].filter(Boolean).join(', ')
 }
 
-/** Was unter „Außerdem“ steht */
+/** Was unter „Weitere Kennzahlen“ steht */
 export function ausserdem(z: AuswertungZahlen): { art: 'draussen' | 'voll' | 'alter'; titel: string; unter?: string }[] {
   const aus: { art: 'draussen' | 'voll' | 'alter'; titel: string; unter?: string }[] = []
   if (z.draussen) {
     aus.push(z.draussen_min === null
-      ? { art: 'draussen', titel: anzahl(z.draussen, 'Notfall draußen', 'Notfälle draußen'), unter: `Zeiten zeigt Responda erst ab ${ZEITEN_AB} Notfällen` }
-      : { art: 'draussen', titel: z.draussen_min ? `Draußen nach ${z.draussen_min} min beim Patienten` : 'Draußen sofort beim Patienten', unter: `im Schnitt, ${anzahl(z.draussen, 'Notfall', 'Notfälle')}` })
+      ? { art: 'draussen', titel: anzahl(z.draussen, 'Außeneinsatz', 'Außeneinsätze'), unter: `Eintreffzeit wird ab ${ZEITEN_AB} Außeneinsätzen ausgewiesen` }
+      : { art: 'draussen', titel: `Eintreffzeit im Mittel ${z.draussen_min ? `${z.draussen_min} min` : 'unter 1 min'}`, unter: `vom Ausrücken bis zum Patienten, ${anzahl(z.draussen, 'Außeneinsatz', 'Außeneinsätze')}` })
   }
   if (z.voll) {
     const am = zeitMs(z.voll.am)
-    aus.push({ art: 'voll', titel: am === null ? 'Am vollsten' : `Am vollsten um ${uhrzeitBerlin(am)}`, unter: `${patientenText(z.voll.n)} zugleich, mit denen im Wartebereich${am !== null && mehrereTage(z) ? `, ${tagTeile(am)!.kurz}` : ''}` })
+    aus.push({ art: 'voll', titel: am === null ? 'Höchste Belegung' : `Höchste Belegung um ${uhrzeitBerlin(am)}`, unter: `${patientenText(z.voll.n)} gleichzeitig, einschließlich Wartebereich${am !== null && mehrereTage(z) ? `, ${tagTeile(am)!.kurz}` : ''}` })
   }
-  // „Niemand war unter 18“ steht nur da, wenn das Alter bei allen bekannt wäre; sonst sagt die Zeile, was fehlt
-  if (z.unter18) aus.push({ art: 'alter', titel: z.unter18 === 1 ? 'Einer war unter 18' : `${z.unter18} waren unter 18`, unter: z.ohne_alter ? `bei ${z.ohne_alter} fehlt das Alter` : undefined })
-  else if (z.ohne_alter) aus.push({ art: 'alter', titel: z.ohne_alter >= z.patienten ? 'Alter bei niemandem eingetragen' : `Bei ${z.ohne_alter} fehlt das Alter`, unter: z.ohne_alter >= z.patienten ? undefined : 'von den übrigen war niemand unter 18' })
+  // Fehlt ein Alter, steht nie da, dass alle volljährig waren
+  if (z.unter18) aus.push({ art: 'alter', titel: anzahl(z.unter18, 'minderjähriger Patient', 'minderjährige Patienten'), unter: z.ohne_alter ? `Alter bei ${z.ohne_alter} nicht dokumentiert` : undefined })
+  else if (z.ohne_alter) aus.push({ art: 'alter', titel: z.ohne_alter >= z.patienten ? 'Alter nicht dokumentiert' : `Alter bei ${z.ohne_alter} nicht dokumentiert`, unter: z.ohne_alter >= z.patienten ? undefined : 'alle übrigen Patienten volljährig' })
   return aus
 }
 
@@ -158,16 +157,16 @@ export function ausserdem(z: AuswertungZahlen): { art: 'draussen' | 'voll' | 'al
 /** Zeilen unter einem Dienst: Patienten, darunter Personen und Dauer */
 export function dienstUnter(d: DienstSumme): [string, string] {
   return [
-    [patientenText(d.patienten), d.uebergeben ? `${d.uebergeben} an den Rettungsdienst` : ''].filter(Boolean).join(', '),
-    [d.stellen.length > 1 ? `${d.stellen.length} Stellen` : '', d.personen ? `${d.personen} im Dienst` : '', stundenText(dauerMs(d.von, d.bis))].filter(Boolean).join(', '),
+    [patientenText(d.patienten), d.uebergeben ? `${d.uebergeben} an den Rettungsdienst übergeben` : ''].filter(Boolean).join(', '),
+    [d.stellen.length > 1 ? `${d.stellen.length} Stellen` : '', d.personen ? anzahl(d.personen, 'Einsatzkraft', 'Einsatzkräfte') : '', stundenText(dauerMs(d.von, d.bis))].filter(Boolean).join(', '),
   ]
 }
 
 /** Tabelle: je Behandlungsstelle eine Zeile. Leer heißt: gibt Responda nicht an (zu wenige Patienten oder nicht gemessen). */
 export function jahrTabelle(l: DienstSumme[]): string[][] {
   const wege = VERBLEIB.map(v => v.id).filter(id => l.some(d => d.stellen.some(s => s.zahlen.verbleib.some(v => v.id === id))))
-  const kopf = ['Datum', 'Einsatznummer', 'Dienst', 'Behandlungsstelle', 'Beginn', 'Ende', 'Personen im Dienst', 'Patienten', 'Davon draußen', 'Unter 18', 'Alter fehlt',
-    ...STUFEN.map(s => `${s.wort} (${s.farbname})`), 'Ohne Einschätzung', ...STUFEN.map(s => `Wartezeit ${s.farbname} (min)`), ...wege.map(ausgangName), 'Anderes']
+  const kopf = ['Datum', 'Einsatznummer', 'Dienst', 'Behandlungsstelle', 'Beginn', 'Ende', 'Einsatzkräfte', 'Patienten', 'Davon Außeneinsätze', 'Minderjährig', 'Alter nicht dokumentiert',
+    ...STUFEN.map(s => `${s.wort} (${s.farbname})`), 'Ohne Ersteinschätzung', ...STUFEN.map(s => `Mittlere Wartezeit ${s.farbname} (min)`), ...wege.map(ausgangName), 'Sonstiger Verbleib']
   const zeilen = [...l].reverse().flatMap(d => d.stellen.map(s => {
     const z = s.zahlen, a = zeitMs(s.von), b = zeitMs(s.bis)
     const zahl = (n: number | null | undefined) => (z.nur_gesamt || n === null || n === undefined ? '' : String(n))
@@ -182,7 +181,7 @@ export function jahrTabelle(l: DienstSumme[]): string[][] {
   return [kopf, ...zeilen]
 }
 
-export const NUR_GESAMT = `Unter ${AUSWERTUNG_AB} Patienten zeigt Responda nur die Gesamtzahl, damit sich niemand wiederfindet.`
+export const NUR_GESAMT = `Unter ${AUSWERTUNG_AB} Patienten wird nur die Gesamtzahl ausgewiesen, um Rückschlüsse auf einzelne Personen auszuschließen.`
 
 // ── Einsatzzeiten (App „Einsätze“) ───────────────────────────────────────────────────────────────
 

@@ -118,7 +118,7 @@ describe('Plätze', () => {
   })
 })
 
-describe('Ziele und Takte: Felder', () => {
+describe('Zielzeiten und Intervalle: Felder', () => {
   it('leer bleibt leer, 0 bleibt 0, hin und zurück ohne Verlust', () => {
     const leer = zieleForm(null)
     expect(Object.keys(leer).length).toBe(FELDER.length + 1)

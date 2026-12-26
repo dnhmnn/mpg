@@ -1,5 +1,5 @@
 // Nachbereitung im Sanitätsdienst (Plan 7.8; Owner, 26.12.2026): Auswertung eines Dienstes und alle Dienste eines Jahres,
-// dazu die Karte „Nachbereitung“ am Dienst. Nur Zahlen: kein Name, keine Nummer, keine Auswertung je Einsatzkraft.
+// dazu die Karte „Nachbereitung“ am Dienst. Anonyme Auswertung ohne Namen, Patientennummern und Bezug zu einzelnen Einsatzkräften.
 // Sehen kann das nur, wer Einsätze verwaltet, die ärztliche Leitung und die Leitung (der Server prüft es).
 import { useState } from 'react'
 import { herunterladen } from '../../lib/csv'
@@ -31,7 +31,7 @@ function Saeulen({ z }: { z: AuswertungZahlen }) {
   const b = saeulenBild(z), spalten = { gridTemplateColumns: `repeat(${b.l.length}, minmax(0, 1fr))` }
   return (
     <>
-      <AbKopf titel="Wann sie kamen" zahl={b.titel} erst />
+      <AbKopf titel="Patientenaufkommen" zahl={b.titel} erst />
       <div className="eza-liste">
         <div role="img" aria-label={b.label}>
           <div className="nb-st" style={spalten}>{b.l.map((s, i) => <span key={i} style={{ height: s.hoehe }}>{s.n > 0 && <b>{s.n}</b>}</span>)}</div>
@@ -43,18 +43,18 @@ function Saeulen({ z }: { z: AuswertungZahlen }) {
 }
 
 function Zahlen({ z }: { z: AuswertungZahlen }) {
-  if (z.nur_gesamt) return <div className="bv-notiz"><b>{z.patienten ? 'Nur die Gesamtzahl' : 'Keine Patienten'}</b><p>{z.patienten ? NUR_GESAMT : 'An dieser Behandlungsstelle wurde niemand aufgenommen.'}</p></div>
+  if (z.nur_gesamt) return <div className="bv-notiz"><b>{z.patienten ? 'Nur die Gesamtzahl' : 'Keine Patienten'}</b><p>{z.patienten ? NUR_GESAMT : 'An dieser Behandlungsstelle wurden keine Patienten aufgenommen.'}</p></div>
   const maxStufe = Math.max(...z.stufen.map(s => s.n)), maxAus = Math.max(...z.verbleib.map(v => v.n)), mehr = ausserdem(z)
   const SYM: Record<'draussen' | 'voll' | 'alter', SymName> = { draussen: 'ort', voll: 'liege', alter: 'person' }
   return (
     <>
       <Saeulen z={z} />
-      <AbKopf titel="Einschätzung" zahl="zuletzt gesetzte Stufe" />
+      <AbKopf titel="Dringlichkeitsstufen" zahl="zuletzt dokumentiert" />
       <div className="eza-liste"><ul className="nb-l">{z.stufen.map(s => <Balken key={s.stufe || 'ohne'} name={<Marke stufe={s.stufe} />} n={s.n} max={maxStufe} unter={wartezeitText(s)} />)}</ul></div>
-      <AbKopf titel="Wie es ausging" />
+      <AbKopf titel="Verbleib" />
       <div className="eza-liste"><ul className="nb-l">{z.verbleib.map(v => <Balken key={v.id} name={ausgangName(v.id)} n={v.n} max={maxAus} />)}</ul></div>
       {mehr.length > 0 && <>
-        <AbKopf titel="Außerdem" />
+        <AbKopf titel="Weitere Kennzahlen" />
         <Buendel className="umbruch">{mehr.map(x => <BuendelZeile key={x.art} vorn={<ZeilenIcon><Sym n={SYM[x.art]} /></ZeilenIcon>} titel={x.titel} unter={x.unter} />)}</Buendel>
       </>}
     </>
@@ -70,12 +70,12 @@ export function AuswertungSeite(p: SdProps & { id: string; stelleId: string }) {
   if (!s) {
     return (
       <Seite titel="Auswertung" unter={orgName} zurueck={zurueck}>
-        <div className="bv-notiz"><b>Noch keine Zahlen</b><p>{d.offen ? 'Die Auswertung gibt es, sobald die Behandlungsstelle beendet ist.' : 'Bei diesem Einsatz gab es keine Behandlungsstelle.'}</p></div>
+        <div className="bv-notiz"><b>Noch keine Auswertung</b><p>{d.offen ? 'Die Auswertung steht nach dem Ende der Behandlungsstelle zur Verfügung.' : 'Bei diesem Einsatz gab es keine Behandlungsstelle.'}</p></div>
       </Seite>
     )
   }
   const z = s.zahlen, tag = tagTeile(zeitMs(s.von))
-  const kopf = <KopfZahlen zahlen={[{ wert: String(z.patienten), name: 'Patienten' }, { wert: z.nur_gesamt ? '–' : String(z.draussen), name: 'Draußen' }, { wert: z.nur_gesamt || !z.voll ? '–' : String(z.voll.n), name: 'Zugleich' }]} />
+  const kopf = <KopfZahlen zahlen={[{ wert: String(z.patienten), name: 'Patienten' }, { wert: z.nur_gesamt ? '–' : String(z.draussen), name: 'Außerhalb' }, { wert: z.nur_gesamt || !z.voll ? '–' : String(z.voll.n), name: 'Höchststand' }]} />
   return (
     <Seite titel="Auswertung" unter={[s.einsatz_titel || 'Sanitätsdienst', tag?.kurz].filter(Boolean).join(' · ')} zurueck={zurueck} reiter={kopf}>
       <Veraltet f={fehler} />
@@ -86,9 +86,9 @@ export function AuswertungSeite(p: SdProps & { id: string; stelleId: string }) {
       )}
       <Zahlen z={z} />
       <p className="eza-fuss">
-        {s.stelle_name}, {zeitraum(s.von, s.bis)}. Nur Zahlen: kein Name, keine Nummer, keine Auswertung je Einsatzkraft.
-        {!z.nur_gesamt && z.stufen.some(x => x.ziel !== null) ? ' „In eurem Ziel“ rechnet mit den Zielen, die ihr selbst eingetragen habt.' : ''}
-        {d.offen > 0 ? ' Eine Behandlungsstelle läuft noch, ihre Zahlen kommen nach dem Ende.' : ''}
+        {s.stelle_name}, {zeitraum(s.von, s.bis)}. Anonyme Auswertung ohne Namen, Patientennummern und Bezug zu einzelnen Einsatzkräften.
+        {!z.nur_gesamt && z.stufen.some(x => x.ziel !== null) ? ' Zielzeiten nach Vorgabe der Organisation.' : ''}
+        {d.offen > 0 ? ' Eine Behandlungsstelle ist noch in Betrieb, ihre Zahlen folgen nach dem Ende.' : ''}
       </p>
     </Seite>
   )
@@ -104,9 +104,9 @@ export function JahrSeite(p: SdProps & { jahr: number }) {
   const kopf = (
     <>
       <div className="ez-jahr">
-        <button type="button" aria-label="Jahr davor" disabled={jahr <= erstes} onClick={() => wechsel(jahr - 1)}><Icon n="zurueck" /></button>
+        <button type="button" aria-label="Vorheriges Jahr" disabled={jahr <= erstes} onClick={() => wechsel(jahr - 1)}><Icon n="zurueck" /></button>
         <b>{jahr}</b>
-        <button type="button" aria-label="Jahr danach" disabled={jahr >= letztes} onClick={() => wechsel(jahr + 1)}><Icon n="weiter" /></button>
+        <button type="button" aria-label="Nächstes Jahr" disabled={jahr >= letztes} onClick={() => wechsel(jahr + 1)}><Icon n="weiter" /></button>
       </div>
       <KopfZahlen zahlen={[{ wert: w(s.dienste), name: 'Dienste' }, { wert: w(s.patienten), name: 'Patienten' }, { wert: w(s.uebergeben), name: 'Übergeben' }]} />
     </>
@@ -116,7 +116,7 @@ export function JahrSeite(p: SdProps & { jahr: number }) {
       {!d ? (fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />) : (
         <>
           <Veraltet f={fehler} />
-          {!l.length ? <div className="bv-notiz"><b>Keine Dienste {jahr}</b><p>Hier steht jeder Dienst, sobald seine Behandlungsstelle beendet ist.</p></div> : <>
+          {!l.length ? <div className="bv-notiz"><b>Keine Dienste {jahr}</b><p>Dienste erscheinen hier nach dem Ende ihrer Behandlungsstelle.</p></div> : <>
             <AbKopf titel="Dienste" zahl={l.length} erst />
             <Buendel className="umbruch">
               {l.map(x => {
@@ -124,8 +124,8 @@ export function JahrSeite(p: SdProps & { jahr: number }) {
                 return <BuendelZeile key={x.einsatz_id} vorn={<TagFeld wochentag={t?.monat} tag={t?.tag} />} titel={x.titel || 'Sanitätsdienst'} unter={<>{a}<br />{b}</>} onClick={() => oeffne('auswertung', { id: x.einsatz_id })} />
               })}
             </Buendel>
-            <EndeWege hinweis={`${s.ohne ? 'Bei Diensten mit unter 5 Patienten steht nur die Gesamtzahl, übergebene zählen dort oben nicht mit. ' : ''}Sehen kann das nur, wer Einsätze verwaltet, die ärztliche Leitung und die Leitung.`}>
-              <button type="button" onClick={() => herunterladen(`sanitaetsdienste-${jahr}.csv`, csvAus(jahrTabelle(l)), 'text/csv;charset=utf-8')}>Als Tabelle sichern</button>
+            <EndeWege hinweis={`${s.ohne ? 'Bei Diensten mit unter 5 Patienten wird nur die Gesamtzahl ausgewiesen, Übergaben sind dort nicht enthalten. ' : ''}Einsehbar für die Einsatzverwaltung, die ärztliche Leitung und die Leitung.`}>
+              <button type="button" onClick={() => herunterladen(`sanitaetsdienste-${jahr}.csv`, csvAus(jahrTabelle(l)), 'text/csv;charset=utf-8')}>Als Tabelle exportieren</button>
             </EndeWege>
           </>}
         </>
@@ -171,16 +171,16 @@ export function NachbereitungKarte({ n, id, nummer, laeuftNoch, einsatzFrei, jet
           )}
         </Buendel></div>
       )}
-      <AbKopf titel="Ansehen" />
+      <AbKopf titel="Unterlagen" />
       <Buendel className="umbruch">
-        <BuendelZeile vorn={<ZeilenIcon><Sym n="liste" /></ZeilenIcon>} titel="Auswertung" unter={`${patienten === 1 ? 'Ein Patient' : patienten ? `${patienten} Patienten` : 'Keine Patienten'}, ohne Namen`} wert="Ansehen" onClick={() => oeffne('auswertung', { id })} />
+        <BuendelZeile vorn={<ZeilenIcon><Sym n="liste" /></ZeilenIcon>} titel="Auswertung" unter={`${patienten === 1 ? 'Ein Patient' : patienten ? `${patienten} Patienten` : 'Keine Patienten'}, anonym`} wert="Ansehen" onClick={() => oeffne('auswertung', { id })} />
         {einsatzFrei && <BuendelZeile vorn={<ZeilenIcon><Sym n="einsatz" /></ZeilenIcon>} titel={nummer ? `Einsatz ${nummer}` : 'Einsatz'} unter={laeuftNoch ? 'Noch nicht abgeschlossen' : 'Bericht, Fahrzeuge, Material'} akzent={laeuftNoch} wert="Öffnen" onClick={() => geheZu(`/einsaetze?seite=einsatz&id=${encodeURIComponent(id)}`)} />}
       </Buendel>
     </>
   )
 }
 
-export const LOESCH_TEXT = 'Verlauf und Zwischenstände der Patienten löscht Responda 30 Tage nach dem Protokoll. Die Protokolle und die Zahlen der Auswertung bleiben.'
+export const LOESCH_TEXT = 'Verlaufsdaten der Patienten werden 30 Tage nach dem Abschluss des Protokolls gelöscht. Protokolle und Auswertung bleiben erhalten.'
 
 export const NB_CSS = `
 /* Nachbereitung: Balken in einer Farbe, dünn, am Ende gerundet; die Zahl steht immer daneben */

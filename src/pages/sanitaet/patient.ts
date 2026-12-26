@@ -71,17 +71,17 @@ export function vorlesen(z: TafelZeile): string {
 export function wegText(w: Pick<WegKurz, 'schritt' | 'seit'>): string {
   // Geschützt, damit die Uhrzeit nie allein in der nächsten Zeile steht
   const seit = w.seit && ` seit\u00a0${w.seit}`
-  if (w.schritt === 'los') return `Trupp geht hin${seit && `,${seit}`}`
+  if (w.schritt === 'los') return `Trupp ausgerückt${seit && `,${seit}`}`
   if (w.schritt === 'patient') return `Trupp beim Patienten${seit && `,${seit}`}`
-  if (w.schritt === 'unterwegs') return `Kommt, unterwegs${seit}`
-  return w.schritt === 'angekommen' ? `Schon hier${seit && `,${seit}`}` : 'Draußen'
+  if (w.schritt === 'unterwegs') return `Transport${seit}`
+  return w.schritt === 'angekommen' ? `Eingetroffen${seit && `,${seit}`}` : 'Außeneinsatz'
 }
 
 /** Stand mit Zeit: „wartet 30 min“, sonst „In Behandlung, da seit 14:25“ */
 export function standZeile(z: Pick<TafelZeile, 'stand' | 'stand_name' | 'wartet' | 'seit'> & { weg?: WegKurz | null }): string {
   if (z.weg) return [wegText(z.weg), z.weg.ort].filter(Boolean).join(', ')
   if (z.stand === 'wartet') return z.wartet ? `wartet ${z.wartet}` : 'wartet'
-  return [z.stand_name, z.seit && `da seit ${z.seit}`].filter(Boolean).join(', ')
+  return [z.stand_name, z.seit && `Ankunft ${z.seit}`].filter(Boolean).join(', ')
 }
 
 // ── Tafel ────────────────────────────────────────────────────────────────────────────────────────
@@ -170,7 +170,7 @@ export function aehnlichFragen(a: Angaben): boolean {
 
 /** „Nr. 13 · L. M., 17 J., da seit 15:12“ */
 export function aehnlichText(a: Aehnlich): string {
-  return `${fallTitel(a)}, ${a.draussen ? 'draußen' : 'da'} seit ${a.um}${a.gleichesKennzeichen ? ', gleiches Kennzeichen' : ''}`
+  return `${fallTitel(a)}, ${a.draussen ? 'Außeneinsatz seit' : 'Ankunft'} ${a.um}${a.gleichesKennzeichen ? ', gleiches Kennzeichen' : ''}`
 }
 
 /** Fehler vom Server an sein Feld */
@@ -199,13 +199,13 @@ export function sichtung(f: FallVoll, verlauf: FallVerlaufZeile[], ich: string, 
   const am = zeitMs(f.letzte_sichtung_am)
   const letzte = am === null ? undefined : [...verlauf].reverse().find(v => GESEHEN.includes(v.art) && zeitMs(v.am) === am)
   const ohne = !f.stufe && (f.stand === 'wartet' || f.stand === 'transport')
-  const gesehen = am === null ? '' : `Zuletzt gesehen ${zeitText(f.letzte_sichtung_am, jetzt)}${letzte?.wer ? ` von ${letzte.wer}` : ''}`
-  const faellig = f.faellig.length > 0, titel = faellig ? f.faellig[f.faellig.length - 1] : gesehen || 'Noch nicht nachgesehen'
+  const gesehen = am === null ? '' : `Letzte Kontrolle ${zeitText(f.letzte_sichtung_am, jetzt)}${letzte?.wer ? ` von ${letzte.wer}` : ''}`
+  const faellig = f.faellig.length > 0, titel = faellig ? f.faellig[f.faellig.length - 1] : gesehen || 'Noch keine Verlaufskontrolle'
   // „Zuletzt gesehen vor 25 min“ steht schon da: Die Uhrzeit nur dazu, wenn auch die Person bekannt ist
-  const dazu = ohne || (faellig && (!!letzte?.wer || !titel.startsWith('Zuletzt gesehen')))
+  const dazu = ohne || (faellig && (!!letzte?.wer || !titel.startsWith('Letzte Kontrolle')))
   return {
-    kicker: faellig ? 'Jetzt fällig' : 'Nachsichtung',
-    titel: ohne ? 'Noch nicht eingeschätzt' : titel,
+    kicker: faellig ? 'Jetzt fällig' : 'Verlaufskontrolle',
+    titel: ohne ? 'Ersteinschätzung offen' : titel,
     zeile: [...(faellig ? (ohne ? f.faellig : f.faellig.slice(0, -1)) : []), ...(dazu ? [gesehen] : [])].filter(Boolean).join('. '),
     faellig, nachgesehen: !ohne,
     zurueck: f.letzte_sichtung_von === ich && ich !== '' && am !== null && jetzt - am <= GRENZEN.RUECKGAENGIG_MIN * MINUTE,
@@ -228,25 +228,25 @@ export function fallVerlaufText(v: FallVerlaufZeile): string {
   switch (v.art) {
     case 'aufnahme': return `Aufgenommen${v.nach ? `, ${v.nach}` : ''}`
     case 'einschaetzung': return v.von && v.von !== v.nach ? `Eingeschätzt: ${v.von} → ${v.nach}` : `Eingeschätzt: ${v.nach || ''}${v.von ? ' (unverändert)' : ''}`
-    case 'nachgesehen': return 'Nachgesehen, unverändert'
-    case 'nachgesehen_zurueck': return 'Nachgesehen zurückgenommen'
+    case 'nachgesehen': return 'Kontrolliert, unverändert'
+    case 'nachgesehen_zurueck': return 'Kontrolle zurückgenommen'
     case 'stand': return `Stand: ${v.von} → ${v.nach}`
     case 'platz': return `Platz: ${v.von} → ${v.nach}`
     case 'zustaendig': return `Zuständig: ${v.von} → ${v.nach}`
-    case 'abschluss_uebernommen': return 'Schließt das Protokoll ab'
+    case 'abschluss_uebernommen': return 'Abschluss des Protokolls übernommen'
     case 'angaben': return `Angaben geändert: ${text}`
     case 'notiz': return text
     case 'beendet': return VERBLEIB_ENDE(txt(v.nach))
     case 'beenden_zurueck': return `Beenden zurückgenommen, wieder ${v.nach || 'da'}`
     case 'storniert': return `Storniert${text ? `: ${text}` : ''}`
     case 'abgeschlossen': return 'Protokoll abgeschlossen'
-    case 'beginn_draussen': return ['Notfall draußen', text, v.nach === 'Losgegangen' ? 'Trupp losgegangen' : 'Trupp schon beim Patienten'].filter(Boolean).join(', ')
+    case 'beginn_draussen': return ['Außeneinsatz', text, v.nach === 'Ausgerückt' ? 'Trupp ausgerückt' : 'Trupp bereits beim Patienten'].filter(Boolean).join(', ')
     case 'weg': return `${v.nach}${text ? `. ${text}` : ''}`
-    case 'angekommen': return `Angekommen${v.nach ? `, ${v.nach}` : ''}${text ? `. ${text}` : ''}`
+    case 'angekommen': return `Eingetroffen${v.nach ? `, ${v.nach}` : ''}${text ? `. ${text}` : ''}`
     case 'zeit_berichtigt': return `Zeit berichtigt, ${text}: ${v.von} → ${v.nach}`
     case 'ort_trupp': return text
     case 'freihalten': return v.nach ? `${v.nach} freigehalten` : `${v.von || 'Platz'} nicht mehr freigehalten`
-    case 'stelle_gewechselt': return `Kommt in eine andere Behandlungsstelle: ${v.von} → ${v.nach}`
+    case 'stelle_gewechselt': return `Andere Behandlungsstelle: ${v.von} → ${v.nach}`
     case 'vom_server': return text || 'Protokoll nicht abgeschlossen, vom Server übernommen'
     default: return text || 'Eintrag'
   }
@@ -262,7 +262,7 @@ export function verlaufGruppen(f: Pick<FallVoll, 'von_draussen' | 'angekommen_am
     const am = zeitMs(v.am) ?? 0
     return ende !== null && am >= ende ? 0 : an !== null && am >= an ? 1 : 2
   }
-  const titel = [f.verbleib === 'rettungsdienst' ? 'Übergabe' : 'Ende', 'In der Behandlungsstelle', 'Draußen']
+  const titel = [f.verbleib === 'rettungsdienst' ? 'Übergabe' : 'Ende', 'In der Behandlungsstelle', 'Außeneinsatz']
   return titel.map((t, i) => ({ titel: t, zeilen: oben.filter(v => wo(v) === i) })).filter(g => g.zeilen.length)
 }
 
@@ -295,7 +295,7 @@ export function verbleibFelder(id: string, f: Partial<SanFall>): { an: { frage: 
   if (!v) return { an: null, text: null }
   return {
     an: v.frage ? { frage: v.frage, pflicht: anWenPflicht(v, f) } : null,
-    text: { frage: v.id === 'abgelehnt' ? 'Worüber aufgeklärt, was abgelehnt?' : 'Bemerkung', pflicht: v.text },
+    text: { frage: v.id === 'abgelehnt' ? 'Aufklärung und abgelehnte Maßnahmen' : 'Bemerkung', pflicht: v.text },
   }
 }
 
@@ -317,7 +317,7 @@ export interface Spalte { id: string; titel: string; zusatz: string; wartend?: T
 export function spalten(t: Tafel): Spalte[] {
   const warten = wartende(t).filter(z => !z.platz)
   return [
-    { id: 'warten', titel: 'Wartebereich', zusatz: warten.length ? `${warten.length}, nach Stufe und Wartezeit` : 'niemand', wartend: warten, breit: true },
+    { id: 'warten', titel: 'Wartebereich', zusatz: warten.length ? `${warten.length}, nach Dringlichkeit und Wartezeit` : 'niemand', wartend: warten, breit: true },
     ...(t.ohnePlatz.length ? [{ id: 'ohne', titel: 'Ohne Platz', zusatz: String(t.ohnePlatz.length), wartend: t.ohnePlatz, breit: false }] : []),
     ...t.bereiche.map((b, i) => ({ id: `b${i}`, titel: b.bereich, zusatz: bereichText(b), plaetze: b.plaetze, breit: false })),
   ]

@@ -59,12 +59,12 @@ describe('Auswertung eines Dienstes', () => {
     expect([ohne.schnitt, ohne.ziel, ohne.im_ziel]).toEqual([31, null, null])
   })
 
-  it('Wie es ausging: nach Häufigkeit; Verstorbene, Polizei und Sonstiges nur zusammen als „Anderes“', () => {
+  it('Verbleib: nach Häufigkeit; Verstorbene, Polizei und Sonstiges nur zusammen als „Sonstiger Verbleib“', () => {
     const l = ['entlassen', 'entlassen', 'rettungsdienst', 'verstorben', 'polizei', 'sonstiges', '', 'rettungsdienst', 'rettungsdienst'].map(v => fall(60, 90, 5, { verbleib: v }))
     const z = S.auswerten(stelle(), l, W)
     expect(z.verbleib).toEqual([{ id: 'rettungsdienst', n: 3 }, { id: 'entlassen', n: 2 }, { id: 'anderes', n: 4 }])
     expect(z.uebergeben).toBe(3)
-    expect(z.verbleib.map(v => S.ausgangName(v.id))).toEqual(['An den Rettungsdienst übergeben', 'Entlassen', 'Anderes'])
+    expect(z.verbleib.map(v => S.ausgangName(v.id))).toEqual(['An den Rettungsdienst übergeben', 'Entlassen', 'Sonstiger Verbleib'])
     expect(JSON.stringify(z)).not.toMatch(/verstorben|polizei/)
   })
 
@@ -235,12 +235,12 @@ describe('Nachbereitung: Texte der Seiten', () => {
     expect([45, 60, 90, 360, 375].map(m => stundenText(m * 60000))).toEqual(['45 Minuten', '1 Stunde', '1 ½ Stunden', '6 Stunden', '6 ½ Stunden'])
   })
   it('Was offen ist', () => {
-    expect(nachText(nachb({ p: 1, z: 5 }))).toEqual({ titel: 'Noch zwei Dinge offen', zeile: 'Ein Protokoll fertigschreiben, 5 Zeiten prüfen.', offen: 2 })
-    expect(nachText(nachb({ z: 1 }))).toMatchObject({ titel: 'Noch eins offen', zeile: 'Eine Zeit prüfen.' })
-    expect(nachText(nachb({ f: 2 }))).toMatchObject({ titel: 'Alles erledigt', zeile: 'Alle Protokolle sind fertig. 2 Personen haben noch keine Zeit eingetragen.' })
-    expect(nachText(nachb({ z: null, g: 0 }))).toMatchObject({ titel: 'Alles erledigt', zeile: 'Es gab keine Patienten.' })
-    expect(protokolleTitel(nachb({ p: 1, g: 23 }).protokolle)).toBe('22 von 23 Protokollen fertig')
-    expect(dienstOffen({ einsatz: { id: '', nummer: '', stichwort: '', beginn: '' }, patienten: 3, protokolle_offen: 1, zeiten_offen: 2 })).toBe('1 Protokoll offen, 2 Zeiten zu prüfen')
+    expect(nachText(nachb({ p: 1, z: 5 }))).toEqual({ titel: '2 Aufgaben offen', zeile: '1 Protokoll vervollständigen, 5 Einsatzzeiten prüfen.', offen: 2 })
+    expect(nachText(nachb({ z: 1 }))).toMatchObject({ titel: '1 Aufgabe offen', zeile: '1 Einsatzzeit prüfen.' })
+    expect(nachText(nachb({ f: 2 }))).toMatchObject({ titel: 'Keine offenen Aufgaben', zeile: 'Alle Protokolle sind abgeschlossen. Einsatzzeit von 2 Personen ausstehend.' })
+    expect(nachText(nachb({ z: null, g: 0 }))).toMatchObject({ titel: 'Keine offenen Aufgaben', zeile: 'Es wurden keine Patienten aufgenommen.' })
+    expect(protokolleTitel(nachb({ p: 1, g: 23 }).protokolle)).toBe('22 von 23 Protokollen abgeschlossen')
+    expect(dienstOffen({ einsatz: { id: '', nummer: '', stichwort: '', beginn: '' }, patienten: 3, protokolle_offen: 1, zeiten_offen: 2 })).toBe('1 Protokoll offen, 2 Einsatzzeiten zu prüfen')
   })
   it('Säulen: enge Beschriftung lässt jede zweite weg, der Tag steht beim ersten Balken eines Tages', () => {
     const s = (n: number) => Array.from({ length: n }, (_, i) => ({ tag: i < 2 ? '2026-09-12' : '2026-09-13', h: (22 + i) % 24, n: i }))
@@ -253,28 +253,29 @@ describe('Nachbereitung: Texte der Seiten', () => {
   })
   it('Wartezeit sagt, was fehlt', () => {
     const w = (o: object) => wartezeitText({ stufe: 'gelb', n: 6, gemessen: 6, schnitt: 11, ziel: 30, im_ziel: 5, ...o })
-    expect(w({})).toBe('im Schnitt 11 min gewartet, 5 von 6 in eurem Ziel')
-    expect(w({ gemessen: 4, im_ziel: 4 })).toBe('im Schnitt 11 min gewartet, 4 von 4 in eurem Ziel, 2 ohne Beginn')
-    expect(w({ gemessen: 2, schnitt: null, ziel: null, im_ziel: null })).toBe('Zeiten zeigt Responda erst ab 3 Patienten')
-    expect(w({ gemessen: 0, schnitt: null })).toBe('Beginn der Behandlung nicht eingetragen')
-    expect(w({ schnitt: 0, ziel: null, im_ziel: null })).toBe('im Schnitt sofort behandelt')
+    expect(w({})).toBe('Mittlere Wartezeit 11 min, Zielzeit (30 min) bei 5 von 6 eingehalten')
+    expect(w({ gemessen: 4, im_ziel: 4 })).toBe('Mittlere Wartezeit 11 min, Zielzeit (30 min) bei 4 von 4 eingehalten, bei 2 kein Behandlungsbeginn dokumentiert')
+    expect(w({ gemessen: 2, schnitt: null, ziel: null, im_ziel: null })).toBe('Wartezeit wird ab 3 Patienten ausgewiesen')
+    expect(w({ gemessen: 0, schnitt: null })).toBe('Behandlungsbeginn nicht dokumentiert')
+    expect(w({ schnitt: 0, ziel: null, im_ziel: null })).toBe('Mittlere Wartezeit unter 1 min')
+    expect(w({ stufe: 'rot', ziel: 0, im_ziel: 6, schnitt: 0 })).toBe('Mittlere Wartezeit unter 1 min, Zielzeit (sofort) bei 6 von 6 eingehalten')
   })
-  it('Außerdem nennt fehlende Angaben', () => {
+  it('Weitere Kennzahlen nennen fehlende Angaben', () => {
     expect(ausserdem({ ...Z0, draussen: 2, unter18: 1, ohne_alter: 3 })).toEqual([
-      { art: 'draussen', titel: '2 Notfälle draußen', unter: 'Zeiten zeigt Responda erst ab 3 Notfällen' }, { art: 'alter', titel: 'Einer war unter 18', unter: 'bei 3 fehlt das Alter' }])
+      { art: 'draussen', titel: '2 Außeneinsätze', unter: 'Eintreffzeit wird ab 3 Außeneinsätzen ausgewiesen' }, { art: 'alter', titel: '1 minderjähriger Patient', unter: 'Alter bei 3 nicht dokumentiert' }])
     expect(ausserdem(Z0)).toEqual([])
-    expect(ausserdem({ ...Z0, patienten: 9, ohne_alter: 2 })).toEqual([{ art: 'alter', titel: 'Bei 2 fehlt das Alter', unter: 'von den übrigen war niemand unter 18' }])
-    expect(ausserdem({ ...Z0, patienten: 9, ohne_alter: 9 })[0].titel).toBe('Alter bei niemandem eingetragen')
+    expect(ausserdem({ ...Z0, patienten: 9, ohne_alter: 2 })).toEqual([{ art: 'alter', titel: 'Alter bei 2 nicht dokumentiert', unter: 'alle übrigen Patienten volljährig' }])
+    expect(ausserdem({ ...Z0, patienten: 9, ohne_alter: 9 })[0].titel).toBe('Alter nicht dokumentiert')
   })
   it('Tabelle: unter 5 Patienten bleibt alles außer der Gesamtzahl leer', () => {
     const satz = (id: string, zahlen: AuswertungZahlen): AuswertungSatz => ({ einsatz_id: id, einsatz_nummer: 'SAN-' + id, einsatz_titel: 'Volkslauf', stelle_id: 's' + id, stelle_name: 'UHS', von: `2026-0${id}-12 08:00:00.000Z`, bis: `2026-0${id}-12 13:00:00.000Z`, personen: 4, zahlen })
     const l = jeDienst([satz('5', { ...Z0, patienten: 6, draussen: 1, uebergeben: 1, stufen: [{ stufe: 'gelb', n: 6, gemessen: 6, schnitt: 9, ziel: 30, im_ziel: 6 }], verbleib: [{ id: 'entlassen', n: 5 }, { id: 'rettungsdienst', n: 1 }] }), satz('7', { ...Z0, patienten: 3, nur_gesamt: true })])
     const [kopf, a, b] = jahrTabelle(l), spalte = (z: string[], n: string) => z[kopf.indexOf(n)]
     expect([a.length, b.length]).toEqual([kopf.length, kopf.length])
-    expect([spalte(a, 'Datum'), spalte(a, 'Patienten'), spalte(a, 'Dringend (gelb)'), spalte(a, 'Sofort (rot)'), spalte(a, 'Wartezeit gelb (min)'), spalte(a, 'Wartezeit rot (min)'), spalte(a, 'Anderes')]).toEqual(['12.05.2026', '6', '6', '0', '9', '', '0'])
+    expect([spalte(a, 'Datum'), spalte(a, 'Patienten'), spalte(a, 'Dringend (gelb)'), spalte(a, 'Sofort (rot)'), spalte(a, 'Mittlere Wartezeit gelb (min)'), spalte(a, 'Mittlere Wartezeit rot (min)'), spalte(a, 'Sonstiger Verbleib')]).toEqual(['12.05.2026', '6', '6', '0', '9', '', '0'])
     expect(spalte(b, 'Patienten')).toBe('3')
     expect(b.slice(kopf.indexOf('Patienten') + 1).every(x => x === '')).toBe(true)
-    expect(dienstUnter(l[1])).toEqual(['6 Patienten, 1 an den Rettungsdienst', '4 im Dienst, 5 Stunden'])
+    expect(dienstUnter(l[1])).toEqual(['6 Patienten, 1 an den Rettungsdienst übergeben', '4 Einsatzkräfte, 5 Stunden'])
     expect(dienstUnter(l[0])[0]).toBe('3 Patienten')
   })
   it('Vorschlag nur ohne eigenen Eintrag', () => {

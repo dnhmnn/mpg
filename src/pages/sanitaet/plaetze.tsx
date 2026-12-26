@@ -70,7 +70,7 @@ export function PlaetzeFeld({ plaetze, onChange, nurLesen }: { plaetze: Platz[];
           <Feld label="Art" gruppe><ArtWahl wert={art} onChange={setArt} /></Feld>
           <div className="sd-knoepfe"><button type="button" className="eza-klein voll" disabled={!b.trim()} onClick={() => { onChange?.(plaetzeDazu(plaetze, { bereich: b, art, anzahl: n })); setOffen(''); setBereich(b); setDazu(true) }}>{n === 1 ? 'Platz anlegen' : `${n} Plätze anlegen`}</button></div>
         </div>
-      ) : <p className="bv-hinweis">Mehr Plätze gehen nicht.</p>)}
+      ) : <p className="bv-hinweis">Die Höchstzahl der Plätze ist erreicht.</p>)}
     </>
   )
 }

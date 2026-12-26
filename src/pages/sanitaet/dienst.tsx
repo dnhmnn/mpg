@@ -48,7 +48,7 @@ export function DienstSeite(p: SdProps & { id: string }) {
       {laeuftNoch && !nach && (
         <Aufmacher kicker="Dein Zugang" zusatz={st.art === 'abgelehnt' || st.art === 'ausgetragen' || st.art === 'entzogen' ? st.marke : undefined} code="" label="Dein Zugang"
           rest={st.art === 'dienst' ? 'Im Dienst' : st.art === 'spaeter' ? 'Eingeplant' : st.art === 'angefragt' ? 'Anfrage wartet' : 'Nicht im Dienst'}
-          zeile={!eigen && d.zugang.verwalten ? 'Du verwaltest den Dienst. Wer am Patienten arbeitet, braucht trotzdem einen Eintrag in der Dienstliste.' : st.art === 'dienst' && !zugang.arbeiten && zugang.text ? zugang.text : st.text}
+          zeile={!eigen && d.zugang.verwalten ? 'Du verwaltest den Dienst. Für die Arbeit am Patienten ist zusätzlich ein Eintrag in der Dienstliste erforderlich.' : st.art === 'dienst' && !zugang.arbeiten && zugang.text ? zugang.text : st.text}
           vor={st.anfragen
             ? d.zugang.verwalten
               ? { text: laeuft === 'selbst' ? 'Wird eingetragen…' : 'Mich eintragen', onClick: () => { void tun('selbst', 'dienstliste/eintragen', { einsatz_id: id, user_id: wer.id, rolle: 'helfer' }, 'Du stehst in der Dienstliste.') } }
@@ -82,15 +82,15 @@ export function DienstSeite(p: SdProps & { id: string }) {
           ))}
         </Buendel>
       ) : (
-        <div className="bv-notiz"><b>{beendet.length ? 'Alle beendet' : 'Noch keine eröffnet'}</b><p>{zugang.verwalten ? (laeuftNoch ? 'Die Dienstliste kannst du schon vorher füllen.' : 'Der Einsatz ist abgeschlossen.') : 'Eröffnen kann sie, wer Einsätze verwaltet, oder die Leitung.'}</p></div>
+        <div className="bv-notiz"><b>{beendet.length ? 'Alle beendet' : 'Noch keine eröffnet'}</b><p>{zugang.verwalten ? (laeuftNoch ? 'Die Dienstliste lässt sich bereits vorher anlegen.' : 'Der Einsatz ist abgeschlossen.') : 'Eröffnet wird sie von der Einsatzverwaltung oder der Leitung.'}</p></div>
       )}
       {zugang.verwalten && laeuftNoch && <PlusWeg sym={<Icon n="plus" />} text="Behandlungsstelle eröffnen" onClick={() => oeffne('eroeffnen', { id })} />}
 
       <AbKopf titel="Dienstliste" zahl={g.da.length ? (vorbei ? g.da.length : `${g.da.length} im Dienst`) : undefined} />
       {g.da.length > 0 ? <Gruppe label="Im Dienst">{g.da.map(person)}</Gruppe>
-        : <div className="bv-notiz"><p>{bestaetigen ? 'Noch niemand eingetragen. Nur wer hier steht, sieht die Patienten und kann dokumentieren.' : 'Wer im Dienst ist, sehen alle, die selbst eingetragen sind.'}</p></div>}
+        : <div className="bv-notiz"><p>{bestaetigen ? 'Noch keine Einträge. Nur eingetragene Personen sehen die Patienten und können dokumentieren.' : 'Die Dienstliste sehen alle eingetragenen Personen.'}</p></div>}
       {bestaetigen && laeuftNoch && <PlusWeg sym={<Icon n="personplus" />} text="Personen eintragen" unter="Auch vorab, mit Beginn" onClick={() => oeffne('eintragen', { id })} />}
-      {g.spaeter.length > 0 && <><AbKopf titel="Kommt später" zahl={g.spaeter.length} /><Gruppe label="Kommt später">{g.spaeter.map(person)}</Gruppe></>}
+      {g.spaeter.length > 0 && <><AbKopf titel="Geplant" zahl={g.spaeter.length} /><Gruppe label="Geplant">{g.spaeter.map(person)}</Gruppe></>}
       {bestaetigen && g.vorbei.length > 0 && <>
         <button type="button" className="bv-aufklapp" aria-expanded={vorbeiAuf} onClick={() => setVorbeiAuf(!vorbeiAuf)}><Icon n={vorbeiAuf ? 'runter' : 'weiter'} className="bv-klein" />Nicht mehr im Dienst ({g.vorbei.length})</button>
         {vorbeiAuf && <Gruppe label="Nicht mehr im Dienst">{g.vorbei.map(person)}</Gruppe>}
@@ -120,7 +120,7 @@ export function EintragSeite(p: SdProps & { id: string; eintragId: string }) {
   const aktiv = e.status === 'aktiv', laeuftNoch = d.einsatz.status === 'aktiv'
   const name = e.name || 'Ohne Namen'
   const austragen = async () => {
-    if (!confirm(selbst ? 'Dich aus der Dienstliste austragen? Eigene offene Protokolle kannst du danach noch fertigschreiben.' : `${name} austragen? Der Zugang endet sofort, eigene offene Protokolle bleiben.`)) return
+    if (!confirm(selbst ? 'Dich aus der Dienstliste austragen? Eigene offene Protokolle kannst du danach noch vervollständigen.' : `${name} austragen? Der Zugang endet sofort, eigene offene Protokolle bleiben.`)) return
     const r = await tun('aus', 'dienstliste/austragen', { id: e.id, art: 'normal' }, selbst ? 'Du bist ausgetragen.' : `${name} ist ausgetragen.`)
     if (r?.ok) zurueck()
   }
@@ -137,7 +137,7 @@ export function EintragSeite(p: SdProps & { id: string; eintragId: string }) {
   const wiederEin = !aktiv && laeuftNoch && darf !== '' && (e.status !== 'entzogen' || oben)
   return (
     <Seite titel={name} unter={dienstTitel(d.einsatz)} zurueck={zurueck}
-      reiter={<KopfMeta marken={[aktiv && !e.gilt ? 'Kommt später' : STATUS_NAME[e.status]]} zeit={aktiv ? `${e.gilt ? 'seit' : 'ab'} ${zeitText(e.wirksam_ab, jetzt)}` : e.ausgetragen_am ? `seit ${zeitText(e.ausgetragen_am, jetzt)}` : undefined} />}>
+      reiter={<KopfMeta marken={[aktiv && !e.gilt ? 'Geplant' : STATUS_NAME[e.status]]} zeit={aktiv ? `${e.gilt ? 'seit' : 'ab'} ${zeitText(e.wirksam_ab, jetzt)}` : e.ausgetragen_am ? `seit ${zeitText(e.ausgetragen_am, jetzt)}` : undefined} />}>
       {aktiv && <>
         <Abschnitt titel="Aufgabe im Dienst" erst />
         {oben ? (
@@ -160,7 +160,7 @@ export function EintragSeite(p: SdProps & { id: string; eintragId: string }) {
         </div>
       )}
       {aktiv && (selbst || darf !== '') && (
-        <EndeWege hinweis={oben ? 'Austragen: Der Zugang endet, eigene offene Protokolle lassen sich noch fertigschreiben. Entziehen beendet auch das.' : undefined}>
+        <EndeWege hinweis={oben ? 'Austragen: Der Zugang endet, eigene offene Protokolle lassen sich noch vervollständigen. Entziehen beendet auch das.' : undefined}>
           <button type="button" disabled={!!laeuft} onClick={() => { void austragen() }}>{selbst ? 'Mich austragen' : 'Austragen'}</button>
           {oben && !selbst && <button type="button" className="gefahr" disabled={!!laeuft} onClick={() => { void entziehen() }}>Zugang entziehen</button>}
         </EndeWege>
@@ -211,7 +211,7 @@ export function Eintragen(p: SdProps & { id: string }) {
   }
   return (
     <Seite titel="Personen eintragen" unter={dienstTitel(e.d.einsatz)} zurueck={zurueck}
-      leiste={<Leiste titel={wahl.length ? `${wahl.length} gewählt` : 'Niemand gewählt'} unter={`${rolleName(rolle)}${spaeter && ab ? `, ab ${zeitText(eingabeAlsPb(ab), Date.now())}` : ''}`} knopf="Eintragen" onClick={() => { void speichern() }} laeuft={laeuft} laeuftText="Trägt ein…" disabled={!wahl.length} />}>
+      leiste={<Leiste titel={wahl.length ? `${wahl.length} gewählt` : 'Keine Auswahl'} unter={`${rolleName(rolle)}${spaeter && ab ? `, ab ${zeitText(eingabeAlsPb(ab), Date.now())}` : ''}`} knopf="Eintragen" onClick={() => { void speichern() }} laeuft={laeuft} laeuftText="Wird eingetragen…" disabled={!wahl.length} />}>
       {oben && <>
         <Abschnitt titel="Als" erst />
         <div className="bv-segmente" role="group" aria-label="Aufgabe im Dienst" style={{ gridTemplateColumns: '1fr 1fr' }}>
@@ -219,7 +219,7 @@ export function Eintragen(p: SdProps & { id: string }) {
         </div>
       </>}
       <Abschnitt titel="Beginn" erst={!oben} />
-      <div className="bv-flaeche"><SchalterZeile titel="Erst später" unter="Sonst gilt der Eintrag ab sofort." an={spaeter} onChange={an => { setSpaeter(an); setAbFehler('') }} /></div>
+      <div className="bv-flaeche"><SchalterZeile titel="Späterer Beginn" unter="Sonst gilt der Eintrag ab sofort." an={spaeter} onChange={an => { setSpaeter(an); setAbFehler('') }} /></div>
       {spaeter && <Feld label="Ab" fehler={abFehler}><input className="bv-eingabe" type="datetime-local" value={ab} onChange={x => { setAb(x.target.value); setAbFehler('') }} /></Feld>}
       <Abschnitt titel="Wer" rechts={frei.length || undefined} />
       {frei.length > 7 && (
@@ -230,12 +230,12 @@ export function Eintragen(p: SdProps & { id: string }) {
           {gezeigt.map(x => (
             <button key={x.id} type="button" className="bv-z bv-wahl" role="checkbox" aria-checked={wahl.includes(x.id)} onClick={() => setWahl(w => (w.includes(x.id) ? w.filter(y => y !== x.id) : [...w, x.id]))}>
               <span className="sd-kreuz" aria-hidden="true"><Icon n="haken" /></span>
-              <span className="bv-tx"><b>{x.name || 'Ohne Namen'}</b>{x.status && <small>{x.status === 'angefragt' ? 'hat den Zugang angefragt' : x.status === 'abgelehnt' ? 'Anfrage abgelehnt' : x.status === 'entzogen' ? 'Zugang entzogen' : 'war schon eingetragen'}</small>}</span>
+              <span className="bv-tx"><b>{x.name || 'Ohne Namen'}</b>{x.status && <small>{x.status === 'angefragt' ? 'hat den Zugang angefragt' : x.status === 'abgelehnt' ? 'Anfrage abgelehnt' : x.status === 'entzogen' ? 'Zugang entzogen' : 'war bereits eingetragen'}</small>}</span>
             </button>
           ))}
         </div>
-      ) : <div className="bv-notiz"><p>{frei.length ? 'Niemand mit diesem Namen.' : 'Alle aktiven Konten der Organisation stehen schon in der Dienstliste.'}</p></div>}
-      <Hinweis>Zur Wahl stehen aktive Konten eurer Organisation, keine Teilnehmenden. Der Eintrag gilt nur für diesen Dienst.</Hinweis>
+      ) : <div className="bv-notiz"><p>{frei.length ? 'Keine Person mit diesem Namen gefunden.' : 'Alle aktiven Konten der Organisation sind bereits eingetragen.'}</p></div>}
+      <Hinweis>Zur Auswahl stehen aktive Konten der Organisation, keine Teilnehmenden. Der Eintrag gilt nur für diesen Dienst.</Hinweis>
     </Seite>
   )
 }

@@ -44,7 +44,7 @@ const STIL = BV_CSS + EZA_CSS + SD_CSS + PT_CSS + `
 .sdb-flaeche{ display: grid; gap: 26px 22px; align-items: start; }
 .sdb-orte{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 26px 22px; align-items: start; min-width: 0; }
 @media (max-width: 759px){ .sdb-flaeche{ grid-template-columns: minmax(0, 1fr) !important; } }
-/* Wer noch draußen ist: oben über die ganze Breite, damit in der Stelle alle sehen, wer gleich kommt */
+/* Wer noch im Außeneinsatz ist: oben über die ganze Breite, damit in der Stelle alle sehen, wer gleich kommt */
 .sdb-kommt{ zoom: var(--gross, 1); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; margin: 0 0 24px; padding: 16px; border-radius: 18px; background: var(--eza-papier); box-shadow: inset 0 1px 3px rgba(var(--eza-sf), 0.10); }
 .sdb-kommt h2{ grid-column: 1 / -1; margin: 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lbf-akzent); }
 .sdb-kommt h2 i{ margin-left: 8px; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--eza-text-2); }
@@ -168,7 +168,7 @@ function Schirm({ token, weg }: { token: string; weg: (text: string) => void }) 
       // Nichts mehr zeigen, sobald der Server Nein sagt
       setStand(null); letzte.current = 0
       if (r.grund === 'getrennt') weg('Dieser Bildschirm wurde getrennt. Zum Weiterbenutzen bitte neu koppeln.')
-      else setHalt({ titel: r.grund === 'beendet' ? 'Der Dienst ist beendet' : 'Keine Anzeige', text: r.grund === 'beendet' ? 'Wird er verlängert, erscheint die Tafel hier von selbst wieder.' : r.text })
+      else setHalt({ titel: r.grund === 'beendet' ? 'Der Dienst ist beendet' : 'Keine Anzeige', text: r.grund === 'beendet' ? 'Nach einer Verlängerung erscheint die Tafel automatisch wieder.' : r.text })
     }
     void holen()
     const uhr = setInterval(() => { void holen() }, SCHIRM_TAKT_MS)
@@ -179,7 +179,7 @@ function Schirm({ token, weg }: { token: string; weg: (text: string) => void }) 
     return () => { da = false; clearInterval(uhr); clearInterval(pruefen); document.removeEventListener('visibilitychange', sicht); window.removeEventListener('online', sicht) }
   }, [token, weg])
 
-  const neuKoppeln = () => { if (confirm('Diesen Bildschirm hier beenden? Zum Weiterbenutzen braucht er einen neuen Code.')) weg('') }
+  const neuKoppeln = () => { if (confirm('Diesen Bildschirm beenden? Für die weitere Nutzung ist ein neuer Code erforderlich.')) weg('') }
   if (!stand) {
     return (
       <Seite titel="Bildschirm der Stelle" unter="Sanitätsdienst" statisch>
@@ -262,15 +262,15 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
   return (
     <Seite titel={t.stelle.name} unter={d.name === 'Bildschirm' ? 'Bildschirm der Stelle' : d.name} statisch
       rechts={<Uhr versatz={versatz} unten={`Stand ${seit}, Dienst bis ${t.stelle.bis}`} />}
-      reiter={<KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }, { wert: String(t.jetztFaellig.length), name: 'Fällig' }, { wert: String(t.zahlen.draussen), name: 'Draußen' }]} />}>
-      {alt && <p className="sd-band" role="alert" style={{ flex: 'none' }}><b>Keine Verbindung seit {seit}.</b> Das ist ein alter Stand. Bitte am Patienten nachsehen.</p>}
+      reiter={<KopfZahlen zahlen={[{ wert: String(t.zahlen.anwesend), name: 'Anwesend' }, { wert: String(t.zahlen.wartet), name: 'Wartet' }, { wert: t.zahlen.plaetze ? String(t.zahlen.frei) : '–', name: 'Plätze frei' }, { wert: String(t.jetztFaellig.length), name: 'Fällig' }, { wert: String(t.zahlen.draussen), name: 'Außerhalb' }]} />}>
+      {alt && <p className="sd-band" role="alert" style={{ flex: 'none' }}><b>Keine Verbindung seit {seit}.</b> Das ist ein alter Stand. Bitte direkt am Patienten kontrollieren.</p>}
       {t.hinweis && <p className="sd-band" style={{ flex: 'none' }}>{t.hinweis}</p>}
-      {t.viele.ueber && <p className="sd-band" style={{ flex: 'none' }}><b>Viele zugleich.</b> {t.viele.text}</p>}
+      {t.viele.ueber && <p className="sd-band" style={{ flex: 'none' }}><b>Hohes Patientenaufkommen.</b> {t.viele.text}</p>}
       {meldung && <p className="sd-band" role="alert" style={{ flex: 'none' }}>{meldung}</p>}
       <div className="sdb-rolle" ref={rolle} onScroll={zaehlen}>
         {t.draussen.length > 0 && (
-          <section className="sdb-kommt" aria-label="Draußen">
-            <h2>Draußen<i>{t.draussen.length}, noch nicht hier</i></h2>
+          <section className="sdb-kommt" aria-label="Außeneinsätze">
+            <h2>Außeneinsätze<i>{t.draussen.length}, noch nicht eingetroffen</i></h2>
             {t.draussen.map(z => <div key={z.id} className="sd-reihe" data-patient><FallZeile z={z} /></div>)}
           </section>
         )}
@@ -294,7 +294,7 @@ function Tafelbild({ token, d, versatz, um, alt, neuKoppeln }: { token: string; 
       </div>
       {weiter > 0 && <p className="sdb-mehr" role="status">Weiter unten: {weiter} {weiter === 1 ? 'Patient' : 'Patienten'}</p>}
       <div className="sdb-fuss">
-        <span>Antippen zeigt den Namen für 30 Sekunden, das wird protokolliert. Kein Ton, keine Alarmierung.</span>
+        <span>Antippen zeigt den Namen für 30 Sekunden und wird protokolliert. Keine Töne, keine Alarmierung.</span>
         {vollbild && <button type="button" onClick={() => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { /* nicht erlaubt */ }) }}>Vollbild</button>}
         <button type="button" onClick={neuKoppeln}>Bildschirm beenden</button>
       </div>

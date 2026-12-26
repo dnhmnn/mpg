@@ -196,7 +196,7 @@ export const PT_CSS = `
 .sd-ka.leer i{ font-size: 17px; font-weight: 700; color: var(--eza-papier-text); }
 .eza .bv .sd-ka.zu{ border-style: solid; border-color: rgba(var(--lbf-grau-rgb), 0.3); background: repeating-linear-gradient(135deg, var(--eza-papier-tief) 0 9px, var(--eza-papier-hell) 9px 18px); }
 .sd-ka.zu i{ font-size: 14px; font-style: normal; }
-/* Für jemanden von draußen freigehalten: ein Vermerk, belegen geht trotzdem */
+/* Für jemanden von im Außeneinsatz freigehalten: ein Vermerk, belegen geht trotzdem */
 .eza .bv .sd-ka.leer.halt{ border-color: var(--lbf-akzent); border-width: 1.5px; }
 .sd-ka.leer.halt i{ margin-top: auto; color: var(--lbf-akzent); font-size: 16px; line-height: 1.2; }
 .sd-ka.leer.halt small{ font-size: 12px; font-style: italic; color: var(--eza-papier-text); }
@@ -222,7 +222,7 @@ export const PT_CSS = `
 .sd-name b.kein{ font-size: 15px; }
 .sd-name small{ display: block; margin-top: 2px; font-size: 12px; font-style: italic; color: var(--eza-papier-text); }
 
-/* Band „viele zugleich“ und Hinweis zum Ende: ruhig, ohne Bewegung */
+/* Band „hohes Patientenaufkommen“ und Hinweis zum Ende: ruhig, ohne Bewegung */
 .sd-band{ margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.4; color: var(--lbf-text); background: var(--eza-papier); box-shadow: inset 4px 0 0 var(--lbf-akzent-grund); }
 
 /* Tafel */

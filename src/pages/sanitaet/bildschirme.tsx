@@ -51,7 +51,7 @@ export function BildschirmeSeite(p: SdProps & { stelleId: string }) {
       ) : (
         <section className="eza-auf" aria-label="Bildschirm koppeln">
           <div className="eza-kicker">Bildschirm koppeln</div>
-          <p className="eza-auf-zeile" style={{ marginTop: 8 }}>Ein Fernseher, Tablet oder Computer an der Stelle zeigt die Tafel, ohne dass jemand dort angemeldet ist.</p>
+          <p className="eza-auf-zeile" style={{ marginTop: 8 }}>Ein Fernseher, Tablet oder Computer in der Behandlungsstelle zeigt die Tafel ohne Anmeldung.</p>
           <Feld label="Name des Bildschirms" zusatz="optional"><input className="bv-eingabe" value={name} maxLength={LAENGEN.STELLE} autoComplete="off" placeholder="z. B. Zelteingang" onChange={e => setName(e.target.value)} /></Feld>
           <div className="eza-auf-tun" style={{ marginTop: 14 }}><button type="button" className="eza-vor" disabled={!!laeuft} onClick={() => { void erzeugen() }}>{laeuft === 'code' ? 'Erzeugt…' : 'Code erzeugen'}</button></div>
         </section>
@@ -68,8 +68,8 @@ export function BildschirmeSeite(p: SdProps & { stelleId: string }) {
           ))}
         </Buendel>
       ) : <div className="bv-notiz"><p>Noch kein Bildschirm.</p></div>}
-      <Hinweis>Höchstens {GRENZEN.BILDSCHIRME_MAX} je Behandlungsstelle. Er zeigt Initialen, nie von selbst einen Namen. Mit dem Ende der Stelle gehen alle aus.</Hinweis>
-      <Hinweis>Wer davorsteht, kann einen Namen für {GRENZEN.NAME_SICHTBAR_S} Sekunden aufdecken; das wird protokolliert. Eine PIN davor legen Leitung und ärztliche Leitung unter „Ziele und Takte“ fest.</Hinweis>
+      <Hinweis>Höchstens {GRENZEN.BILDSCHIRME_MAX} je Behandlungsstelle. Angezeigt werden nur Initialen. Mit dem Ende der Behandlungsstelle werden alle Bildschirme beendet.</Hinweis>
+      <Hinweis>Durch Antippen lässt sich ein Name für {GRENZEN.NAME_SICHTBAR_S} Sekunden anzeigen; das wird protokolliert. Eine PIN dafür legen Leitung und ärztliche Leitung unter „Zielzeiten und Intervalle“ fest.</Hinweis>
     </Seite>
   )
 }

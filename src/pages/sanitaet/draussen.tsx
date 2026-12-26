@@ -26,7 +26,7 @@ function OrtWahl({ orte, ort, genau, onChange }: { orte: string[]; ort: string; 
         <button type="button" className="bv-seg" aria-pressed={anders} onClick={() => { onChange({ ort: '', genau }); setAnders(!anders) }}>Anderer Ort</button>
       </div></div>}
       {(anders || !orte.length) && <Feld label="Ort" zusatz="optional" erst={!orte.length}><input className="bv-eingabe" value={ort} maxLength={LAENGEN.ORT} autoComplete="off" placeholder="z. B. Bühne 2" onChange={e => onChange({ ort: e.target.value, genau })} /></Feld>}
-      <Feld label="Genauer" zusatz="optional"><input className="bv-eingabe" value={genau} maxLength={LAENGEN.ORT_GENAU} autoComplete="off" placeholder="z. B. links neben dem Getränkestand" onChange={e => onChange({ ort, genau: e.target.value })} /></Feld>
+      <Feld label="Nähere Angabe" zusatz="optional"><input className="bv-eingabe" value={genau} maxLength={LAENGEN.ORT_GENAU} autoComplete="off" placeholder="z. B. links neben dem Getränkestand" onChange={e => onChange({ ort, genau: e.target.value })} /></Feld>
     </>
   )
 }
@@ -50,8 +50,8 @@ function TruppWahl({ dienst, ich, wahl, bisher = [], onChange }: { dienst: VorOr
 export function BeginnenSeite(p: SdProps & { stelleId: string }) {
   const { stelleId, orgName, zurueck, g } = p
   const { d, fehler, laden, alt } = useTafel(stelleId, g)
-  if (!d) return <Seite titel="Notfall draußen" unter={orgName} zurueck={zurueck}>{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />}</Seite>
-  if (!d.zugang.arbeiten || !d.stelle.offen) return <Seite titel="Notfall draußen" unter={d.stelle.name} zurueck={zurueck}><div className="bv-notiz"><b>Hier geht das gerade nicht</b><p>{d.stelle.offen ? 'Beginnen kann, wer in der Dienstliste steht.' : 'Der Dienst dieser Behandlungsstelle ist zu Ende.'}</p></div></Seite>
+  if (!d) return <Seite titel="Außeneinsatz" unter={orgName} zurueck={zurueck}>{fehler ? <Stoerung f={fehler} nochmal={() => { void laden() }} /> : <Laedt />}</Seite>
+  if (!d.zugang.arbeiten || !d.stelle.offen) return <Seite titel="Außeneinsatz" unter={d.stelle.name} zurueck={zurueck}><div className="bv-notiz"><b>Derzeit nicht möglich</b><p>{d.stelle.offen ? 'Beginnen kann, wer in der Dienstliste steht.' : 'Der Dienst dieser Behandlungsstelle ist zu Ende.'}</p></div></Seite>
   return <Beginnen {...p} d={d} alt={alt} />
 }
 
@@ -70,7 +70,7 @@ function Beginnen({ stelleId, wer, zurueck, ersetze, melden, g, d, alt }: SdProp
     const sichern = (gesendet?: string) => {
       const s = g.aufnahmeSichern(stelleId, kennung, body, gesendet)
       if (s.ok === false) { melden(s.text, true); return }
-      melden('Begonnen und auf dem Gerät gesichert. Die Nummer kommt, sobald wieder Netz da ist.')
+      melden('Begonnen und auf dem Gerät gesichert. Die Nummer folgt, sobald wieder Netz verfügbar ist.')
       weiter()
     }
     if (g.leitungWeg) { sichern(); void g.uebertrage(); return }
@@ -82,21 +82,21 @@ function Beginnen({ stelleId, wer, zurueck, ersetze, melden, g, d, alt }: SdProp
     melden(r.text, true)
   }
   return (
-    <Seite titel="Notfall draußen" unter={d.stelle.name} zurueck={zurueck}>
+    <Seite titel="Außeneinsatz" unter={d.stelle.name} zurueck={zurueck}>
       {alt && <TafelAlt d={d} alt={alt} g={g} />}
       <section className="eza-auf" aria-label="Beginnen">
-        <div className="eza-kicker">Das Protokoll beginnt mit dem Tipp</div>
-        <h2 className="eza-auf-titel klein">{alt ? 'Die Uhrzeit setzt Responda, die Nummer kommt mit dem Netz' : 'Nummer und Uhrzeit setzt Responda'}</h2>
+        <div className="eza-kicker">Protokollbeginn mit Zeitstempel</div>
+        <h2 className="eza-auf-titel klein">{alt ? 'Die Uhrzeit wird sofort erfasst, die Nummer folgt mit der Übertragung' : 'Nummer und Uhrzeit werden automatisch vergeben'}</h2>
         <div className="dr-lang">
-          <button type="button" className="eza-vor dr-gross" disabled={!!laeuft} onClick={() => { void los('los') }}>{laeuft === 'los' ? 'Beginnt…' : 'Wir gehen los'}</button>
-          <button type="button" className="eza-klein" disabled={!!laeuft} onClick={() => { void los('patient') }}>{laeuft === 'patient' ? 'Beginnt…' : 'Wir sind schon beim Patienten'}</button>
+          <button type="button" className="eza-vor dr-gross" disabled={!!laeuft} onClick={() => { void los('los') }}>{laeuft === 'los' ? 'Beginnt…' : 'Trupp rückt aus'}</button>
+          <button type="button" className="eza-klein" disabled={!!laeuft} onClick={() => { void los('patient') }}>{laeuft === 'patient' ? 'Beginnt…' : 'Bereits beim Patienten'}</button>
         </div>
       </section>
-      <AbKopf titel="Wo?" zahl="geht auch später" />
+      <AbKopf titel="Einsatzort" zahl="später ergänzbar" />
       <OrtWahl orte={vor.orte} ort={ort.ort} genau={ort.genau} onChange={setOrt} />
-      <AbKopf titel="Wer geht?" zahl="geht auch später" />
+      <AbKopf titel="Trupp" zahl="später ergänzbar" />
       <TruppWahl dienst={vor.dienst} ich={wer.id} wahl={trupp} onChange={setTrupp} />
-      <Hinweis>Der Notfall steht danach auf der Tafel. Responda ruft niemanden: Verstärkung und Rettungsdienst wie immer über Funk oder Telefon holen.</Hinweis>
+      <Hinweis>Der Außeneinsatz erscheint danach auf der Tafel. Responda alarmiert niemanden: Verstärkung und Rettungsdienst über Funk oder Telefon anfordern.</Hinweis>
     </Seite>
   )
 }
@@ -132,7 +132,7 @@ export function Zeiten({ f, jetzt, tu, laeuft, darf, melden }: { f: FallVoll; je
           <Feld label={`${z.name} um`} erst><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={um} onChange={e => setUm(e.target.value)} /></Feld>
           <div className="sd-knoepfe">
             <button type="submit" className="eza-klein voll" disabled={laeuft || !um || um === z.um}>{z.um ? 'Berichtigen' : 'Nachtragen'}</button>
-            {z.um && <button type="button" className="eza-klein" disabled={laeuft} onClick={() => { if (z.id !== 'angekommen' || confirm('„Angekommen“ entfernen? Der Patient steht dann wieder unter „Draußen“.')) void speichern('') }}>{z.id === 'angekommen' ? 'Doch noch draußen' : 'Entfernen'}</button>}
+            {z.um && <button type="button" className="eza-klein" disabled={laeuft} onClick={() => { if (z.id !== 'angekommen' || confirm('„Eingetroffen“ entfernen? Der Patient steht dann wieder im Außeneinsatz.')) void speichern('') }}>{z.id === 'angekommen' ? 'Ankunft zurücknehmen' : 'Entfernen'}</button>}
             <button type="button" className="eza-klein" onClick={() => setAuf('')}>Schließen</button>
           </div>
         </form>
@@ -148,7 +148,7 @@ export function WegKarte({ d, alt, g, tu, laeuft, jetzt, melden, beenden }: { d:
   const gehalten = platzName(f.halt_platz_id, d.stelle.plaetze, ''), halt = alt || f.halt_belegt ? '' : gehalten
   const zu = !!laeuft, zeit = laeuft === 'weg' || laeuft === 'angekommen'
   async function da(platz_id: string, name: string) {
-    const r = await tu('angekommen', platz_id ? { platz_id } : {}, name ? `Angekommen, ${name}.` : 'Angekommen, im Wartebereich.')
+    const r = await tu('angekommen', platz_id ? { platz_id } : {}, name ? `Eingetroffen, ${name}.` : 'Eingetroffen, im Wartebereich.')
     if (r?.ok) setWaehlt(false)
     // Der freigehaltene Platz ist inzwischen belegt: gleich einen anderen anbieten
     else if (r?.grund?.startsWith('platz')) setWaehlt(true)
@@ -156,25 +156,25 @@ export function WegKarte({ d, alt, g, tu, laeuft, jetzt, melden, beenden }: { d:
   const mitPlaetzen = !alt && d.stelle.plaetze.length > 0
   return (
     <section className="eza-auf" aria-label="Weg">
-      <div className="eza-kicker">{weiter === 'angekommen' ? 'Unterwegs zu euch' : 'Zeiten'}</div>
+      <div className="eza-kicker">{weiter === 'angekommen' ? 'Transport zur Behandlungsstelle' : 'Zeiten'}</div>
       <Zeiten f={f} jetzt={jetzt} tu={tu} laeuft={zu} darf melden={melden} />
-      {weiter !== 'angekommen' && <p className="eza-auf-zeile">Vergessen zu tippen? Uhrzeit antippen und berichtigen, im Verlauf steht beides.</p>}
+      {weiter !== 'angekommen' && <p className="eza-auf-zeile">Zum Berichtigen eine Uhrzeit antippen. Der Verlauf dokumentiert beide Werte.</p>}
       <div className="dr-lang">
-        {weiter === 'patient' && <button type="button" className="eza-vor dr-gross" disabled={zu} onClick={() => { void tu('weg', { zeit: 'patient' }, 'Beim Patienten.') }}>{zeit ? 'Speichert…' : 'Jetzt beim Patienten'}</button>}
-        {weiter === 'unterwegs' && <button type="button" className="eza-vor dr-gross" disabled={zu} onClick={() => { void tu('weg', { zeit: 'unterwegs' }, 'Unterwegs.') }}>{zeit ? 'Speichert…' : 'Jetzt unterwegs'}</button>}
-        {weiter === 'angekommen' && <button type="button" className="eza-vor dr-gross" disabled={zu} onClick={() => { void da(halt ? f.halt_platz_id : '', halt) }}>{zeit ? 'Speichert…' : halt ? `Angekommen, auf ${halt}` : 'Angekommen'}</button>}
+        {weiter === 'patient' && <button type="button" className="eza-vor dr-gross" disabled={zu} onClick={() => { void tu('weg', { zeit: 'patient' }, 'Ankunft beim Patienten eingetragen.') }}>{zeit ? 'Speichert…' : 'Ankunft beim Patienten'}</button>}
+        {weiter === 'unterwegs' && <button type="button" className="eza-vor dr-gross" disabled={zu} onClick={() => { void tu('weg', { zeit: 'unterwegs' }, 'Transportbeginn eingetragen.') }}>{zeit ? 'Speichert…' : 'Transportbeginn'}</button>}
+        {weiter === 'angekommen' && <button type="button" className="eza-vor dr-gross" disabled={zu} onClick={() => { void da(halt ? f.halt_platz_id : '', halt) }}>{zeit ? 'Speichert…' : halt ? `Eingetroffen, auf ${halt}` : 'Eingetroffen'}</button>}
         {weiter !== 'patient' && (
           <div className={weiter === 'angekommen' && !mitPlaetzen ? undefined : 'dr-paar'}>
             {weiter === 'unterwegs' ? <button type="button" className="eza-klein" disabled={zu} onClick={() => beenden('entlassen')}>Vor Ort versorgt</button>
-              : mitPlaetzen && <button type="button" className="eza-klein" aria-expanded={waehlt} disabled={zu} onClick={() => setWaehlt(!waehlt)}>{halt ? 'Angekommen, anderer Platz' : 'Angekommen, auf einen Platz'}</button>}
-            <button type="button" className="eza-klein" disabled={zu} onClick={() => beenden('rettungsdienst')}>Rettungsdienst übernimmt hier</button>
+              : mitPlaetzen && <button type="button" className="eza-klein" aria-expanded={waehlt} disabled={zu} onClick={() => setWaehlt(!waehlt)}>{halt ? 'Eingetroffen, anderer Platz' : 'Eingetroffen, auf einen Platz'}</button>}
+            <button type="button" className="eza-klein" disabled={zu} onClick={() => beenden('rettungsdienst')}>Übergabe an Rettungsdienst</button>
           </div>
         )}
       </div>
-      {weiter !== 'angekommen' && <button type="button" className="sd-verweis dr-schon" disabled={zu} onClick={() => { void da(halt ? f.halt_platz_id : '', halt) }}>Schon hier? {halt ? `Angekommen, auf ${halt}` : 'Angekommen'}</button>}
+      {weiter !== 'angekommen' && <button type="button" className="sd-verweis dr-schon" disabled={zu} onClick={() => { void da(halt ? f.halt_platz_id : '', halt) }}>Bereits in der Behandlungsstelle? {halt ? `Eingetroffen, auf ${halt}` : 'Eingetroffen'}</button>}
       {waehlt && mitPlaetzen && <PlatzAuswahl g={g} f={f} laeuft={zu} wert={null} ohne="Wartebereich" waehle={(id, name) => { void da(id, name) }} />}
       {f.halt_belegt && gehalten && <p className="eza-auf-zeile" role="status"><b>{gehalten} ist inzwischen belegt.</b> {mitPlaetzen ? 'Unten einen anderen Platz freihalten oder bei der Ankunft wählen.' : 'Bei der Ankunft einen anderen Platz wählen.'}</p>}
-      {weiter === 'angekommen' && alt && f.halt_platz_id && !f.halt_belegt && <p className="eza-auf-zeile">Ohne Netz kommt der Patient erst in den Wartebereich. Der freigehaltene Platz bleibt für ihn vermerkt.</p>}
+      {weiter === 'angekommen' && alt && f.halt_platz_id && !f.halt_belegt && <p className="eza-auf-zeile">Ohne Netz wird der Patient zunächst dem Wartebereich zugeordnet. Der freigehaltene Platz bleibt für ihn vermerkt.</p>}
     </section>
   )
 }
@@ -208,16 +208,16 @@ export function OrtUndZiel({ d, alt, g, wer, tu, laeuft }: { d: FallAntwort; alt
       </Buendel>
       <AbKopf titel="Platz und Ziel" />
       <Buendel className="umbruch">
-        {d.stelle.plaetze.length > 0 && <BuendelZeile vorn={icon('liege')} titel={halt || 'Kein Platz freigehalten'} unter={halt ? (f.halt_belegt ? 'inzwischen belegt' : 'freigehalten') : 'Geht auch von der Tafel aus'} wert={alt ? undefined : halt ? 'Ändern' : 'Freihalten'} offen={auf === 'platz'} onClick={alt ? undefined : () => klappe('platz')} />}
+        {d.stelle.plaetze.length > 0 && <BuendelZeile vorn={icon('liege')} titel={halt || 'Kein Platz freigehalten'} unter={halt ? (f.halt_belegt ? 'inzwischen belegt' : 'freigehalten') : 'Auch über die Tafel möglich'} wert={alt ? undefined : halt ? 'Ändern' : 'Freihalten'} offen={auf === 'platz'} onClick={alt ? undefined : () => klappe('platz')} />}
         {auf === 'platz' && !alt && <PlatzAuswahl g={g} f={f} laeuft={laeuft} halten wert={f.halt_platz_id} ohne="Keinen freihalten" waehle={(id, name) => { if (id !== f.halt_platz_id) void tun('freihalten', { platz_id: id }, name ? `${name} ist freigehalten.` : 'Kein Platz mehr freigehalten.') }} />}
         <BuendelZeile vorn={icon('stelle')} titel={d.stelle.name} unter="Behandlungsstelle" wert={andere.length && !alt ? 'Andere' : undefined} offen={auf === 'stelle'} onClick={andere.length && !alt ? () => klappe('stelle') : undefined} />
         {auf === 'stelle' && !alt && (
           <div className="sd-wahl eza-zl-auf"><div className="bv-segmente" role="group" aria-label="Andere Behandlungsstelle">
-            {andere.map(x => <button key={x.id} type="button" className="bv-seg" disabled={laeuft} onClick={() => { void tun('stelle', { stelle_id: x.id }, `Kommt jetzt zu ${x.name}.`) }}>{x.name}<small>{freiText(x)}</small></button>)}
-          </div><p>Nummer, Protokoll und Verlauf gehen mit. Dort steht der Patient sofort unter „Draußen“.</p></div>
+            {andere.map(x => <button key={x.id} type="button" className="bv-seg" disabled={laeuft} onClick={() => { void tun('stelle', { stelle_id: x.id }, `Neue Behandlungsstelle: ${x.name}.`) }}>{x.name}<small>{freiText(x)}</small></button>)}
+          </div><p>Nummer, Protokoll und Verlauf gehen mit. Dort erscheint der Patient sofort unter „Außeneinsätze“.</p></div>
         )}
       </Buendel>
-      {alt && <Hinweis>Einen Platz freihalten und die Behandlungsstelle wechseln gehen nur mit Netz.</Hinweis>}
+      {alt && <Hinweis>Freihalten und Wechsel der Behandlungsstelle sind nur mit Netz möglich.</Hinweis>}
     </>
   )
 }
@@ -228,7 +228,7 @@ export function WarDraussen({ d, tu, laeuft, melden, darf }: { d: FallAntwort; t
   const f = d.fall
   return (
     <>
-      <AbKopf titel="Draußen" zahl="steht schon im Protokoll" />
+      <AbKopf titel="Außeneinsatz" zahl="bereits im Protokoll" />
       <div className="eza-liste dr-kasten">
         <Zeiten f={f} jetzt={serverZeit(d, Date.now())} tu={tu} laeuft={laeuft} darf={darf} melden={melden} />
         {(f.ort || f.ort_genau || f.trupp.length > 0) && <p>{[[f.ort, f.ort_genau].filter(Boolean).join(', '), f.trupp.map(x => x.name).filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</p>}
@@ -238,7 +238,7 @@ export function WarDraussen({ d, tu, laeuft, melden, darf }: { d: FallAntwort; t
 }
 
 export const DR_CSS = `
-/* Notfall draußen */
+/* Außeneinsatz */
 .dr-zwei{ display: grid; gap: 10px; }
 .eza .bv .dr-zwei > button{ width: 100%; justify-content: center; min-height: 54px; font-size: 16px; border-radius: 16px; }
 /* Zeiten: eine Leiste von oben nach unten, erledigte Schritte mit Uhrzeit */

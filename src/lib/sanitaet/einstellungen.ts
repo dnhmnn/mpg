@@ -61,13 +61,13 @@ export const FELDER: Feld[] = [
     lesen: w => teil(w, 'ziel')[s.id], setzen: (w, n) => { w.ziel[s.id] = n },
   })),
   ...STUFEN.map((s): Feld => ({
-    pfad: 'takt.' + s.id, name: 'Nachsehen ' + s.wort, min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX,
+    pfad: 'takt.' + s.id, name: 'Kontrolle ' + s.wort, min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX,
     lesen: w => teil(w, 'takt')[s.id], setzen: (w, n) => { w.takt[s.id] = n },
   })),
   { pfad: 'erst', name: 'Ersteinschätzung binnen', min: GRENZEN.ERST_MIN, max: GRENZEN.ERST_MAX, lesen: w => w.erst, setzen: (w, n) => { w.erst = n } },
-  { pfad: 'behandlung', name: 'In Behandlung, nachsehen', min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: w => w.behandlung, setzen: (w, n) => { w.behandlung = n } },
-  { pfad: 'beobachtung', name: 'Beobachtung, nachsehen', min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: w => w.beobachtung, setzen: (w, n) => { w.beobachtung = n } },
-  { pfad: 'manv', name: 'Viele zugleich ab', min: GRENZEN.MANV_MIN, max: GRENZEN.MANV_MAX, lesen: w => w.manv, setzen: (w, n) => { w.manv = n } },
+  { pfad: 'behandlung', name: 'Kontrolle in Behandlung', min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: w => w.behandlung, setzen: (w, n) => { w.behandlung = n } },
+  { pfad: 'beobachtung', name: 'Kontrolle in Beobachtung', min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: w => w.beobachtung, setzen: (w, n) => { w.beobachtung = n } },
+  { pfad: 'manv', name: 'Hohes Patientenaufkommen ab', min: GRENZEN.MANV_MIN, max: GRENZEN.MANV_MAX, lesen: w => w.manv, setzen: (w, n) => { w.manv = n } },
 ]
 
 /** Eingabe lesen. Leere Felder bleiben leer; ein unlesbarer oder zu großer Wert lehnt das Ganze ab. */
@@ -84,7 +84,7 @@ export function wertePruefen(roh: unknown): Setzen<SanWerte> {
     f.setzen(w, n)
   }
   const text = einzeilig(o.manv_text)
-  if (text.length > LAENGEN.MANV_TEXT) return { ok: false, grund: 'manv_text', fehler: `Der Text für „viele zugleich“ ist zu lang (höchstens ${LAENGEN.MANV_TEXT} Zeichen).` }
+  if (text.length > LAENGEN.MANV_TEXT) return { ok: false, grund: 'manv_text', fehler: `Der Text für „hohes Patientenaufkommen“ ist zu lang (höchstens ${LAENGEN.MANV_TEXT} Zeichen).` }
   w.manv_text = text
   return { ok: true, setzen: w }
 }
@@ -105,7 +105,7 @@ export function fehlend(w: SanWerte | null): string[] {
 export function auffaellig(w: SanWerte | null): string[] {
   const aus: string[] = []
   if (!w) return aus
-  const reihen: [string, Zeiten][] = [['Wartezeit', w.ziel], ['Nachsehen', w.takt]]
+  const reihen: [string, Zeiten][] = [['Wartezeit', w.ziel], ['Kontrolle', w.takt]]
   for (const [name, z] of reihen) {
     let vorher = -1
     for (let i = 0; i < STUFEN_IDS.length; i++) {

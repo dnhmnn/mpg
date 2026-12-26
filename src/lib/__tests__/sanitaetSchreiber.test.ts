@@ -329,7 +329,7 @@ describe('Abschluss', () => {
     b.setze1('af', '30'); await ruhe()
     await Promise.all([a.abschliessen(), ruhe(500)])
     expect([a.zustand.phase, a.zustand.werte.af, s.protokolle.length]).toEqual(['bereit', '30', 0])
-    expect(a.zustand.meldung).toMatch(/^B hat inzwischen weitergeschrieben/)
+    expect(a.zustand.meldung).toMatch(/^B hat das Protokoll inzwischen ergänzt/)
     await Promise.all([a.abschliessen(), ruhe(500)])
     expect(s.protokolle.map((p) => p.werte)).toEqual([{ hf: '90', af: '30' }])
   })
@@ -418,7 +418,7 @@ describe('Ohne Netz begonnen (P8)', () => {
     const x = await senden(s, abl)
     expect([s.werte.spo2, abl.liegt, x.protokolle]).toEqual(['97', null, []])
   })
-  it('Streit oder schon abgeschlossen: Der Entwurf bleibt, und jemand wird gebraucht', async () => {
+  it('Streit oder bereits abgeschlossen: Der Entwurf bleibt, und jemand wird gebraucht', async () => {
     const s = new Server(), abl = await geschlossen(s)
     s.werte = { spo2: '91' }; s.version = 1
     let x = await senden(s, abl); x = await senden(s, abl)

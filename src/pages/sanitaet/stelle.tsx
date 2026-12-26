@@ -28,9 +28,9 @@ export function Eroeffnen(p: SdProps & { id: string }) {
     return (
       <Seite titel="Stelle eröffnen" unter={dienstTitel(e.d.einsatz)} zurueck={zurueck}>
         <div className="bv-notiz">
-          <b>Zuerst Ziele und Takte</b>
+          <b>Zuerst Zielzeiten und Intervalle</b>
           <p>Die ärztliche Leitung oder die Leitung muss die Zahlen eintragen und bestätigen. Responda gibt keine vor.</p>
-          <p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} onClick={() => oeffne('ziele')}>Ziele und Takte öffnen</button></p>
+          <p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} onClick={() => oeffne('ziele')}>Zielzeiten und Intervalle öffnen</button></p>
         </div>
       </Seite>
     )
@@ -58,7 +58,7 @@ function EroeffnenForm({ id, zurueck, melden, oeffne, einsatz, standorte, fertig
   function waehle(x: Standort | null) {
     const vorher = standorte.find(y => y.id === wahl)
     const unveraendert = !plaetze.length || (!!vorher && plaetzeGleich(plaetze, alsVorlage(vorher.plaetze)))
-    if (!unveraendert && !confirm('Die Plätze hier sind schon angepasst. Durch die der neuen Vorlage ersetzen?')) return
+    if (!unveraendert && !confirm('Die Plätze wurden bereits angepasst. Durch die Plätze der neuen Vorlage ersetzen?')) return
     setWahl(x ? x.id : OHNE)
     if (!name.trim() || name === vorher?.name) setName(x ? x.name : '')
     setPlaetze(x ? alsVorlage(x.plaetze) : [])
@@ -70,7 +70,7 @@ function EroeffnenForm({ id, zurueck, melden, oeffne, einsatz, standorte, fertig
     if (!name.trim()) return nein('name', 'Bitte der Behandlungsstelle einen Namen geben.')
     const vonPb = eingabeAlsPb(von), bisPb = eingabeAlsPb(bis)
     if (!vonPb) return nein('von', 'Bitte angeben, ab wann der Dienst geht.')
-    if (!bisPb) return nein('bis', 'Bitte angeben, bis wann der Dienst geht.')
+    if (!bisPb) return nein('bis', 'Bitte das geplante Ende des Dienstes angeben.')
     setLaeuft(true)
     const r = await san<{ stelle: StelleVoll }>('POST', 'stellen', { id: kennung, einsatz_id: id, standort_id: wahl === OHNE ? '' : wahl, name, von: vonPb, bis: bisPb, plaetze: plaetzeFuerServer(plaetze) })
     setLaeuft(false)
@@ -153,7 +153,7 @@ function StelleVerwalten({ s, laden, melden }: { s: StelleVoll; laden: () => Pro
 
   async function endeSpeichern() {
     const neu = eingabeAlsPb(bis)
-    if (!neu) { setBisFehler('Bitte angeben, bis wann der Dienst geht.'); return }
+    if (!neu) { setBisFehler('Bitte das geplante Ende des Dienstes angeben.'); return }
     const r = await tun('ende', `stellen/${s.id}/ende`, { bis: neu }, 'Ende geändert.')
     if (r?.ok) { setBis(''); setBisFehler('') } else if (r?.ok === false && r.grund !== 'netz') setBisFehler(r.text)
   }

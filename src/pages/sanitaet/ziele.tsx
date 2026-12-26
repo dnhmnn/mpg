@@ -17,14 +17,14 @@ export function Ziele(p: SdProps) {
   const { d, fehler, laden } = useLaden<EinstellungenAntwort>('einstellungen')
   const u = useLaden<Uebersicht>('uebersicht')
   const f = fehler || u.fehler
-  if (!d || !u.d) return <Seite titel="Ziele und Takte" unter={orgName} zurueck={zurueck}>{f ? <Stoerung f={f} nochmal={() => { void laden(); void u.laden() }} /> : <Laedt />}</Seite>
+  if (!d || !u.d) return <Seite titel="Zielzeiten und Intervalle" unter={orgName} zurueck={zurueck}>{f ? <Stoerung f={f} nochmal={() => { void laden(); void u.laden() }} /> : <Laedt />}</Seite>
   return <ZieleFormular {...p} start={d} darf={u.d.person.darf_ziele} />
 }
 
 const WEITERE: { pfad: string; name: string; text: string }[] = [
-  { pfad: 'erst', name: 'Ersteinschätzung binnen', text: 'Nach der Aufnahme, solange noch keine Stufe gesetzt ist' },
-  { pfad: 'behandlung', name: 'In Behandlung: nachsehen alle', text: 'Solange jemand in Behandlung ist' },
-  { pfad: 'beobachtung', name: 'Beobachtung: nachsehen alle', text: 'Solange jemand zur Beobachtung da ist' },
+  { pfad: 'erst', name: 'Ersteinschätzung binnen', text: 'Nach der Aufnahme, solange keine Dringlichkeitsstufe gesetzt ist' },
+  { pfad: 'behandlung', name: 'In Behandlung: Kontrolle alle', text: 'Solange jemand in Behandlung ist' },
+  { pfad: 'beobachtung', name: 'Beobachtung: Kontrolle alle', text: 'Solange jemand zur Beobachtung da ist' },
 ]
 
 function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { start: EinstellungenAntwort; darf: boolean }) {
@@ -64,23 +64,23 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
     return <input className={`bv-eingabe${fehler?.feld === pfad ? ' fehler' : ''}`} inputMode="numeric" autoComplete="off" maxLength={4} aria-label={label} aria-invalid={fehler?.feld === pfad} disabled={!darf} value={f[pfad]} placeholder={!darf ? '–' : pfad === 'manv' ? 'Anzahl' : 'Min.'} onChange={setze(pfad)} />
   }
   const andersText = (...pfade: string[]) => {
-    const t = pfade.filter(x => anders[x]).map(x => `${pfade.length > 1 ? (x.startsWith('ziel') ? 'Ziel ' : 'Takt ') : ''}${anders[x]}`)
+    const t = pfade.filter(x => anders[x]).map(x => `${pfade.length > 1 ? (x.startsWith('ziel') ? 'Ziel ' : 'Kontrolle ') : ''}${anders[x]}`)
     return t.length ? <span className="sd-anders">Inzwischen gespeichert: {t.join(', ')}</span> : null
   }
   return (
-    <Seite titel="Ziele und Takte" unter={orgName} zurueck={zurueck}
+    <Seite titel="Zielzeiten und Intervalle" unter={orgName} zurueck={zurueck}
       reiter={<KopfMeta marken={[g ? 'Bestätigt' : 'Noch nicht bestätigt', stand.entwurf ? 'Entwurf offen' : '']} zeit={g ? `von ${g.bestaetigt_name}, ${zeitText(g.bestaetigt_am, jetzt)}` : undefined} />}
       leiste={darf ? <Leiste titel={wieGueltig ? 'Gilt gerade' : leer.length || !werte ? 'Noch unvollständig' : 'Bereit zum Bestätigen'} unter={wieGueltig ? undefined : leer.length ? `${leer.length} ${leer.length === 1 ? 'Angabe fehlt' : 'Angaben fehlen'}` : 'Gilt erst nach dem Bestätigen'} knopf="Bestätigen" onClick={() => { void speichern(true) }} laeuft={laeuft === 'gueltig'} disabled={wieGueltig || !!laeuft} /> : undefined}>
       <Hinweis oben>{darf ? 'Responda gibt keine Zahlen vor. Trage ein, was bei euch gilt, am besten mit der ärztlichen Leitung. Alle Zeiten in Minuten.' : 'Eintragen und bestätigen können die Leitung und die ärztliche Leitung. Alle Zeiten in Minuten.'}</Hinweis>
       {fehler && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
-      <Abschnitt titel="Je Stufe" />
+      <Abschnitt titel="Je Dringlichkeitsstufe" />
       <div className="bv-flaeche sd-ziele">
-        <div className="sd-ziele-kopf" aria-hidden="true"><span /><span>Wartezeit höchstens</span><span>Nachsehen alle</span></div>
+        <div className="sd-ziele-kopf" aria-hidden="true"><span /><span>Wartezeit höchstens</span><span>Kontrolle alle</span></div>
         {STUFEN.map(s => (
           <div key={s.id} className="sd-stufe">
             <b><span className="sd-farbe" style={{ background: s.farbe }} aria-hidden="true" />{s.wort}</b>
             {feld(`ziel.${s.id}`, `${s.wort}: Wartezeit höchstens, Minuten`)}
-            {feld(`takt.${s.id}`, `${s.wort}: nachsehen alle, Minuten`)}
+            {feld(`takt.${s.id}`, `${s.wort}: Kontrolle alle, Minuten`)}
             {andersText(`ziel.${s.id}`, `takt.${s.id}`)}
           </div>
         ))}
@@ -99,15 +99,15 @@ function ZieleFormular({ start, darf, orgName, zurueck, melden }: SdProps & { st
         ))}
       </div>
 
-      <Abschnitt titel="Viele zugleich" />
+      <Abschnitt titel="Hohes Patientenaufkommen" />
       <div className="bv-flaeche sd-ziele">
         <div className="sd-stufe lang">
-          <span className="sd-lang"><b>Hinweis ab so vielen Patienten</b><small>Die warten oder noch nicht eingeschätzt sind, je Behandlungsstelle</small></span>
-          {feld('manv', 'Hinweis ab so vielen Patienten')}
+          <span className="sd-lang"><b>Schwelle für den Hinweis</b><small>Wartende Patienten und offene Ersteinschätzungen je Behandlungsstelle</small></span>
+          {feld('manv', 'Schwelle für den Hinweis')}
           {andersText('manv')}
         </div>
       </div>
-      <Feld label="Was dann bei euch gilt" zusatz="optional" hinweis="Steht dann an der Tafel. Responda ruft niemanden." fehler={fehler?.feld === 'manv_text' ? fehler.text : undefined}>
+      <Feld label="Vorgehen bei hohem Patientenaufkommen" zusatz="optional" hinweis="Erscheint dann auf der Tafel. Responda alarmiert niemanden." fehler={fehler?.feld === 'manv_text' ? fehler.text : undefined}>
         <textarea className="bv-eingabe" value={f.manv_text} maxLength={LAENGEN.MANV_TEXT} disabled={!darf} onChange={setze('manv_text')} placeholder={darf ? 'z. B. Einsatzleitung verständigen, Aufnahme mit eigener Person besetzen' : ''} />
       </Feld>
       {andersText('manv_text')}

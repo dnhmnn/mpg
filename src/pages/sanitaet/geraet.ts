@@ -44,7 +44,7 @@ type Gemerkt<T> = { geholt: string; versatz: number; d: T }
 export type Gesichert = { ok: true } | { ok: false; grund: string; text: string }
 const JA: Gesichert = { ok: true }
 /** Kein Stand für diesen Patienten da oder der Schritt braucht Netz */
-const NUR_MIT_NETZ: Gesichert = { ok: false, grund: 'netz', text: 'Keine Verbindung. Das geht nur mit Netz.' }
+const NUR_MIT_NETZ: Gesichert = { ok: false, grund: 'netz', text: 'Keine Verbindung. Dafür ist Netz erforderlich.' }
 const SPEICHERT_NICHT: Gesichert = { ok: false, grund: 'speicher', text: 'Nicht gesichert: Dieses Gerät lässt das Speichern nicht zu. Bitte auf Papier notieren.' }
 
 export class Geraet {
@@ -362,7 +362,7 @@ export class Geraet {
       const f = r.d.fall as FallVoll | undefined
       if (f && e.davor && !feldStreit(e, f)) { this.aendere(e.id, x => ({ ...x, version: f.version })); return 'nochmal' }
       if (f) this.fallMerken(f)
-      this.aendere(e.id, x => ({ ...x, lage: 'braucht', text: 'Inzwischen hat jemand anderes diesen Patienten geändert.', jetzt: f ? { version: f.version, text: standAmServer(f) } : undefined }))
+      this.aendere(e.id, x => ({ ...x, lage: 'braucht', text: 'Eine andere Person hat diesen Patienten inzwischen geändert.', jetzt: f ? { version: f.version, text: standAmServer(f) } : undefined }))
       return 'spaeter'
     }
     // „Daran ändert sich nichts“: Genau das steht schon da

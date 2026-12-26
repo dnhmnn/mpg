@@ -67,7 +67,7 @@ export function AngabenFelder({ a, setze, fehler, anders = {}, ohneName, nachAlt
       {a.alter_wert !== '' && <div className="bv-flaeche" style={{ marginTop: 10 }}><SchalterZeile titel="Alter geschätzt" an={a.alter_geschaetzt} onChange={an => setze({ alter_geschaetzt: an })} /></div>}
       {neu('alter_wert', 'alter_einheit')}
       {nachAlter}
-      <Feld label="Kurze Beschwerde" zusatz={`${a.beschwerde.length} / ${LAENGEN.BESCHWERDE}`} hinweis="Steht auf der Tafel. Bitte keine Namen." fehler={fe('beschwerde')}>
+      <Feld label="Leitbeschwerde" zusatz={`${a.beschwerde.length} / ${LAENGEN.BESCHWERDE}`} hinweis="Steht auf der Tafel. Bitte keine Namen." fehler={fe('beschwerde')}>
         <input className="bv-eingabe" value={a.beschwerde} maxLength={LAENGEN.BESCHWERDE} autoComplete="off" placeholder="z. B. Schnittwunde Hand" onChange={e => setze({ beschwerde: e.target.value })} />
       </Feld>
       {neu('beschwerde')}
@@ -84,7 +84,7 @@ export function AufnahmeSeite(p: SdProps & { stelleId: string; platzId: string; 
   if (!d.zugang.arbeiten || !d.stelle.offen) {
     return (
       <Seite titel="Patient aufnehmen" unter={d.stelle.name} zurueck={zurueck}>
-        <div className="bv-notiz"><b>Hier geht das gerade nicht</b><p>{d.stelle.offen ? 'Aufnehmen kann, wer in der Dienstliste steht.' : 'Der Dienst dieser Behandlungsstelle ist zu Ende. Verlängern geht unter „Ende und Plätze“.'}</p>
+        <div className="bv-notiz"><b>Derzeit nicht möglich</b><p>{d.stelle.offen ? 'Aufnehmen kann, wer in der Dienstliste steht.' : 'Der Dienst dieser Behandlungsstelle ist zu Ende. Verlängern ist möglich unter „Ende und Plätze“.'}</p>
           <p><button type="button" className="bv-knopf" style={{ marginTop: 6 }} onClick={() => oeffne(d.stelle.offen ? 'dienst' : 'stelle', d.stelle.offen ? { id: d.einsatz.id } : { id: d.einsatz.id, s: stelleId })}>{d.stelle.offen ? 'Dienstliste' : 'Ende und Plätze'}</button></p></div>
       </Seite>
     )
@@ -151,12 +151,12 @@ function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, g, d, a
     return (
       <Seite titel="Aufgenommen" unter={d.stelle.name} zurueck={zurueck}>
         <section className="eza-auf" aria-label="Aufgenommen" role="status">
-          <div className="eza-kicker">{papier ? 'Nummer für den Papierbogen' : 'Nummer für Bändchen oder Anhänger'}</div>
+          <div className="eza-kicker">{papier ? 'Nummer für den Papierbogen' : 'Nummer für Patientenband oder Anhänger'}</div>
           <span className="sd-nummer">Nr. {fertig.nummer}</span>
           <p className="eza-auf-zeile" style={{ fontSize: 15 }}>{[werText(fertig), fertig.wort, fertig.platz || 'Wartebereich'].filter(Boolean).join(' · ')}</p>
           <div className="sd-tun">
             <button type="button" className="eza-vor" onClick={weiter}>{papier ? 'Nächster Bogen' : 'Nächsten aufnehmen'}</button>
-            {papier && <button type="button" className="eza-klein" onClick={() => oeffne('beenden', { f: fertig.id })}>Schon beendet</button>}
+            {papier && <button type="button" className="eza-klein" onClick={() => oeffne('beenden', { f: fertig.id })}>Bereits beendet</button>}
             <button type="button" className="eza-klein" onClick={() => ersetze('fall', { f: fertig.id })}>Patient öffnen</button>
             <button type="button" className="eza-klein" onClick={zurueck}>Fertig</button>
           </div>
@@ -166,42 +166,42 @@ function Aufnahme({ stelleId, platzId, melden, zurueck, ersetze, oeffne, g, d, a
   }
   const hinweis = aehnlich.length > 0 && (
     <div className="sd-aehnlich" role="status">
-      Schon da? Bitte vergleichen:
+      Mögliche Doppelaufnahme, bitte vergleichen:
       <ul>{aehnlich.map(x => <li key={x.id}><button type="button" className="sd-verweis" onClick={() => oeffne('fall', { f: x.id })}>{aehnlichText(x)}</button></li>)}</ul>
     </div>
   )
   return (
     <Seite titel={papier ? 'Vom Papier übertragen' : 'Patient aufnehmen'} unter={d.stelle.name} zurueck={zurueck}
-      leiste={<Leiste titel={tafelInitialen(a) || a.kennzeichen.trim() || 'Neuer Patient'} unter={papier ? 'Danach: beenden oder Protokoll' : platz ? undefined : 'Wartebereich'} knopf="Aufnehmen" onClick={() => { void anlegen(false) }} laeuft={laeuft === 'alles'} laeuftText="Nimmt auf…" disabled={!!laeuft} />}>
+      leiste={<Leiste titel={tafelInitialen(a) || a.kennzeichen.trim() || 'Neuer Patient'} unter={papier ? 'Danach: beenden oder Protokoll' : platz ? undefined : 'Wartebereich'} knopf="Aufnehmen" onClick={() => { void anlegen(false) }} laeuft={laeuft === 'alles'} laeuftText="Wird aufgenommen…" disabled={!!laeuft} />}>
       <TafelAlt d={d} alt={alt} g={g} />
-      {viele && <p className="sd-band" role="status"><b>Viele zugleich.</b> {d.tafel.viele.text}</p>}
-      {papier && <Hinweis oben>Ein Bogen nach dem anderen, mit den Uhrzeiten vom Papier. Das geht 24 Stunden lang. Danach das Protokoll am Patienten schreiben.</Hinweis>}
+      {viele && <p className="sd-band" role="status"><b>Hohes Patientenaufkommen.</b> {d.tafel.viele.text}</p>}
+      {papier && <Hinweis oben>Ein Bogen nach dem anderen, mit den Uhrzeiten vom Papier. Möglich bis 24 Stunden danach. Anschließend das Protokoll am Patienten schreiben.</Hinweis>}
       {!papier && <section className="eza-auf" aria-label="Nur Nummer">
-        <div className="eza-kicker">Keine Hand frei?</div>
-        <p className="eza-auf-zeile" style={{ marginTop: 8 }}>{alt ? 'Ohne Angaben aufnehmen. Die Nummer kommt, sobald wieder Netz da ist.' : 'Nur die Nummer vergeben. Alles andere geht später am Patienten.'}</p>
-        <div className="eza-auf-tun" style={{ marginTop: 14 }}><button type="button" className="eza-vor" disabled={!!laeuft} onClick={() => { void anlegen(true) }}>{laeuft === 'nur' ? 'Nimmt auf…' : alt ? 'Ohne Angaben' : 'Nur Nummer'}</button></div>
+        <div className="eza-kicker">Schnellaufnahme</div>
+        <p className="eza-auf-zeile" style={{ marginTop: 8 }}>{alt ? 'Ohne Angaben aufnehmen. Die Nummer folgt, sobald wieder Netz verfügbar ist.' : 'Es wird nur die Nummer vergeben. Alle Angaben lassen sich später ergänzen.'}</p>
+        <div className="eza-auf-tun" style={{ marginTop: 14 }}><button type="button" className="eza-vor" disabled={!!laeuft} onClick={() => { void anlegen(true) }}>{laeuft === 'nur' ? 'Wird aufgenommen…' : alt ? 'Ohne Angaben' : 'Nur Nummer'}</button></div>
       </section>}
 
-      <Abschnitt titel="Patient" rechts="alles freiwillig" />
-      <Feld label="Kennzeichen" zusatz="Bändchen, Anhänger" erst fehler={fehler?.feld === 'kennzeichen' ? fehler.text : undefined}>
+      <Abschnitt titel="Patient" rechts="alle Angaben freiwillig" />
+      <Feld label="Kennzeichen" zusatz="Patientenband, Anhänger" erst fehler={fehler?.feld === 'kennzeichen' ? fehler.text : undefined}>
         <input className="bv-eingabe" value={a.kennzeichen} maxLength={LAENGEN.KENNZEICHEN} autoComplete="off" autoCapitalize="characters" onChange={e => setze({ kennzeichen: e.target.value })} />
       </Feld>
       {kurz ? hinweis : <AngabenFelder a={a} setze={setze} fehler={fehler} nachAlter={hinweis} />}
-      {!kurz && <Feld label="Angekommen um" zusatz={papier ? 'vom Papier, Pflicht' : 'leer: jetzt'} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
+      {!kurz && <Feld label="Ankunft um" zusatz={papier ? 'vom Papier, Pflicht' : 'leer: jetzt'} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
       {papier && gestern && <Hinweis>Gemeint ist {gestern} Uhr.</Hinweis>}
 
       {!kurz && <>
-        <Abschnitt titel="Stufe" rechts={stufe ? undefined : papier ? 'wie auf dem Papier' : 'noch nicht gewählt'} />
+        <Abschnitt titel="Ersteinschätzung" rechts={stufe ? undefined : papier ? 'laut Papierbogen' : 'Dringlichkeitsstufe offen'} />
         <StufenWahl wert={stufe} onChange={s => { setStufe(s); setFehler(null) }} abwaehlbar />
-        <Hinweis>Ohne Stufe steht der Patient als „Noch nicht eingeschätzt“ oben im Wartebereich.</Hinweis>
+        <Hinweis>Ohne Dringlichkeitsstufe steht der Patient als „Ersteinschätzung offen“ oben im Wartebereich.</Hinweis>
       </>}
-      {kurz && <button type="button" className="bv-aufklapp" onClick={() => setMehr(true)}>Weitere Angaben und Stufe</button>}
+      {kurz && <button type="button" className="bv-aufklapp" onClick={() => setMehr(true)}>Weitere Angaben und Dringlichkeitsstufe</button>}
 
       {!papier && <>
         <Abschnitt titel="Platz" />
         {fehler?.feld === 'platz' && <p className="bv-fehltext" role="alert">{fehler.text}</p>}
         <PlatzWahl t={d.tafel} wert={platz} onChange={x => { setPlatz(x); setFehler(null) }} ohne="Wartebereich" />
-        {alt && <Hinweis>Ohne Netz kann ein Platz inzwischen belegt sein. Dann kommt der Patient in den Wartebereich.</Hinweis>}
+        {alt && <Hinweis>Ohne Netz kann ein Platz inzwischen belegt sein. Der Patient wird dann dem Wartebereich zugeordnet.</Hinweis>}
       </>}
     </Seite>
   )
@@ -217,14 +217,14 @@ function OhneNummer({ g, kennung, d, zurueck, ersetze, oeffne, weiter, papier }:
   return (
     <Seite titel="Aufgenommen" unter={d.stelle.name} zurueck={los(zurueck)}>
       <section className="eza-auf" aria-label="Aufgenommen" role="status">
-        <div className="eza-kicker">{nummer ? (papier ? 'Nummer für den Papierbogen' : 'Nummer für Bändchen oder Anhänger') : 'Auf dem Gerät gesichert, noch ohne Nummer'}</div>
+        <div className="eza-kicker">{nummer ? (papier ? 'Nummer für den Papierbogen' : 'Nummer für Patientenband oder Anhänger') : 'Auf dem Gerät gesichert, noch ohne Nummer'}</div>
         <span className="sd-nummer">{nummer ? `Nr. ${nummer}` : um}</span>
         <p className="eza-auf-zeile" style={{ fontSize: 15 }}>{f ? [werText(f), f.wort, f.platz || 'Wartebereich'].filter(Boolean).join(' · ') : ''}</p>
-        {!nummer && !papier && <p className="eza-auf-zeile">Bitte {um}{f && (f.kennzeichen || werText(f)) ? '' : ' und ein Merkmal'} aufs Bändchen schreiben. Die Nummer kommt, sobald wieder Netz da ist, und steht dann hier und auf der Tafel.</p>}
+        {!nummer && !papier && <p className="eza-auf-zeile">Bitte {um}{f && (f.kennzeichen || werText(f)) ? '' : ' und ein Merkmal'} auf das Patientenband schreiben. Die Nummer folgt, sobald wieder Netz verfügbar ist, und steht dann hier und auf der Tafel.</p>}
         {e?.text && <p className="eza-auf-zeile">{e.text}</p>}
         <div className="sd-tun">
           <button type="button" className="eza-vor" onClick={los(weiter)}>{papier ? 'Nächster Bogen' : 'Nächsten aufnehmen'}</button>
-          {papier && <button type="button" className="eza-klein" onClick={los(() => oeffne('beenden', { f: kennung }))}>Schon beendet</button>}
+          {papier && <button type="button" className="eza-klein" onClick={los(() => oeffne('beenden', { f: kennung }))}>Bereits beendet</button>}
           <button type="button" className="eza-klein" onClick={los(() => ersetze('fall', { f: kennung }))}>Patient öffnen</button>
           <button type="button" className="eza-klein" onClick={los(zurueck)}>Fertig</button>
         </div>

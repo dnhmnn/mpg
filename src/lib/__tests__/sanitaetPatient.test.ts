@@ -43,7 +43,7 @@ describe('Wer ist es', () => {
   it('vorgelesen steht die Stufe als Wort dabei, auch wenn keine gesetzt ist', () => {
     const t = tafel([fall({ nummer: 1 }), fall({ nummer: 2, stufe: 'gelb', eingeschaetzt_am: pb(JETZT - 5 * MINUTE) })])
     const [a, b] = P.wartende(t)
-    expect(P.vorlesen(a)).toContain('Noch nicht eingeschätzt')
+    expect(P.vorlesen(a)).toContain('Ersteinschätzung offen')
     expect(P.vorlesen(b)).toContain('Dringend')
     expect(P.vorlesen(b)).toContain('wartet 30 min')
   })
@@ -117,7 +117,7 @@ describe('Aufnehmen', () => {
     expect(P.aehnlichFragen(a({ alter_wert: '17' }))).toBe(false)
     expect(P.aehnlichFragen(a({ kennzeichen: 'A 12' }))).toBe(true)
     expect(P.aehnlichFragen(a({ name: 'Muster' }))).toBe(true)
-    expect(P.aehnlichText({ id: 'x', nummer: 13, kurz: 'L. M.', alter: '17 J.', um: '15:12', gleichesKennzeichen: true, draussen: false })).toBe('Nr. 13 · L. M., 17 J., da seit 15:12, gleiches Kennzeichen')
+    expect(P.aehnlichText({ id: 'x', nummer: 13, kurz: 'L. M.', alter: '17 J.', um: '15:12', gleichesKennzeichen: true, draussen: false })).toBe('Nr. 13 · L. M., 17 J., Ankunft 15:12, gleiches Kennzeichen')
   })
   it('Fehler landen an ihrem Feld', () => {
     expect(P.feldZuGrund('alter_einheit')).toBe('alter')
@@ -153,16 +153,16 @@ describe('Angaben ändern', () => {
   })
 })
 
-describe('Nachsehen und Einschätzen', () => {
+describe('Kontrolle und Einschätzen', () => {
   it('ohne Stufe wird zuerst eingeschätzt, nicht „unverändert“', () => {
     const s = P.sichtung(voll(fall()), [], LENA, JETZT)
-    expect(s).toMatchObject({ titel: 'Noch nicht eingeschätzt', nachgesehen: false, faellig: true, kicker: 'Jetzt fällig' })
+    expect(s).toMatchObject({ titel: 'Ersteinschätzung offen', nachgesehen: false, faellig: true, kicker: 'Jetzt fällig' })
   })
   it('sagt, wer wann zuletzt da war', () => {
     const am = JETZT - 3 * MINUTE
     const f = fall({ stufe: 'gelb', eingeschaetzt_am: pb(am), letzte_sichtung_am: pb(am), letzte_sichtung_von: LENA })
     const s = P.sichtung(voll(f), [VL('einschaetzung', am)], LENA, JETZT)
-    expect(s.titel).toContain('Zuletzt gesehen')
+    expect(s.titel).toContain('Letzte Kontrolle')
     expect(s.titel).toContain('von Lena Berger')
     expect(s).toMatchObject({ faellig: false, nachgesehen: true })
   })
@@ -225,14 +225,14 @@ describe('Bildschirm', () => {
   })
 })
 
-describe('Notfall draußen', () => {
+describe('Außeneinsatz', () => {
   const um = (h: number, m: number) => pb(B(T, h, m))
   const DANA = { id: id('dana'), name: 'Dana Beispiel' }, EMIL = { id: id('emil'), name: 'Emil Beispiel' }
   const weg = (x: Partial<SanFall> = {}) => fall({ nummer: 12, stand: 'draussen', erfasst_am: um(14, 30), los_am: um(14, 30), ort: 'Bühne 2', trupp: [DANA, EMIL], ...x })
   it('auf der Tafel in Worten, vorgelesen mit Ort', () => {
     const t = tafel([weg(), weg({ nummer: 13, patient_am: um(14, 35), unterwegs_am: um(14, 45), halt_platz_id: id('l1') }), fall({ nummer: 14 })])
-    expect(t.draussen.map(z => [z.nummer, P.wegText(z.weg!)])).toEqual([[13, 'Kommt, unterwegs seit\u00a014:45'], [12, 'Trupp geht hin, seit\u00a014:30']])
-    expect(P.vorlesen(t.draussen[0])).toContain('Kommt, unterwegs seit\u00a014:45, Bühne 2')
+    expect(t.draussen.map(z => [z.nummer, P.wegText(z.weg!)])).toEqual([[13, 'Transport seit\u00a014:45'], [12, 'Trupp ausgerückt, seit\u00a014:30']])
+    expect(P.vorlesen(t.draussen[0])).toContain('Transport seit\u00a014:45, Bühne 2')
     expect(P.wartende(t).map(z => z.nummer)).toEqual([14])
     expect(P.bereichText(t.bereiche[0])).toBe('1 frei, 1 freigehalten, 1 gesperrt')
     // Belegen geht trotzdem; dabei steht, für wen freigehalten ist
@@ -241,21 +241,21 @@ describe('Notfall draußen', () => {
   it('der nächste Tipp und die vier Zeiten', () => {
     const s = (x: Partial<SanFall>) => P.naechsterSchritt(voll(weg(x)))
     expect([s({}), s({ patient_am: um(14, 35) }), s({ unterwegs_am: um(14, 45) }), P.naechsterSchritt(voll(weg({ stand: 'wartet', angekommen_am: um(14, 50) })))]).toEqual(['patient', 'unterwegs', 'angekommen', ''])
-    expect(P.wegZeilen(voll(weg({ patient_am: um(14, 35) }))).map(x => [x.name, x.um])).toEqual([['Losgegangen', '14:30'], ['Beim Patienten', '14:35'], ['Unterwegs', ''], ['Angekommen', '']])
+    expect(P.wegZeilen(voll(weg({ patient_am: um(14, 35) }))).map(x => [x.name, x.um])).toEqual([['Ausgerückt', '14:30'], ['Beim Patienten', '14:35'], ['Unterwegs', ''], ['Eingetroffen', '']])
   })
   it('Verlauf ohne Lücke, das Neueste oben, in Abschnitten', () => {
     const f = voll(weg({ stand: 'beendet', patient_am: um(14, 35), unterwegs_am: um(14, 45), angekommen_am: um(14, 50), beendet_am: um(14, 58), verbleib: 'rettungsdienst' }))
-    const v = [VL('beginn_draussen', B(T, 14, 30), { nach: 'Losgegangen', text: 'Bühne 2' }), VL('weg', B(T, 14, 35), { nach: 'Beim Patienten' }), VL('weg', B(T, 14, 45), { nach: 'Unterwegs' }), VL('freihalten', B(T, 14, 46), { nach: 'Liege 1' }),
+    const v = [VL('beginn_draussen', B(T, 14, 30), { nach: 'Ausgerückt', text: 'Bühne 2' }), VL('weg', B(T, 14, 35), { nach: 'Beim Patienten' }), VL('weg', B(T, 14, 45), { nach: 'Unterwegs' }), VL('freihalten', B(T, 14, 46), { nach: 'Liege 1' }),
       VL('angekommen', B(T, 14, 50), { nach: 'Liege 1' }), VL('notiz', B(T, 14, 52), { text: 'ruhig' }), VL('beendet', B(T, 14, 58), { nach: 'An den Rettungsdienst übergeben' })]
     expect(P.verlaufGruppen(f, v).map(g => [g.titel, g.zeilen.map(P.fallVerlaufText)])).toEqual([
-      ['Übergabe', ['Beendet: An den Rettungsdienst übergeben']], ['In der Behandlungsstelle', ['ruhig', 'Angekommen, Liege 1']],
-      ['Draußen', ['Liege 1 freigehalten', 'Unterwegs', 'Beim Patienten', 'Notfall draußen, Bühne 2, Trupp losgegangen']],
+      ['Übergabe', ['Beendet: An den Rettungsdienst übergeben']], ['In der Behandlungsstelle', ['ruhig', 'Eingetroffen, Liege 1']],
+      ['Außeneinsatz', ['Liege 1 freigehalten', 'Unterwegs', 'Beim Patienten', 'Außeneinsatz, Bühne 2, Trupp ausgerückt']],
     ])
     expect(P.verlaufGruppen(voll(fall()), [VL('aufnahme', JETZT)]).map(g => g.titel)).toEqual([''])
   })
   it('was sonst im Verlauf stehen kann', () => {
     expect([VL('zeit_berichtigt', JETZT, { text: 'Beim Patienten', von: '14:35', nach: '14:33' }), VL('freihalten', JETZT, { von: 'Liege 1', nach: '' }), VL('stelle_gewechselt', JETZT, { von: 'UHS Marktplatz', nach: 'UHS Festwiese' }), VL('beginn_draussen', JETZT, { nach: 'Beim Patienten' })].map(P.fallVerlaufText))
-      .toEqual(['Zeit berichtigt, Beim Patienten: 14:35 → 14:33', 'Liege 1 nicht mehr freigehalten', 'Kommt in eine andere Behandlungsstelle: UHS Marktplatz → UHS Festwiese', 'Notfall draußen, Trupp schon beim Patienten'])
+      .toEqual(['Zeit berichtigt, Beim Patienten: 14:35 → 14:33', 'Liege 1 nicht mehr freigehalten', 'Andere Behandlungsstelle: UHS Marktplatz → UHS Festwiese', 'Außeneinsatz, Trupp bereits beim Patienten'])
   })
   it('Ankommen ist kein Stand zum Auswählen; Orte aus dem Textfeld, einer je Zeile', () => {
     expect(P.STAND_WAHL.map(s => s.id)).not.toContain('draussen')

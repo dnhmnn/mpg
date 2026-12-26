@@ -44,14 +44,14 @@ export function DienstVorschlag({ d, user, oeffne, z }: Pick<EzProps, 'd' | 'use
   }
   const tag = tagTeile(zeitMs(z.von))
   return (
-    <section className="eza-auf" aria-label="Aus der Dienstliste" style={{ marginBottom: 18 }}>
-      <div className="eza-kicker">Aus der Dienstliste{tag && ` · ${tag.kurz}`}</div>
+    <section className="eza-auf" aria-label="Einsatzzeit laut Dienstliste" style={{ marginBottom: 18 }}>
+      <div className="eza-kicker">Einsatzzeit laut Dienstliste{tag && ` · ${tag.kurz}`}</div>
       <h2 className="eza-auf-titel">{z.stichwort || 'Sanitätsdienst'}</h2>
       <p className="nb-zeit">{uhrBis(z.von, z.bis)}</p>
-      <p className="eza-auf-zeile">{stundenText((zeitMs(z.bis) ?? 0) - (zeitMs(z.von) ?? 0))} im Sanitätsdienst{werte ? `, als ${funktionName(funktion)}` : ''}. Warst du so lange da?</p>
+      <p className="eza-auf-zeile">{stundenText((zeitMs(z.bis) ?? 0) - (zeitMs(z.von) ?? 0))} Sanitätsdienst{werte ? `, Funktion ${funktionName(funktion)}` : ''}. Bitte prüfe deine Einsatzzeit.</p>
       <div className="eza-auf-tun">
         {werte ? <>
-          <button type="button" className="eza-vor" disabled={d.busy} onClick={stimmt}>{d.busy ? 'Wird eingetragen…' : 'Stimmt so'}</button>
+          <button type="button" className="eza-vor" disabled={d.busy} onClick={stimmt}>{d.busy ? 'Wird eingetragen…' : 'Zeit übernehmen'}</button>
           <button type="button" className="eza-leise" onClick={formular}>Ändern</button>
         </> : <button type="button" className="eza-vor" onClick={formular}>Eintragen</button>}
       </div>
@@ -88,13 +88,13 @@ export function SanitaetTeil({ n, einsatzId, geheZu }: { n: Nachbereitung; einsa
         {n.stellen.map(s => (
           <BuendelZeile key={s.id} vorn={<ZeilenIcon><Sym n="stelle" /></ZeilenIcon>} titel={s.name} unter={`${s.status === 'beendet' ? uhrBis(s.von, s.bis) : 'läuft noch'}, ${patientenText(s.patienten)}`} wert="Dienst" onClick={weg('dienst')} />
         ))}
-        {n.fertig && <BuendelZeile vorn={<ZeilenIcon><Sym n="liste" /></ZeilenIcon>} titel="Auswertung" unter={offen ? `ohne Namen, ${offen === 1 ? 'ein Protokoll' : `${offen} Protokolle`} noch offen` : 'ohne Namen'} wert="Ansehen" onClick={weg('auswertung')} />}
+        {n.fertig && <BuendelZeile vorn={<ZeilenIcon><Sym n="liste" /></ZeilenIcon>} titel="Auswertung" unter={offen ? `anonym, ${offen === 1 ? '1 Protokoll' : `${offen} Protokolle`} noch offen` : 'anonym'} wert="Ansehen" onClick={weg('auswertung')} />}
       </Buendel>
     </>
   )
 }
 
-const zeitVon = (d: Dienstzeit) => `${uhrBis(d.von, d.bis)}${d.frueher ? ', ausgetragen' : ''}`
+const zeitVon = (d: Dienstzeit) => `${uhrBis(d.von, d.bis)}${d.frueher ? ', vorzeitig ausgetragen' : ''}`
 
 /** Führung: Einsatzzeiten eines Sanitätsdienstes prüfen, daneben die Dienstliste (?seite=zeiten&id=…) */
 export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
@@ -141,10 +141,10 @@ export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
                   <div className="bv-notiz"><b>{a.fertig ? 'Alles geprüft' : 'Noch keine Zeiten'}</b><p>{a.fertig ? `${a.fertig === 1 ? 'Eine Einsatzzeit ist' : `${a.fertig} Einsatzzeiten sind`} geprüft. ${fehltText(a.fehlt.length)}.` : 'Sobald sich jemand einträgt, steht die Zeit hier zum Prüfen.'}</p></div>
                 )}
                 {a.gleich.length > 0 && <>
-                  <AbKopf titel="Wie in der Dienstliste" zahl={a.gleich.length} erst />
-                  <Gruppe label="Wie in der Dienstliste">
+                  <AbKopf titel="Übereinstimmend" zahl={a.gleich.length} erst />
+                  <Gruppe label="Übereinstimmend">
                     {a.gleich.map(({ e, d: x }) => (
-                      <PersonEintrag key={e.id} ton="offen" name={e.user_name || x.name || 'Ohne Namen'} unter={`${uhrBis(e.von, e.bis)}${x.frueher ? ', ausgetragen' : ''}`} marke={e.user_id === d.uid ? 'Du' : undefined}
+                      <PersonEintrag key={e.id} ton="offen" name={e.user_name || x.name || 'Ohne Namen'} unter={`${uhrBis(e.von, e.bis)}${x.frueher ? ', vorzeitig ausgetragen' : ''}`} marke={e.user_id === d.uid ? 'Du' : undefined}
                         notiz={e.bemerkung ? `„${e.bemerkung}“` : undefined} label={`${e.user_name || x.name}, ${uhrBis(e.von, e.bis)}, öffnen zum Prüfen`} onClick={zum(e)} />
                     ))}
                   </Gruppe>
@@ -152,8 +152,8 @@ export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
                   {fuerAlle.length < a.gleich.length && <p className="eza-fuss" style={{ marginTop: 12 }}>Deine eigene Zeit bestätigst du einzeln, sie wird als „selbst bestätigt“ vermerkt.</p>}
                 </>}
                 {a.anders.length > 0 && <>
-                  <AbKopf titel="Weicht ab" zahl={a.anders.length} erst={!a.gleich.length} />
-                  <Gruppe label="Weicht ab">
+                  <AbKopf titel="Abweichend" zahl={a.anders.length} erst={!a.gleich.length} />
+                  <Gruppe label="Abweichend">
                     {a.anders.map(({ e, d: x }) => (
                       <PersonEintrag key={e.id} ton="offen" name={e.user_name || x?.name || 'Ohne Namen'} unter={<>{uhrBis(e.von, e.bis)}<br />{x ? `Dienstliste: ${zeitVon(x)}` : 'nicht in der Dienstliste'}</>} notiz={e.bemerkung ? `„${e.bemerkung}“` : undefined}
                         knopf={<button type="button" className="eza-klein" onClick={zum(e)} aria-label={`Zeit von ${e.user_name || 'Unbekannt'} prüfen`}>Prüfen</button>} onClick={zum(e)} />
@@ -161,11 +161,11 @@ export function ZeitenSeite(p: EzProps & { einsatz: Einsatz }) {
                   </Gruppe>
                 </>}
                 {a.fehlt.length > 0 && <>
-                  <AbKopf titel="Noch nicht eingetragen" zahl={a.fehlt.length} />
-                  <Gruppe label="Noch nicht eingetragen">{a.fehlt.map(x => <PersonEintrag key={x.user_id} ton="still" name={x.name || 'Ohne Namen'} unter={`Dienstliste: ${zeitVon(x)}`} />)}</Gruppe>
+                  <AbKopf titel="Ausstehend" zahl={a.fehlt.length} />
+                  <Gruppe label="Ausstehend">{a.fehlt.map(x => <PersonEintrag key={x.user_id} ton="still" name={x.name || 'Ohne Namen'} unter={`Dienstliste: ${zeitVon(x)}`} />)}</Gruppe>
                 </>}
                 {(a.gleich.length > 0 || a.anders.length > 0) && a.fertig > 0 && <p className="eza-fuss">{a.fertig === 1 ? 'Eine Zeit ist' : `${a.fertig} Zeiten sind`} schon geprüft, sie stehen im Einsatz unter Anwesenheit.</p>}
-                <p className="eza-fuss">Als gleich gilt ein Unterschied bis {GLEICH_MIN} Minuten. Niemand wird von selbst eingetragen: Die Dienstliste regelt den Zugang zu den Patienten, die Zeit gibt jeder selbst an.</p>
+                <p className="eza-fuss">Als übereinstimmend gilt eine Abweichung bis {GLEICH_MIN} Minuten. Einsatzzeiten werden nicht automatisch eingetragen: Die Dienstliste regelt den Zugang zu Patientendaten, die Einsatzzeit gibt jede Person selbst an.</p>
               </>
             )}
     </Seite>

@@ -34,9 +34,9 @@ describe('Beginnen', () => {
     const { fall: f, verlauf } = begonnen({}, U('21:14'), [fall({ nummer: 11, stelle_id: WIESE })])
     expect(f).toMatchObject({ nummer: 12, stand: 'draussen', stufe: '', platz_id: '', los_am: P('21:14'), ort: '', trupp: [] })
     expect(f.patient_am).toBeUndefined()
-    expect(verlauf).toMatchObject({ art: 'beginn_draussen', nach: 'Losgegangen', person_name: 'Dana Beispiel' })
+    expect(verlauf).toMatchObject({ art: 'beginn_draussen', nach: 'Ausgerückt', person_name: 'Dana Beispiel' })
   })
-  it('schon beim Patienten: Losgegangen bleibt offen', () => {
+  it('schon beim Patienten: Ausgerückt bleibt offen', () => {
     const { fall: f, verlauf } = begonnen({ draussen: 'patient' })
     expect([f.los_am, f.patient_am, verlauf.nach]).toEqual([undefined, P('21:14'), 'Beim Patienten'])
   })
@@ -69,7 +69,7 @@ describe('Zeiten auf dem Weg', () => {
     expect(grund(S.zeitMelden(f, { zeit: 'patient' }, EMIL, U('21:19')))).toBe('gleich')
     const r = gut(S.zeitMelden(f, { zeit: 'patient', am: P('21:20') }, EMIL, U('21:40')))
     expect(r.fall).toEqual({})
-    expect(r.verlauf).toMatchObject({ nachgetragen: true, text: 'Es gilt 21:18 Uhr, das stand schon da.' })
+    expect(r.verlauf).toMatchObject({ nachgetragen: true, text: 'Es gilt die bereits eingetragene Zeit: 21:18 Uhr.' })
   })
   it('spät übertragen füllt der Tipp eine leere Zeit auch nach der Ankunft, ohne den Stand zu ändern, und nie außer der Reihe', () => {
     const f = fall({ stand: 'behandlung', angekommen_am: P('21:33'), unterwegs_am: P('21:27') })
@@ -91,7 +91,7 @@ describe('Zeiten auf dem Weg', () => {
   })
 })
 
-describe('Angekommen', () => {
+describe('Eingetroffen', () => {
   it('belegter Platz: nein; freigehalten für jemand anderen: ja, es ist nur ein Vermerk', () => {
     const f = fall(), liegt = fall({ stand: 'behandlung', platz_id: L4, nummer: 3 }), andere = fall({ nummer: 13, halt_platz_id: L3 })
     expect(grund(S.angekommen(f, { platz_id: L4 }, PLAETZE, [f, liegt], DANA, U('21:33')))).toBe('platz_belegt')
@@ -106,7 +106,7 @@ describe('Angekommen', () => {
     f = drauf(f, S.verlegen(f, L4, PLAETZE, [f], ANNA, U('21:51')))
     expect(f).toMatchObject({ platz_id: L4, halt_platz_id: '' })
   })
-  it('zweimal gemeldet: einmal gezählt; draußen beendet: kein Zurück auf „da“', () => {
+  it('zweimal gemeldet: einmal gezählt; im Außeneinsatz beendet: kein Zurück auf „da“', () => {
     const da = fall({ stand: 'wartet', angekommen_am: P('21:33') }), fort = fall({ stand: 'beendet', beendet_am: P('21:30'), verbleib: 'rettungsdienst' })
     expect(grund(S.angekommen(da, {}, PLAETZE, [da], ANNA, U('21:34')))).toBe('gleich')
     expect(gut(S.angekommen(da, { am: P('21:34') }, PLAETZE, [da], ANNA, U('21:50'))).fall).toEqual({})
@@ -115,7 +115,7 @@ describe('Angekommen', () => {
   })
 })
 
-describe('Draußen wartet niemand und nichts wird angemahnt', () => {
+describe('Außeneinsatz wartet niemand und nichts wird angemahnt', () => {
   it('Wartezeit und Erinnerungen beginnen mit der Ankunft', () => {
     const f = fall({ stufe: 'orange', eingeschaetzt_am: P('21:20'), letzte_sichtung_am: P('21:20') })
     for (const min of [0, 60, 600]) {
@@ -129,15 +129,15 @@ describe('Draußen wartet niemand und nichts wird angemahnt', () => {
     // Danach zählt wieder die letzte Sichtung
     expect(S.erinnerung(drauf(da, S.nachgesehen(da, {}, ANNA, U('21:45'))), W, U('21:46'))?.bezug).toBe(U('21:45'))
   })
-  it('noch nicht eingeschätzt angekommen: die Frist läuft ab der Ankunft', () => {
+  it('Ersteinschätzung offen angekommen: die Frist läuft ab der Ankunft', () => {
     const da = fall({ stand: 'wartet', angekommen_am: P('21:33') })
     expect(S.erinnerung(da, W, U('21:41'))).toMatchObject({ art: 'ersteinschaetzung', bezug: U('21:33'), istFaellig: false })
     expect(S.erinnerung(da, W, U('21:42'))?.istFaellig).toBe(true)
   })
-  it('„Viele zugleich“ zählt nur, wer hier ist', () => {
+  it('„Hohes Patientenaufkommen“ zählt nur, wer hier ist', () => {
     expect(S.vieleZugleich([fall(), fall(), fall(), fall()], W)).toMatchObject({ ueber: false, wartend: 0, offen: 0 })
   })
-  it('einschätzen geht draußen, nachsehen erst danach; die Stufe setzt immer ein Mensch', () => {
+  it('einschätzen geht im Außeneinsatz, nachsehen erst danach; die Stufe setzt immer ein Mensch', () => {
     const f = fall()
     expect(grund(S.nachgesehen(f, {}, DANA, U('21:19')))).toBe('erst_einschaetzen')
     const e = drauf(f, S.einschaetzen(f, { stufe: 'orange' }, DANA, U('21:20')))
@@ -179,9 +179,9 @@ describe('Zeiten berichtigen', () => {
     expect(grund(b(fall(), 'los', ''))).toBe('zeit_beginn')
     expect(grund(b(fall(), 'unterwegs', ''))).toBe('gleich')
   })
-  it('„Angekommen“ aus Versehen: wieder draußen, aber nicht, wenn hier schon behandelt wird', () => {
+  it('„Eingetroffen“ aus Versehen: wieder im Außeneinsatz, aber nicht, wenn hier schon behandelt wird', () => {
     const da = { ...f(), stand: 'wartet' as const, angekommen_am: P('21:33'), platz_id: L4 }
-    expect(gut(b(da, 'angekommen', '', U('21:34')))).toMatchObject({ fall: { stand: 'draussen', angekommen_am: '', platz_id: '' }, verlauf: { nach: 'entfernt, noch draußen' } })
+    expect(gut(b(da, 'angekommen', '', U('21:34')))).toMatchObject({ fall: { stand: 'draussen', angekommen_am: '', platz_id: '' }, verlauf: { nach: 'entfernt, wieder im Außeneinsatz' } })
     expect(grund(b({ ...da, stand: 'behandlung', behandlung_ab: P('21:34') }, 'angekommen', '', U('21:40')))).toBe('in_behandlung')
     expect(grund(b({ ...da, stand: 'behandlung', behandlung_ab: P('21:34') }, 'angekommen', '21:36', U('21:40')))).toBe('um')
     expect(gut(b(da, 'angekommen', '21:31', U('21:40'))).fall).toEqual({ angekommen_am: P('21:31') })
@@ -210,7 +210,7 @@ describe('Ort, Trupp, Freihalten', () => {
     // Inzwischen ausgetragen: Er war dabei und bleibt stehen
     expect(gut(S.ortTruppAendern(f, { trupp: [DANA.id, EMIL.id] }, [dienst(DANA, { status: 'ausgetragen' }), dienst(EMIL)], ANNA, U('21:20'))).fall.trupp).toEqual([DANA, EMIL])
   })
-  it('freihalten: nur frei, nur für draußen, ein Platz für einen', () => {
+  it('freihalten: nur frei, nur für im Außeneinsatz, ein Platz für einen', () => {
     const f = fall(), g = fall({ nummer: 13, halt_platz_id: L3 }), liegt = fall({ stand: 'wartet', platz_id: L4, nummer: 3 })
     const h = (x: SanFall, p: string, l: SanFall[]) => S.freihalten(x, { platz_id: p }, PLAETZE, l, ANNA, U('21:22'))
     expect(gut(h(f, L4, [f, g]))).toMatchObject({ fall: { halt_platz_id: L4 }, verlauf: { art: 'freihalten', nach: 'Liege 4' } })
@@ -264,7 +264,7 @@ describe('Andere Behandlungsstelle', () => {
     const f = fall(), schon = fall({ stelle_id: WIESE, nummer: 12 }), hoch = fall({ stelle_id: WIESE, nummer: 20 })
     expect(gut(w(f, FESTWIESE, [f, schon, hoch])).fall.nummer).toBe(21)
   })
-  it('nur draußen, nur in eine offene Stelle dieses Dienstes', () => {
+  it('nur im Außeneinsatz, nur in eine offene Stelle dieses Dienstes', () => {
     expect(grund(w(fall({ stand: 'wartet' }), FESTWIESE))).toBe('nicht_draussen')
     expect(grund(w(fall({ stand: 'beendet' }), FESTWIESE))).toBe('nicht_da')
     expect(grund(w(fall(), stelle()))).toBe('gleich')
@@ -283,15 +283,15 @@ describe('Beenden, Dienstende, Austragen', () => {
     // Nie vor dem letzten Schritt des Weges
     expect(gut(S.beenden(f, { verbleib: 'entlassen', am: P('21:16') }, DANA, U('21:41'))).fall.beendet_am).toBe(P('21:18'))
   })
-  it('die Stelle endet erst, wenn niemand mehr draußen ist; so lange bleibt der Zugang', () => {
+  it('die Stelle endet erst, wenn niemand mehr im Außeneinsatz ist; so lange bleibt der Zugang', () => {
     const f = fall(), z = { leiten: true } as S.Zugang
     const r = S.stelleBeenden(stelle(), [f], z, U('23:40'))
-    expect(r.ok === false && r.fehler).toMatch(/Ein Notfall ist noch draußen/)
-    expect(S.endeHinweis(stelle(), [f, fall({ stand: 'wartet' })], U('23:40'))).toBe('Dienst überzogen: 1 Patient anwesend, 1 draußen. Verlängern oder Verbleib eintragen.')
+    expect(r.ok === false && r.fehler).toMatch(/Ein Außeneinsatz ist noch nicht beendet/)
+    expect(S.endeHinweis(stelle(), [f, fall({ stand: 'wartet' })], U('23:40'))).toBe('Dienst überzogen: 1 Patient anwesend, 1 im Außeneinsatz. Verlängern oder Verbleib eintragen.')
     expect(S.stelleOffen(stelle(), [f], U('23:30') + 5 * STUNDE)).toBe(true)
     expect(S.stelleOffen(stelle(), [], U('23:30') + 5 * STUNDE)).toBe(false)
   })
-  it('wer mit einem Trupp draußen ist, trägt sich nicht aus', () => {
+  it('wer mit einem Trupp im Außeneinsatz ist, trägt sich nicht aus', () => {
     const p = S.personAus({ id: DANA.id, organization_id: ORG, role: 'sanitaeter', permissions: { dashboard: true } }, U('21:20'))
     const aus = (faelle: SanFall[]) => S.austragen({ eintrag: DIENST[0], art: 'normal', liste: DIENST, faelle, stelleOffen: true, person: p, zugang: { leiten: false } as S.Zugang, jetzt: U('21:20') })
     const r = aus([fall({ trupp: JSON.stringify([DANA]) })])
@@ -302,7 +302,7 @@ describe('Beenden, Dienstende, Austragen', () => {
 
 describe('Ins Protokoll', () => {
   const f = fall({ los_am: P('21:14'), patient_am: P('21:18'), unterwegs_am: P('21:27'), angekommen_am: P('21:33'), stand: 'beendet', beendet_am: P('22:06'), verbleib: 'rettungsdienst', ort: 'Bühne 2', ort_genau: 'links', trupp: JSON.stringify([DANA, EMIL]) })
-  it('vier Zeiten stehen schon da; „Angekommen“ hat dort kein Feld', () => {
+  it('vier Zeiten stehen schon da; „Eingetroffen“ hat dort kein Feld', () => {
     expect(S.vorbelegungAus(f, { nummer: 'S 1' })).toEqual({ einsatz_nr: 'S 1', einsatz_datum: T, zeit_uebernahme: '21:14', zeit_ankunft_patient: '21:18', zeit_abfahrt: '21:27', zeit_uebergabe: '22:06' })
   })
   it('fehlt „Beim Patienten“, steht dort nichts Falsches; ohne Rettungsdienst keine Übergabe', () => {
@@ -346,7 +346,7 @@ describe('Tafel und Gerät', () => {
     expect(S.tafel(stelle(), wieder, W, U('21:30')).draussen).toMatchObject([{ nummer: 12, weg: { schritt: 'unterwegs', ort: 'Bühne 2', trupp: 'Dana B.' } }])
     expect(S.tafel(stelle(), wieder, W, U('21:30')).bereiche[0].gehalten).toBe(1)
   })
-  it('eine unlesbare Zeit macht aus draußen kein „da“', () => {
+  it('eine unlesbare Zeit macht aus im Außeneinsatz kein „da“', () => {
     const f = fall({ los_am: 'kaputt' })
     expect(S.vonDraussen(f)).toBe(true)
     expect(S.tafel(stelle(), [f], W, U('21:30')).draussen[0].weg).toMatchObject({ schritt: '', seit: '' })

@@ -88,11 +88,11 @@ export function faelligTexte(f: Partial<SanFall>, w: SanWerte, jetzt: number): s
   if (z.offen && z.ueberschritten) aus.push(`Ziel ${dauerText(z.ziel)}, wartet ${dauerText(z.wartet)}`)
   const e = erinnerung(f, w, jetzt)
   if (!e || !e.istFaellig) return aus
-  if (e.bezug === null) return [...aus, 'Zeit nicht lesbar, bitte nachsehen']
+  if (e.bezug === null) return [...aus, 'Zeit nicht lesbar, bitte kontrollieren']
   const her = dauerText((jetzt - e.bezug) / MINUTE)
-  if (e.art === 'ersteinschaetzung') aus.push(`Einschätzung fällig, da seit ${her}`)
-  else if (e.takt === null) aus.push(`Zuletzt gesehen vor ${her}, kein Takt hinterlegt`)
-  else aus.push(`Zuletzt gesehen vor ${her}, Takt ${dauerText(e.takt)}`)
+  if (e.art === 'ersteinschaetzung') aus.push(`Ersteinschätzung fällig, Ankunft vor ${her}`)
+  else if (e.takt === null) aus.push(`Letzte Kontrolle vor ${her}, kein Intervall hinterlegt`)
+  else aus.push(`Letzte Kontrolle vor ${her}, Intervall ${dauerText(e.takt)}`)
   return aus
 }
 

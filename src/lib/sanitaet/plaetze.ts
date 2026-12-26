@@ -93,7 +93,7 @@ export function platzPruefen(platzId: unknown, fallId: string, plaetze: Platz[],
   if (!p || !kennungOk(id)) return { ok: false, grund: 'platz_unbekannt', fehler: 'Diesen Platz gibt es an der Stelle nicht mehr.' }
   if (p.gesperrt) return { ok: false, grund: 'platz_gesperrt', fehler: `Platz ${p.name} ist gesperrt.` }
   const andere = belegtVon(id, faelle).filter(f => f.id !== fallId)
-  if (andere.length) return { ok: false, grund: 'platz_belegt', fehler: `Platz ${p.name} ist schon belegt (Nr. ${andere[0].nummer}).` }
+  if (andere.length) return { ok: false, grund: 'platz_belegt', fehler: `Platz ${p.name} ist bereits belegt (Nr. ${andere[0].nummer}).` }
   return { ok: true, setzen: { platz_id: id } }
 }
 

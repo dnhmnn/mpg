@@ -13,10 +13,10 @@ export type WegFeld = 'los_am' | 'patient_am' | 'unterwegs_am' | 'angekommen_am'
 
 /** Die Zeiten in ihrer Reihenfolge */
 export const WEG: { id: WegId; feld: WegFeld; name: string }[] = [
-  { id: 'los', feld: 'los_am', name: 'Losgegangen' },
+  { id: 'los', feld: 'los_am', name: 'Ausgerückt' },
   { id: 'patient', feld: 'patient_am', name: 'Beim Patienten' },
   { id: 'unterwegs', feld: 'unterwegs_am', name: 'Unterwegs' },
-  { id: 'angekommen', feld: 'angekommen_am', name: 'Angekommen' },
+  { id: 'angekommen', feld: 'angekommen_am', name: 'Eingetroffen' },
 ]
 
 function liste(x: unknown): unknown[] {

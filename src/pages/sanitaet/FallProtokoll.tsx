@@ -89,7 +89,7 @@ function MitGeraet({ wer }: { wer: { id: string; name: string } }) {
   const zurueck = () => { if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1); else navigate('/sanitaetsdienst') }
 
   const knopfZurueck = <button type="button" onClick={zurueck} style={KNOPF_LEISE}>Zurück</button>
-  if (fehler) return <Nachricht titel="Das ging nicht" knoepfe={knopfZurueck}><p style={ABSATZ}>{fehler}</p></Nachricht>
+  if (fehler) return <Nachricht titel="Nicht möglich" knoepfe={knopfZurueck}><p style={ABSATZ}>{fehler}</p></Nachricht>
   if (!org || !schreiber || !z || z.phase === 'laedt') return <Zwischenschirm />
   if (z.phase === 'fehler') {
     return (
@@ -103,7 +103,7 @@ function MitGeraet({ wer }: { wer: { id: string; name: string } }) {
     return (
       <Nachricht titel={z.phase === 'fertig' ? `Protokoll Nr. ${z.kopf?.nummer} ist abgeschlossen` : `Protokoll Nr. ${z.kopf?.nummer ?? ''}`} knoepfe={<>{oeffnen}{knopfZurueck}</>}>
         <p style={ABSATZ}>
-          {z.phase === 'fertig' ? 'Es steht jetzt in Unitas, bei dir, der eingetragenen Besatzung und allen, die mitgeschrieben haben. Nachtragen geht bis zur Freigabe, höchstens 24 Stunden.' : z.text}
+          {z.phase === 'fertig' ? 'Es steht jetzt in Unitas zur Verfügung: für dich, die eingetragene Besatzung und alle, die mitdokumentiert haben. Nachträge sind bis zur Freigabe möglich, höchstens 24 Stunden.' : z.text}
         </p>
         <Verloren zustand={z} />
       </Nachricht>
@@ -123,7 +123,7 @@ function MitGeraet({ wer }: { wer: { id: string; name: string } }) {
             sichertNicht: z.sichertNicht, gesperrt: z.schliesst, onZurueck: zurueck,
             oben: (zettel, springen) => (
               <>
-                {z.ohneStand && <OhneNetz text={g.nochNichtDa(fallId) ? 'Dieser Patient ist noch nicht übertragen. Das Protokoll bleibt so lange verschlüsselt auf diesem Gerät.' : 'Was andere in diesem Protokoll schon eingetragen haben, siehst du erst wieder mit Netz. Dann wird alles zusammengeführt.'} />}
+                {z.ohneStand && <OhneNetz text={g.nochNichtDa(fallId) ? 'Dieser Patient ist noch nicht übertragen. Das Protokoll bleibt so lange verschlüsselt auf diesem Gerät.' : 'Einträge anderer Personen in diesem Protokoll erscheinen erst wieder mit Netz. Dann werden alle Angaben zusammengeführt.'} />}
                 <Konflikte konflikte={z.konflikte} werte={z.werte} wer={z.konfliktVon} ich={name} onKlaeren={(k, wahl) => schreiber.klaeren(k, wahl)} onSpringen={springen} />
                 <KleineHilfe werte={werte} setWerte={setWerte} zettel={zettel} />
               </>

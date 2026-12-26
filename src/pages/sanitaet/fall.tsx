@@ -49,39 +49,39 @@ export function FallSeite(p: SdProps & { fallId: string }) {
     <Seite titel="Patient" unter={`${d.stelle.name}${d.einsatz.nummer ? ` · Nr. ${d.einsatz.nummer}` : ''}`} zurueck={zurueck}
       reiter={<>
         <KopfZahlen zahlen={[{ wert: f.nummer ? String(f.nummer) : 'neu', name: f.nummer ? 'Nummer' : 'Ohne Nummer' }, { wert: f.kurz === 'unbekannt' ? '?' : f.kurz || '–', name: f.kurz === 'unbekannt' ? 'Unbekannt' : 'Initialen' }, { wert: f.alter ? f.alter.replace(' J.', '').replace(' Mon.', '') : '–', name: f.alter_einheit === 'monate' ? 'Monate' : 'Alter' }]} />
-        <div className="sd-kopfmarke"><Marke stufe={f.stufe} gross /><span>{weg ? (weg.schritt === 'unterwegs' ? (weg.ort ? `kommt von ${weg.ort}` : 'kommt her') : weg.ort || 'Ort noch offen') : da ? f.platz || (f.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz') : f.stand_name}</span></div>
-        {weg ? <div className="sd-kopfzeile"><b>{weg.schritt === 'unterwegs' ? 'Unterwegs' : 'Draußen'}</b>{[`seit ${weg.schritt === 'unterwegs' ? weg.seit : wegZeilen(f).find(x => x.um)?.um ?? '?'}`, weg.trupp].filter(Boolean).map(x => ` · ${x}`)}</div>
-          : <div className="sd-kopfzeile"><b>{f.stand_name}</b>{f.seit && ` · ${da ? 'da seit' : 'gekommen'} ${f.seit}`}{f.wartet && ` · ${f.stand === 'wartet' ? 'wartet' : 'gewartet'} ${f.wartet}`}{f.gleich && ` · ${f.gleich} anwesend`}</div>}
+        <div className="sd-kopfmarke"><Marke stufe={f.stufe} gross /><span>{weg ? (weg.schritt === 'unterwegs' ? (weg.ort ? `Transport von ${weg.ort}` : 'Transport zur Stelle') : weg.ort || 'Ort noch offen') : da ? f.platz || (f.stand === 'wartet' ? 'Wartebereich' : 'Ohne Platz') : f.stand_name}</span></div>
+        {weg ? <div className="sd-kopfzeile"><b>{weg.schritt === 'unterwegs' ? 'Transport' : 'Außeneinsatz'}</b>{[`seit ${weg.schritt === 'unterwegs' ? weg.seit : wegZeilen(f).find(x => x.um)?.um ?? '?'}`, weg.trupp].filter(Boolean).map(x => ` · ${x}`)}</div>
+          : <div className="sd-kopfzeile"><b>{f.stand_name}</b>{f.seit && ` · Ankunft ${f.seit}`}{f.wartet && ` · ${f.stand === 'wartet' ? 'wartet' : 'gewartet'} ${f.wartet}`}{f.gleich && ` · ${f.gleich} anwesend`}</div>}
       </>}>
       <WartetBand g={g} oeffne={oeffne} fallId={f.id} />
-      {fehler && <p className="sd-band" role="alert"><b>Keine Verbindung.</b> Du siehst, was dieses Gerät weiß. {weg ? 'Zeiten, Ort und Trupp, Einschätzen' : 'Einschätzen, Nachsehen'}, Notizen, Angaben, Protokoll und Beenden gehen weiter und werden später übertragen.</p>}
+      {fehler && <p className="sd-band" role="alert"><b>Keine Verbindung.</b> Angezeigt wird der Stand dieses Geräts. {weg ? 'Zeiten, Ort und Trupp, Ersteinschätzung' : 'Ersteinschätzung, Kontrolle'}, Notizen, Angaben, Protokoll und Beenden sind weiter möglich und werden später übertragen.</p>}
 
       {weg && arbeiten && <WegKarte d={d} alt={alt} g={g} tu={tu} laeuft={laeuft} jetzt={jetzt} melden={melden} beenden={v => oeffne('beenden', { f: f.id, v })} />}
       {weg && arbeiten && <>
-        <AbKopf titel="Einschätzung" />
+        <AbKopf titel="Ersteinschätzung" />
         <Buendel className="umbruch">
-          <BuendelZeile vorn={<ZeilenIcon><Icon n="haken" /></ZeilenIcon>} titel={f.wort} unter={f.stufe ? stufeGesetzt(f, d.verlauf, jetzt).replace(/^Jetzt .*?, gesetzt /, 'gesetzt ') : 'Geht auch erst in der Behandlungsstelle'} wert={f.stufe ? 'Ändern' : 'Einschätzen'} offen={auf === 'stufe'} onClick={() => klappe('stufe')} />
+          <BuendelZeile vorn={<ZeilenIcon><Icon n="haken" /></ZeilenIcon>} titel={f.wort} unter={f.stufe ? stufeGesetzt(f, d.verlauf, jetzt).replace(/^Jetzt .*?, gesetzt /, 'gesetzt ') : 'Auch erst in der Behandlungsstelle möglich'} wert={f.stufe ? 'Ändern' : 'Festlegen'} offen={auf === 'stufe'} onClick={() => klappe('stufe')} />
           {auf === 'stufe' && <div className="eza-zl-auf dr-auf">
-            <p className="eza-auf-zeile" style={{ margin: '0 0 12px' }}>Es ist keine Stufe vorgewählt.</p>
+            <p className="eza-auf-zeile" style={{ margin: '0 0 12px' }}>Die Dringlichkeitsstufe ist nicht vorausgewählt.</p>
             <StufenWahl wert={stufe} onChange={setStufe} jetzt={f.stufe} />
             <div className="sd-tun"><button type="button" className="eza-vor" disabled={!stufe || !!laeuft} onClick={() => { void tu('einschaetzen', { stufe }, 'Einschätzung gespeichert.') }}>{laeuft === 'einschaetzen' ? 'Speichert…' : 'Einschätzung speichern'}</button></div>
           </div>}
         </Buendel>
       </>}
       {arbeiten && !weg && (
-        <section className="eza-auf" aria-label="Nachsichtung">
+        <section className="eza-auf" aria-label="Verlaufskontrolle">
           <div className="eza-kicker">{s.kicker}</div>
           <h2 className="eza-auf-titel klein">{nb(s.titel)}</h2>
           {s.zeile && <p className="eza-auf-zeile">{nb(s.zeile)}.</p>}
           {auf !== 'stufe' ? (
             <div className="sd-tun">
-              {s.nachgesehen && <button type="button" className={s.faellig ? 'eza-vor' : 'eza-klein'} disabled={!!laeuft} onClick={() => { void tu('nachgesehen', {}, 'Nachgesehen, unverändert.') }}><Icon n="haken" />Nachgesehen, unverändert</button>}
-              <button type="button" className={s.nachgesehen ? 'eza-klein' : 'eza-vor'} disabled={!!laeuft} onClick={() => klappe('stufe')}>{f.stufe ? 'Neu einschätzen' : 'Einschätzen'}</button>
-              {s.zurueck && !alt && <button type="button" className="sd-verweis" style={{ minHeight: 40 }} disabled={!!laeuft} onClick={() => { void tu('nachgesehen-zurueck', {}, 'Zurückgenommen.') }}>Nachgesehen zurücknehmen</button>}
+              {s.nachgesehen && <button type="button" className={s.faellig ? 'eza-vor' : 'eza-klein'} disabled={!!laeuft} onClick={() => { void tu('nachgesehen', {}, 'Kontrolliert, unverändert.') }}><Icon n="haken" />Kontrolliert, unverändert</button>}
+              <button type="button" className={s.nachgesehen ? 'eza-klein' : 'eza-vor'} disabled={!!laeuft} onClick={() => klappe('stufe')}>{f.stufe ? 'Erneut einschätzen' : 'Ersteinschätzung durchführen'}</button>
+              {s.zurueck && !alt && <button type="button" className="sd-verweis" style={{ minHeight: 40 }} disabled={!!laeuft} onClick={() => { void tu('nachgesehen-zurueck', {}, 'Zurückgenommen.') }}>Kontrolle zurücknehmen</button>}
             </div>
           ) : (
             <div style={{ marginTop: 18 }}>
-              <p className="eza-auf-zeile" style={{ margin: '0 0 12px' }}>{stufeGesetzt(f, d.verlauf, jetzt) || 'Bisher hat niemand eingeschätzt'}. Es ist keine Stufe vorgewählt.</p>
+              <p className="eza-auf-zeile" style={{ margin: '0 0 12px' }}>{stufeGesetzt(f, d.verlauf, jetzt) || 'Die Ersteinschätzung steht noch aus'}. Die Dringlichkeitsstufe ist nicht vorausgewählt.</p>
               <StufenWahl wert={stufe} onChange={setStufe} jetzt={f.stufe} />
               <div className="sd-tun">
                 <button type="button" className="eza-vor" disabled={!stufe || !!laeuft} onClick={() => { void tu('einschaetzen', { stufe }, 'Einschätzung gespeichert.') }}>{laeuft === 'einschaetzen' ? 'Speichert…' : 'Einschätzung speichern'}</button>
@@ -98,7 +98,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
           {f.verbleib_text && <p className="eza-auf-zeile">{f.verbleib_text}</p>}
           {f.stand === 'beendet' && !f.ueberfuehrt_am && (
             <div className="sd-tun">
-              {darf.dokumentieren && <button type="button" className="eza-vor" onClick={protokoll}>Protokoll fertigschreiben</button>}
+              {darf.dokumentieren && <button type="button" className="eza-vor" onClick={protokoll}>Protokoll vervollständigen</button>}
               {darf.arbeiten && !alt && <button type="button" className="eza-klein" disabled={!!laeuft} onClick={() => { if (confirm('Beenden zurücknehmen? Der Patient steht dann wieder auf der Tafel.')) void tu('beenden-zurueck', {}, 'Wieder auf der Tafel.') }}>Beenden zurücknehmen</button>}
             </div>
           )}
@@ -109,29 +109,29 @@ export function FallSeite(p: SdProps & { fallId: string }) {
 
       {weg && arbeiten && <OrtUndZiel d={d} alt={alt} g={g} wer={wer.id} tu={tu} laeuft={!!laeuft} />}
       {da && !weg && <>
-        <AbKopf titel="Platz und Stand" />
+        <AbKopf titel="Platz und Status" />
         <Buendel>
           <BuendelZeile vorn={<ZeilenIcon><Sym n="liege" /></ZeilenIcon>} titel={f.platz || 'Ohne Platz'} unter="Platz" wert={mitNetz ? 'Verlegen' : undefined} offen={auf === 'platz'} onClick={mitNetz ? () => klappe('platz') : undefined} />
           {auf === 'platz' && mitNetz && <PlatzAuswahl g={g} f={f} laeuft={!!laeuft} wert={f.platz_id === '' ? '' : null} ohne="Ohne Platz" waehle={(id, name) => { if (id !== f.platz_id) void tu('platz', { platz_id: id }, name ? `Jetzt ${name}.` : 'Jetzt ohne Platz.') }} />}
           {haltName && !f.platz && <BuendelZeile vorn={<ZeilenIcon><Sym n="liege" /></ZeilenIcon>} titel={`${haltName} ist freigehalten`} unter="für diesen Patienten" wert={mitNetz ? 'Dorthin' : undefined} disabled={!!laeuft} onClick={mitNetz ? () => { void tu('platz', { platz_id: f.halt_platz_id }, `Jetzt ${haltName}.`) } : undefined} />}
-          <BuendelZeile vorn={<ZeilenIcon><Sym n="uhr" /></ZeilenIcon>} titel={f.stand_name} unter="Stand" wert={mitNetz ? 'Ändern' : undefined} offen={auf === 'stand'} onClick={mitNetz ? () => klappe('stand') : undefined} />
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="uhr" /></ZeilenIcon>} titel={f.stand_name} unter="Status" wert={mitNetz ? 'Ändern' : undefined} offen={auf === 'stand'} onClick={mitNetz ? () => klappe('stand') : undefined} />
           {auf === 'stand' && mitNetz && (
-            <div className="sd-wahl eza-zl-auf"><div className="bv-segmente" role="group" aria-label="Stand">
-              {STAND_WAHL.map(x => <button key={x.id} type="button" className="bv-seg" aria-pressed={f.stand === x.id} disabled={!!laeuft || f.stand === x.id} onClick={() => { void tu('stand', { stand: x.id as Stand }, `Stand: ${x.name}.`) }}>{x.name}</button>)}
+            <div className="sd-wahl eza-zl-auf"><div className="bv-segmente" role="group" aria-label="Status">
+              {STAND_WAHL.map(x => <button key={x.id} type="button" className="bv-seg" aria-pressed={f.stand === x.id} disabled={!!laeuft || f.stand === x.id} onClick={() => { void tu('stand', { stand: x.id as Stand }, `Status: ${x.name}.`) }}>{x.name}</button>)}
             </div></div>
           )}
-          <BuendelZeile vorn={<ZeilenIcon><Sym n="person" /></ZeilenIcon>} titel={f.zustaendig || 'Niemand'} unter="Zuständig" wert={mitNetz ? (f.zustaendig ? 'Übergeben' : 'Festlegen') : undefined} offen={auf === 'zustaendig'} onClick={mitNetz ? () => klappe('zustaendig') : undefined} />
-          {auf === 'zustaendig' && mitNetz && <Uebergeben einsatzId={d.einsatz.id} fall={f} ich={wer.id} laeuft={!!laeuft} waehle={(id, name) => { void tu('zustaendig', { user_id: id }, id ? `Zuständig: ${name}.` : 'Niemand zuständig.') }} />}
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="person" /></ZeilenIcon>} titel={f.zustaendig || 'Keine zuständige Person'} unter="Zuständig" wert={mitNetz ? (f.zustaendig ? 'Übergeben' : 'Festlegen') : undefined} offen={auf === 'zustaendig'} onClick={mitNetz ? () => klappe('zustaendig') : undefined} />
+          {auf === 'zustaendig' && mitNetz && <Uebergeben einsatzId={d.einsatz.id} fall={f} ich={wer.id} laeuft={!!laeuft} waehle={(id, name) => { void tu('zustaendig', { user_id: id }, id ? `Zuständig: ${name}.` : 'Keine zuständige Person.') }} />}
         </Buendel>
-        {arbeiten && alt && <Hinweis>Verlegen, Stand ändern und Übergeben gehen nur mit Netz.</Hinweis>}
+        {arbeiten && alt && <Hinweis>Verlegen, Statusänderung und Übergabe sind nur mit Netz möglich.</Hinweis>}
       </>}
 
       {f.stand !== 'storniert' && <>
         <AbKopf titel="Protokoll" />
         <Buendel className="umbruch">
-          <BuendelZeile vorn={<ZeilenIcon><Sym n="protokoll" /></ZeilenIcon>} titel={f.ueberfuehrt_am ? 'Abgeschlossen' : d.doku.leer ? (f.von_draussen ? 'Begonnen, Zeiten ausgefüllt' : 'Noch leer') : 'Protokoll'} akzent={!f.ueberfuehrt_am}
-            unter={f.ueberfuehrt_am ? zeitText(f.ueberfuehrt_am, jetzt) : d.doku.bearbeitet_am ? `zuletzt ${zeitText(d.doku.bearbeitet_am, jetzt)}, ${d.doku.bearbeitet_von}` : 'Dasselbe Formular wie sonst, alle schreiben gemeinsam'} onClick={protokoll} />
-          {offen && !alt && darf.uebernehmen && f.abschluss_durch !== wer.id && <BuendelZeile vorn={<ZeilenIcon><Icon n="haken" /></ZeilenIcon>} titel="Ich schließe das Protokoll ab" unter="Dann geht das auch nach deinem Dienst noch, bis 24 Stunden" disabled={!!laeuft} onClick={() => { void tu('uebernehmen', {}, 'Eingetragen: Du schließt das Protokoll ab.') }} />}
+          <BuendelZeile vorn={<ZeilenIcon><Sym n="protokoll" /></ZeilenIcon>} titel={f.ueberfuehrt_am ? 'Abgeschlossen' : d.doku.leer ? (f.von_draussen ? 'Begonnen, Zeiten ausgefüllt' : 'Noch nicht begonnen') : 'Protokoll'} akzent={!f.ueberfuehrt_am}
+            unter={f.ueberfuehrt_am ? zeitText(f.ueberfuehrt_am, jetzt) : d.doku.bearbeitet_am ? `zuletzt ${zeitText(d.doku.bearbeitet_am, jetzt)}, ${d.doku.bearbeitet_von}` : 'Einsatzprotokoll, gemeinsam dokumentiert'} onClick={protokoll} />
+          {offen && !alt && darf.uebernehmen && f.abschluss_durch !== wer.id && <BuendelZeile vorn={<ZeilenIcon><Icon n="haken" /></ZeilenIcon>} titel="Abschluss des Protokolls übernehmen" unter="Auch nach deinem Dienst möglich, bis 24 Stunden" disabled={!!laeuft} onClick={() => { void tu('uebernehmen', {}, 'Eingetragen: Du schließt das Protokoll ab.') }} />}
         </Buendel>
         {f.abschluss_durch === wer.id && offen && <Hinweis>Du hast übernommen, dieses Protokoll abzuschließen.</Hinweis>}
       </>}
@@ -146,7 +146,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
 
       <AbKopf titel="Verlauf" />
       {offen && darf.dokumentieren && <Notiz laeuft={laeuft} speichern={async text => !!(await schritt(f.id, 'notiz', { text }, 'Notiz gespeichert.'))?.ok} />}
-      {alt && !!f.nummer && !d.verlauf.some(v => v.art === 'aufnahme' || v.art === 'beginn_draussen') && <Hinweis>Frühere Einträge kennt dieses Gerät nicht. Sie stehen hier, sobald wieder Netz da ist.</Hinweis>}
+      {alt && !!f.nummer && !d.verlauf.some(v => v.art === 'aufnahme' || v.art === 'beginn_draussen') && <Hinweis>Frühere Einträge sind auf diesem Gerät nicht gespeichert. Sie erscheinen, sobald wieder Netz verfügbar ist.</Hinweis>}
       {d.verlauf.length > 0 && <ul className="eza-liste sd-verlauf">
         {verlaufGruppen(f, d.verlauf).map(gr => <Fragment key={gr.titel}>
           {gr.titel && <li className="k">{gr.titel}</li>}
@@ -156,7 +156,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
       {darf.zugriffe && <Zugriffe fallId={f.id} jetzt={jetzt} />}
 
       {offen && (da ? darf.dokumentieren || darf.stornieren : darf.stornieren) && (
-        <EndeWege hinweis={weg ? 'Kommt der Patient nicht her, hier beenden. Das Protokoll lässt sich danach fertigschreiben.' : da ? 'Beenden macht den Platz frei. Das Protokoll lässt sich danach fertigschreiben.' : undefined}>
+        <EndeWege hinweis={weg ? 'Endet die Versorgung vor Ort, hier beenden. Das Protokoll lässt sich danach vervollständigen.' : da ? 'Beenden gibt den Platz frei. Das Protokoll lässt sich danach vervollständigen.' : undefined}>
           {da && darf.dokumentieren && <button type="button" onClick={() => oeffne('beenden', { f: f.id })}>Behandlung beenden</button>}
           {darf.stornieren && <Storno laeuft={!!laeuft} stornieren={async grund => { await tu('stornieren', { grund }, 'Storniert.') }} />}
         </EndeWege>
@@ -176,7 +176,7 @@ function Uebergeben({ einsatzId, fall, ich, laeuft, waehle }: { einsatzId: strin
   return (
     <div className="sd-wahl eza-zl-auf"><div className="bv-segmente" role="group" aria-label="Zuständig">
       {uebergabeListe(d.dienstliste, ich).map(x => <button key={x.id} type="button" className="bv-seg" aria-pressed={fall.zustaendig_id === x.id} disabled={laeuft || fall.zustaendig_id === x.id} onClick={() => waehle(x.id, x.name)}>{x.id === ich ? 'Ich' : x.name}</button>)}
-      {fall.zustaendig_id && <button type="button" className="bv-seg" disabled={laeuft} onClick={() => waehle('', '')}>Niemand</button>}
+      {fall.zustaendig_id && <button type="button" className="bv-seg" disabled={laeuft} onClick={() => waehle('', '')}>Keine Person</button>}
     </div></div>
   )
 }
@@ -185,7 +185,7 @@ function Notiz({ laeuft, speichern }: { laeuft: string; speichern: (text: string
   const [text, setText] = useState('')
   return (
     <div style={{ marginBottom: 14 }}>
-      <Feld label="Notiz" zusatz={text ? `${text.length} / ${LAENGEN.NOTIZ}` : 'kommt ins Protokoll'} erst><textarea className="bv-eingabe" style={{ minHeight: 72 }} value={text} maxLength={LAENGEN.NOTIZ} onChange={e => setText(e.target.value)} placeholder="z. B. wieder blasser, klagt über Schwindel" /></Feld>
+      <Feld label="Notiz" zusatz={text ? `${text.length} / ${LAENGEN.NOTIZ}` : 'wird ins Protokoll übernommen'} erst><textarea className="bv-eingabe" style={{ minHeight: 72 }} value={text} maxLength={LAENGEN.NOTIZ} onChange={e => setText(e.target.value)} placeholder="z. B. wieder blasser, klagt über Schwindel" /></Feld>
       {text.trim() !== '' && <div className="sd-knoepfe"><button type="button" className="eza-klein voll" disabled={!!laeuft} onClick={() => { void speichern(text).then(ok => { if (ok) setText('') }) }}>{laeuft === 'notiz' ? 'Speichert…' : 'Notiz speichern'}</button></div>}
     </div>
   )
@@ -198,7 +198,7 @@ function Zugriffe({ fallId, jetzt }: { fallId: string; jetzt: number }) {
   const [auf, setAuf] = useState(false)
   return (
     <>
-      <button type="button" className="bv-aufklapp" aria-expanded={auf} onClick={() => setAuf(!auf)}><Icon n={auf ? 'runter' : 'weiter'} className="bv-klein" />Wer hat hineingesehen</button>
+      <button type="button" className="bv-aufklapp" aria-expanded={auf} onClick={() => setAuf(!auf)}><Icon n={auf ? 'runter' : 'weiter'} className="bv-klein" />Zugriffsprotokoll</button>
       {auf && <ZugriffListe fallId={fallId} jetzt={jetzt} />}
     </>
   )
@@ -215,7 +215,7 @@ function Storno({ laeuft, stornieren }: { laeuft: boolean; stornieren: (grund: s
   if (!auf) return <button type="button" className="gefahr" onClick={() => setAuf(true)}>Stornieren</button>
   return (
     <div style={{ width: '100%' }}>
-      <Feld label="Warum stornieren?" zusatz="nur versehentlich oder doppelt angelegt" erst><input className="bv-eingabe" value={grund} maxLength={LAENGEN.GRUND} onChange={e => setGrund(e.target.value)} placeholder="z. B. doppelt angelegt, siehe Nr. 12" /></Feld>
+      <Feld label="Grund der Stornierung" zusatz="nur versehentlich oder doppelt angelegt" erst><input className="bv-eingabe" value={grund} maxLength={LAENGEN.GRUND} onChange={e => setGrund(e.target.value)} placeholder="z. B. doppelt angelegt, siehe Nr. 12" /></Feld>
       <div className="sd-knoepfe"><button type="button" className="eza-klein voll" disabled={laeuft || !grund.trim()} onClick={() => { void stornieren(grund) }}>Stornieren</button><button type="button" className="eza-klein" disabled={laeuft} onClick={() => setAuf(false)}>Abbrechen</button></div>
     </div>
   )
@@ -252,10 +252,10 @@ export function BeendenSeite(p: SdProps & { fallId: string; vorwahl?: string }) 
   return (
     <Seite titel="Behandlung beenden" unter={d.stelle.name} zurueck={zurueck}
       leiste={<Leiste titel={fallTitel(f)} unter={verbleibInfo(v)?.name || 'Verbleib wählen'} knopf="Beenden" onClick={() => { void beenden() }} laeuft={laeuft === 'beenden'} laeuftText="Beendet…" disabled={!v || !!laeuft} />}>
-      <section className="eza-auf" aria-label="Richtiger Patient?">
-        <div className="eza-kicker">Richtiger Patient?</div>
+      <section className="eza-auf" aria-label="Identität prüfen">
+        <div className="eza-kicker">Identität prüfen</div>
         <h2 className="eza-auf-titel klein">{fallTitel(f)}</h2>
-        <p className="eza-auf-zeile">{[f.stand === 'draussen' ? ['Draußen', f.ort].filter(Boolean).join(', ') : f.platz || 'Ohne Platz', f.beschwerde, f.kennzeichen && `Kennzeichen ${f.kennzeichen}`].filter(Boolean).join(' · ')}</p>
+        <p className="eza-auf-zeile">{[f.stand === 'draussen' ? ['Außeneinsatz', f.ort].filter(Boolean).join(', ') : f.platz || 'Ohne Platz', f.beschwerde, f.kennzeichen && `Kennzeichen ${f.kennzeichen}`].filter(Boolean).join(' · ')}</p>
       </section>
       <Abschnitt titel="Verbleib" />
       <div className="bv-flaeche" role="radiogroup" aria-label="Verbleib">
@@ -268,7 +268,7 @@ export function BeendenSeite(p: SdProps & { fallId: string; vorwahl?: string }) 
       {felder.an && <Feld label={felder.an.frage} zusatz={felder.an.pflicht ? undefined : 'optional'} fehler={feldFehler?.feld === 'verbleib_an' ? feldFehler.text : undefined}><input className="bv-eingabe" value={an} maxLength={LAENGEN.AN_WEN} autoComplete="off" onChange={e => { setAn(e.target.value); setFeldFehler(null) }} /></Feld>}
       {felder.text && <Feld label={felder.text.frage} zusatz={felder.text.pflicht ? undefined : 'optional'} fehler={feldFehler?.feld === 'verbleib_text' ? feldFehler.text : undefined}><textarea className="bv-eingabe" value={text} maxLength={LAENGEN.NOTIZ} onChange={e => { setText(e.target.value); setFeldFehler(null) }} /></Feld>}
       {v && <Feld label="Beendet um" zusatz="leer: jetzt" fehler={feldFehler && feldFehler.feld.startsWith('am') ? feldFehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={zeit} onChange={e => { setZeit(e.target.value); setFeldFehler(null) }} /></Feld>}
-      {v && <Hinweis>{f.stand === 'draussen' ? 'Der Patient steht danach nicht mehr auf der Tafel.' : 'Der Platz ist danach frei.'} Das Protokoll bleibt offen, bis es jemand abschließt.</Hinweis>}
+      {v && <Hinweis>{f.stand === 'draussen' ? 'Der Patient steht danach nicht mehr auf der Tafel.' : 'Der Platz ist danach frei.'} Das Protokoll bleibt bis zum Abschluss offen.</Hinweis>}
     </Seite>
   )
 }
@@ -320,13 +320,13 @@ function AngabenForm({ zurueck, melden, d, g }: SdProps & { d: FallAntwort }) {
   }
   return (
     <Seite titel="Angaben" unter={fallTitel(f)} zurueck={zurueck} leiste={<Leiste titel={fallTitel(f)} unter="Auf der Tafel stehen nur Initialen" knopf="Speichern" onClick={() => { void speichern() }} laeuft={laeuft === 'angaben'} />}>
-      {fehler?.feld === 'version' && <p className="sd-band" role="alert">Inzwischen hat jemand anderes die Angaben geändert. Deine Eingaben stehen noch da. Bitte ansehen und noch einmal speichern.</p>}
-      <Feld label="Kennzeichen" zusatz="Bändchen, Anhänger" erst fehler={fehler?.feld === 'kennzeichen' ? fehler.text : undefined}><input className="bv-eingabe" value={a.kennzeichen} maxLength={LAENGEN.KENNZEICHEN} autoComplete="off" onChange={e => setze({ kennzeichen: e.target.value })} /></Feld>
+      {fehler?.feld === 'version' && <p className="sd-band" role="alert">Eine andere Person hat die Angaben inzwischen geändert. Deine Eingaben sind erhalten. Bitte prüfen und erneut speichern.</p>}
+      <Feld label="Kennzeichen" zusatz="Patientenband, Anhänger" erst fehler={fehler?.feld === 'kennzeichen' ? fehler.text : undefined}><input className="bv-eingabe" value={a.kennzeichen} maxLength={LAENGEN.KENNZEICHEN} autoComplete="off" onChange={e => setze({ kennzeichen: e.target.value })} /></Feld>
       {anders.kennzeichen && <span className="sd-anders">Inzwischen gespeichert: {anders.kennzeichen}</span>}
       <AngabenFelder a={a} setze={setze} fehler={fehler} anders={anders} ohneName={nameOffen ? undefined : (
         <div className="sd-name" style={{ marginTop: 16 }}><Sym n="auge" /><span className="tx"><b aria-label="Name verdeckt">•••• ••••</b><small>{lokal ? 'Noch nicht übertragen' : 'Aufdecken wird protokolliert'}</small></span><button type="button" className="eza-klein" disabled={nameLaeuft} onClick={() => { void aufdecken() }}>Name ändern</button></div>
       )} />
-      {!f.von_draussen && <Feld label="Angekommen um" zusatz={erfasst === null ? undefined : `aufgenommen ${uhrzeitBerlin(erfasst)}`} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
+      {!f.von_draussen && <Feld label="Ankunft um" zusatz={erfasst === null ? undefined : `aufgenommen ${uhrzeitBerlin(erfasst)}`} fehler={fehler?.feld === 'ankunft' ? fehler.text : undefined}><input className="bv-eingabe" type="time" style={{ maxWidth: 160 }} value={a.ankunft} onChange={e => setze({ ankunft: e.target.value })} /></Feld>}
       {anders.ankunft && <span className="sd-anders">Inzwischen gespeichert: {anders.ankunft}</span>}
     </Seite>
   )

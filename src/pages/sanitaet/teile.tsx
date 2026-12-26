@@ -107,7 +107,7 @@ export function useSchritt(melden: SdProps['melden'], g: Geraet, danach?: () => 
       const s = g.schrittSichern(fallId, name, vorgang, body)
       if (s.ok === false) { melden(s.text, true); return { ok: false, status: 0, grund: s.grund, text: s.text, d: {} } }
       offen.current = null
-      melden('Auf dem Gerät gesichert. Geht raus, sobald wieder Netz da ist.')
+      melden('Auf dem Gerät gesichert. Wird übertragen, sobald wieder Netz verfügbar ist.')
       return { ok: true, d: {} as T }
     }
     const kann = OHNE_NETZ.includes(name)
@@ -229,7 +229,7 @@ export const SD_CSS = `
 .eza .bv .sd-anzahl button{ width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--lbf-akzent); border: 1px solid rgba(var(--lbf-rot-rgb), 0.16); background: var(--lbf-card); font-size: 22px; font-weight: 700; line-height: 1; }
 .eza .bv .sd-anzahl button:disabled{ opacity: 0.4; }
 
-/* Ziele und Takte: je Stufe eine Zeile, Wort vor der Farbe */
+/* Zielzeiten und Intervalle: je Stufe eine Zeile, Wort vor der Farbe */
 .sd-ziele{ padding: 4px 14px 14px; }
 .sd-ziele-kopf, .sd-stufe{ display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; gap: 10px; align-items: center; }
 .sd-ziele-kopf{ padding: 12px 0 8px; font-size: 11px; font-weight: 700; line-height: 1.25; color: var(--eza-text-2); text-align: center; }

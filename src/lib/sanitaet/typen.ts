@@ -92,7 +92,7 @@ export type Stufe = StufeId | ''
 export type Stand = 'draussen' | 'wartet' | 'behandlung' | 'beobachtung' | 'transport' | 'beendet' | 'storniert'
 
 export const STAENDE: { id: Stand; name: string }[] = [
-  { id: 'draussen', name: 'Draußen' },
+  { id: 'draussen', name: 'Außeneinsatz' },
   { id: 'wartet', name: 'Wartet' },
   { id: 'behandlung', name: 'In Behandlung' },
   { id: 'beobachtung', name: 'Beobachtung' },

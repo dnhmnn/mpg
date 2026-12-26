@@ -24,14 +24,14 @@ function Vorlagen({ orgName, zurueck, melden, oeffne, stelleId, kopf, nachtragen
     <Seite titel="Papier und Nachtragen" unter={kopf.stelle || orgName} zurueck={zurueck}>
       {nachtragen && <>
         <PlusWeg sym={<Icon n="personplus" />} text="Vom Papier übertragen" onClick={() => oeffne('nachtrag', { s: stelleId })} />
-        <Hinweis>Ein Bogen nach dem anderen, mit den Uhrzeiten vom Papier. Das geht 24 Stunden lang.</Hinweis>
+        <Hinweis>Ein Bogen nach dem anderen, mit den Uhrzeiten vom Papier. Möglich bis 24 Stunden danach.</Hinweis>
       </>}
       <AbKopf titel="Leere Vorlagen" />
       <Buendel className="umbruch">
         <BuendelZeile vorn={<ZeilenIcon><Sym n="protokoll" /></ZeilenIcon>} titel="Aufnahmebogen" unter="Ein Patient, eine Seite" wert="Drucken" onClick={() => drucken(aufnahmebogenHtml(kopf))} />
         <BuendelZeile vorn={<ZeilenIcon><Sym n="liste" /></ZeilenIcon>} titel="Übersichtsliste" unter="Statt der Tafel, 15 Patienten je Seite" wert="Drucken" onClick={() => drucken(uebersichtslisteHtml(kopf))} />
       </Buendel>
-      <Hinweis>Am besten vor dem Dienst ausdrucken und in die Behandlungsstelle legen: Fällt nicht nur das Netz aus, sondern auch das Gerät, geht es auf Papier weiter.</Hinweis>
+      <Hinweis>Vor dem Dienst ausdrucken und in der Behandlungsstelle bereitlegen: Bei Ausfall der Geräte wird auf Papier dokumentiert.</Hinweis>
     </Seite>
   )
 }

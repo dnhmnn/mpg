@@ -299,7 +299,7 @@ var LAENGEN = {
   ORT_GENAU: 120
 };
 var STAENDE = [
-  { id: "draussen", name: "Draußen" },
+  { id: "draussen", name: "Außeneinsatz" },
   { id: "wartet", name: "Wartet" },
   { id: "behandlung", name: "In Behandlung" },
   { id: "beobachtung", name: "Beobachtung" },
@@ -450,7 +450,7 @@ var STUFEN = [
   { id: "blau", wort: "Nicht dringend", farbname: "blau", farbe: "#1c5fb8", schrift: "#ffffff" }
 ];
 var STUFEN_IDS = STUFEN.map((s) => s.id);
-var OHNE_STUFE = "Noch nicht eingeschätzt";
+var OHNE_STUFE = "Ersteinschätzung offen";
 function stufeInfo(x) {
   const id = txt(x);
   return STUFEN.find((s) => s.id === id) || null;
@@ -616,7 +616,7 @@ var FELDER = [
   })),
   ...STUFEN.map((s) => ({
     pfad: "takt." + s.id,
-    name: "Nachsehen " + s.wort,
+    name: "Kontrolle " + s.wort,
     min: GRENZEN.TAKT_MIN,
     max: GRENZEN.TAKT_MAX,
     lesen: (w) => teil(w, "takt")[s.id],
@@ -627,13 +627,13 @@ var FELDER = [
   { pfad: "erst", name: "Ersteinschätzung binnen", min: GRENZEN.ERST_MIN, max: GRENZEN.ERST_MAX, lesen: (w) => w.erst, setzen: (w, n) => {
     w.erst = n;
   } },
-  { pfad: "behandlung", name: "In Behandlung, nachsehen", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.behandlung, setzen: (w, n) => {
+  { pfad: "behandlung", name: "Kontrolle in Behandlung", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.behandlung, setzen: (w, n) => {
     w.behandlung = n;
   } },
-  { pfad: "beobachtung", name: "Beobachtung, nachsehen", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.beobachtung, setzen: (w, n) => {
+  { pfad: "beobachtung", name: "Kontrolle in Beobachtung", min: GRENZEN.TAKT_MIN, max: GRENZEN.TAKT_MAX, lesen: (w) => w.beobachtung, setzen: (w, n) => {
     w.beobachtung = n;
   } },
-  { pfad: "manv", name: "Viele zugleich ab", min: GRENZEN.MANV_MIN, max: GRENZEN.MANV_MAX, lesen: (w) => w.manv, setzen: (w, n) => {
+  { pfad: "manv", name: "Hohes Patientenaufkommen ab", min: GRENZEN.MANV_MIN, max: GRENZEN.MANV_MAX, lesen: (w) => w.manv, setzen: (w, n) => {
     w.manv = n;
   } }
 ];
@@ -650,7 +650,7 @@ function wertePruefen(roh) {
     f.setzen(w, n);
   }
   const text = einzeilig(o.manv_text);
-  if (text.length > LAENGEN.MANV_TEXT) return { ok: false, grund: "manv_text", fehler: `Der Text für „viele zugleich“ ist zu lang (höchstens ${LAENGEN.MANV_TEXT} Zeichen).` };
+  if (text.length > LAENGEN.MANV_TEXT) return { ok: false, grund: "manv_text", fehler: `Der Text für „hohes Patientenaufkommen“ ist zu lang (höchstens ${LAENGEN.MANV_TEXT} Zeichen).` };
   w.manv_text = text;
   return { ok: true, setzen: w };
 }
@@ -664,7 +664,7 @@ function fehlend(w) {
 function auffaellig(w) {
   const aus = [];
   if (!w) return aus;
-  const reihen = [["Wartezeit", w.ziel], ["Nachsehen", w.takt]];
+  const reihen = [["Wartezeit", w.ziel], ["Kontrolle", w.takt]];
   for (const [name, z] of reihen) {
     let vorher = -1;
     for (let i = 0; i < STUFEN_IDS.length; i++) {
@@ -785,16 +785,16 @@ function vieleZugleich(faelle, w) {
   const wartend = faelle.filter((f) => f.stand === "wartet").length;
   const offen2 = faelle.filter(ohneEinschaetzung).length;
   const ueber = typeof w.manv === "number" && w.manv > 0 && Math.max(wartend, offen2) >= w.manv;
-  const zahlen = `Wartebereich ${wartend}, noch nicht eingeschätzt ${offen2}`;
+  const zahlen = `Wartebereich ${wartend}, Ersteinschätzung offen ${offen2}`;
   return { ueber, wartend, offen: offen2, text: !ueber ? "" : w.manv_text ? `${w.manv_text} (${zahlen})` : `Viele Patienten zugleich: ${zahlen}` };
 }
 
 // src/lib/sanitaet/weg.ts
 var WEG = [
-  { id: "los", feld: "los_am", name: "Losgegangen" },
+  { id: "los", feld: "los_am", name: "Ausgerückt" },
   { id: "patient", feld: "patient_am", name: "Beim Patienten" },
   { id: "unterwegs", feld: "unterwegs_am", name: "Unterwegs" },
-  { id: "angekommen", feld: "angekommen_am", name: "Angekommen" }
+  { id: "angekommen", feld: "angekommen_am", name: "Eingetroffen" }
 ];
 function liste(x) {
   let v = x;
@@ -954,7 +954,7 @@ function platzPruefen(platzId, fallId, plaetze, faelle) {
   if (!p || !kennungOk(id)) return { ok: false, grund: "platz_unbekannt", fehler: "Diesen Platz gibt es an der Stelle nicht mehr." };
   if (p.gesperrt) return { ok: false, grund: "platz_gesperrt", fehler: `Platz ${p.name} ist gesperrt.` };
   const andere = belegtVon(id, faelle).filter((f) => f.id !== fallId);
-  if (andere.length) return { ok: false, grund: "platz_belegt", fehler: `Platz ${p.name} ist schon belegt (Nr. ${andere[0].nummer}).` };
+  if (andere.length) return { ok: false, grund: "platz_belegt", fehler: `Platz ${p.name} ist bereits belegt (Nr. ${andere[0].nummer}).` };
   return { ok: true, setzen: { platz_id: id } };
 }
 function belegung(plaetze, faelle) {
@@ -1251,17 +1251,17 @@ function stelleEroeffnen(o) {
   if (!darfStandorte(person)) return nein("recht", "Eine Behandlungsstelle eröffnen Leitung und Führung („Einsätze verwalten“).");
   if (!einsatz || einsatz.organization_id !== person.organization_id) return nein("einsatz", "Diesen Einsatz gibt es nicht.");
   if (istProbe(einsatz)) return nein("probe", "An einem Probealarm gibt es keine Behandlungsstelle.");
-  if (einsatz.status !== "aktiv") return nein("einsatz_beendet", "Der Einsatz ist schon abgeschlossen.");
-  if (!o.einstellungen.gueltig) return nein("ziele", "Zuerst muss die ärztliche Leitung die Ziele und Takte eintragen und bestätigen.");
+  if (einsatz.status !== "aktiv") return nein("einsatz_beendet", "Der Einsatz ist bereits abgeschlossen.");
+  if (!o.einstellungen.gueltig) return nein("ziele", "Zuerst muss die ärztliche Leitung die Zielzeiten und Intervalle eintragen und bestätigen.");
   const name = einzeilig(body.name);
   if (!name) return nein("name", "Bitte der Behandlungsstelle einen Namen geben.");
   if (name.length > LAENGEN.STELLE) return nein("name", `Der Name hat höchstens ${LAENGEN.STELLE} Zeichen.`);
   const von = einzeilig(body.von) === "" ? jetzt : zeitMs(body.von);
   const bis = zeitMs(body.bis);
   if (von === null) return nein("von", "Der Beginn ist nicht lesbar.");
-  if (bis === null) return nein("bis", "Bitte angeben, bis wann der Dienst geht.");
+  if (bis === null) return nein("bis", "Bitte das geplante Ende des Dienstes angeben.");
   if (bis <= von) return nein("bis", "Das Ende muss nach dem Beginn liegen.");
-  if (bis <= jetzt) return nein("bis", "Das Ende liegt schon in der Vergangenheit.");
+  if (bis <= jetzt) return nein("bis", "Das Ende liegt in der Vergangenheit.");
   if (bis > von + GRENZEN.STELLE_MAX_TAGE * TAG) return nein("bis", `Eine Behandlungsstelle läuft höchstens ${GRENZEN.STELLE_MAX_TAGE} Tage.`);
   const p = plaetzePruefen(body.plaetze, o.neueId);
   if (p.ok === false) return p;
@@ -1269,9 +1269,9 @@ function stelleEroeffnen(o) {
 }
 function endeAendern(s, neu, z, jetzt) {
   if (!z.leiten) return nein("recht", "Das Ende ändert die Leitung der Stelle, die Führung oder die Leitung.");
-  if (s.status !== "offen") return nein("beendet", "Diese Behandlungsstelle ist schon beendet.");
+  if (s.status !== "offen") return nein("beendet", "Diese Behandlungsstelle ist bereits beendet.");
   const von = zeitMs(s.von), alt = zeitMs(s.bis), t = zeitMs(neu);
-  if (t === null) return nein("bis", "Bitte angeben, bis wann der Dienst geht.");
+  if (t === null) return nein("bis", "Bitte das geplante Ende des Dienstes angeben.");
   if (von === null || alt === null) return nein("zeit", "Beginn oder Ende der Stelle sind nicht lesbar.");
   if (t <= jetzt || t <= von) return nein("bis", "Das neue Ende muss in der Zukunft liegen.");
   if (t > von + GRENZEN.STELLE_MAX_TAGE * TAG) return nein("bis_grenze", `Eine Behandlungsstelle läuft höchstens ${GRENZEN.STELLE_MAX_TAGE} Tage.`);
@@ -1283,9 +1283,9 @@ function endeAendern(s, neu, z, jetzt) {
 }
 function stelleBeenden(s, faelle, z, jetzt) {
   if (!z.leiten) return nein("recht", "Beenden dürfen die Leitung der Stelle, die Führung oder die Leitung.");
-  if (s.status !== "offen") return nein("beendet", "Diese Behandlungsstelle ist schon beendet.");
+  if (s.status !== "offen") return nein("beendet", "Diese Behandlungsstelle ist bereits beendet.");
   const da = faelle.filter((f) => f.stelle_id === s.id && istAnwesend(f)).length, weg = faelle.filter((f) => f.stelle_id === s.id && istDraussen(f)).length;
-  if (!da && weg) return nein("anwesend", `${weg === 1 ? "Ein Notfall ist" : weg + " Notfälle sind"} noch draußen. Zuerst „Angekommen“ oder den Verbleib eintragen.`);
+  if (!da && weg) return nein("anwesend", `${weg === 1 ? "Ein Außeneinsatz ist" : weg + " Außeneinsätze sind"} noch nicht beendet. Zuerst „Eingetroffen“ oder den Verbleib eintragen.`);
   if (da) return nein("anwesend", `${da === 1 ? "Ein Patient ist" : da + " Patienten sind"} noch anwesend. Zuerst den Verbleib eintragen.`);
   return { ok: true, setzen: { status: "beendet", beendet_am: pbZeit(jetzt) } };
 }
@@ -1294,7 +1294,7 @@ function endeHinweis(s, faelle, jetzt) {
   if (s.status !== "offen" || bis === null || jetzt < bis - GRENZEN.HINWEIS_ENDE_MIN * MINUTE) return "";
   if (jetzt < bis) return `Dienst endet um ${uhrzeitBerlin(bis)}, verlängern?`;
   const da = faelle.filter((f) => f.stelle_id === s.id && istAnwesend(f)).length, weg = faelle.filter((f) => f.stelle_id === s.id && istDraussen(f)).length;
-  if (weg) return `Dienst überzogen: ${[da ? `${da === 1 ? "1 Patient" : da + " Patienten"} anwesend` : "", `${weg} draußen`].filter(Boolean).join(", ")}. Verlängern oder Verbleib eintragen.`;
+  if (weg) return `Dienst überzogen: ${[da ? `${da === 1 ? "1 Patient" : da + " Patienten"} anwesend` : "", `${weg} im Außeneinsatz`].filter(Boolean).join(", ")}. Verlängern oder Verbleib eintragen.`;
   if (!da) return `Dienst endete um ${uhrzeitBerlin(bis)}. Verlängern oder beenden.`;
   return `Dienst überzogen: ${da === 1 ? "1 Patient" : da + " Patienten"} anwesend. Verlängern oder Verbleib eintragen.`;
 }
@@ -1316,8 +1316,8 @@ function abPruefen(roh, jetzt) {
 }
 function anfragen(p, bisher) {
   if (!p) return nein2("konto", "Dieses Konto kann nicht in die Dienstliste.");
-  if (bisher && bisher.status === "aktiv") return nein2("schon", "Du stehst schon in der Dienstliste.");
-  if (bisher && bisher.status === "angefragt") return nein2("schon", "Deine Anfrage wartet schon auf die Bestätigung.");
+  if (bisher && bisher.status === "aktiv") return nein2("schon", "Du bist bereits in der Dienstliste eingetragen.");
+  if (bisher && bisher.status === "angefragt") return nein2("schon", "Deine Anfrage wartet bereits auf Bestätigung.");
   if (bisher && bisher.status === "entzogen") return nein2("entzogen", "Der Zugang wurde entzogen. Eintragen kann dich nur Führung oder Leitung.");
   return { ok: true, setzen: { user_id: p.id, rolle: "helfer", status: "angefragt", wirksam_ab: "", bestaetigt_von: "", bestaetigt_als: "", bestaetigt_am: "", ausgetragen_am: "" } };
 }
@@ -1325,7 +1325,7 @@ function eintragen(o) {
   const als = bestaetigtAls(o.person, o.zugang);
   if (!als) return nein2("recht", "Eintragen und bestätigen dürfen Führung, Leitung oder die Leitung der Stelle.");
   if (!o.ziel || o.ziel.organization_id !== o.person.organization_id) return nein2("ziel", "Dieses Konto kann nicht in die Dienstliste.");
-  if (o.bisher && o.bisher.status === "aktiv") return nein2("schon", "Diese Person steht schon in der Dienstliste.");
+  if (o.bisher && o.bisher.status === "aktiv") return nein2("schon", "Diese Person ist bereits in der Dienstliste eingetragen.");
   if (o.bisher && o.bisher.status === "entzogen" && als === "leitung") return nein2("entzogen", "Der Zugang wurde entzogen. Neu eintragen nur durch Führung oder Leitung.");
   const rolle = txt(o.body.rolle) === "" ? "helfer" : o.body.rolle;
   if (ROLLEN.indexOf(rolle) < 0) return nein2("rolle", "Bitte Helfer oder Leitung der Stelle wählen.");
@@ -1349,7 +1349,7 @@ function eintragen(o) {
 }
 function ablehnen(e, p, z) {
   if (!bestaetigtAls(p, z)) return nein2("recht", "Ablehnen dürfen Führung, Leitung oder die Leitung der Stelle.");
-  if (e.status !== "angefragt") return nein2("status", "Hier wartet keine Anfrage.");
+  if (e.status !== "angefragt") return nein2("status", "Es liegt keine Anfrage vor.");
   return { ok: true, setzen: { status: "abgelehnt" } };
 }
 function andereLeitung(e, liste3, jetzt) {
@@ -1379,21 +1379,21 @@ function austragen(o) {
   if (e.user_id !== p.id && als === "leitung" && rolleVon(e) === "leitung") return nein2("rolle_recht", "Eine Leitung der Stelle tragen nur Führung oder Leitung aus.");
   if (zugeordnet.length) return nein2("uebergabe", `Zuerst übergeben: ${zugeordnet.map((f) => "Nr. " + f.nummer).join(", ")}.`);
   const draussen = o.faelle.filter((f) => istDraussen(f) && truppLesen(f.trupp).some((p2) => p2.id === e.user_id));
-  if (draussen.length) return nein2("uebergabe", `Noch mit einem Trupp draußen: ${draussen.map((f) => "Nr. " + f.nummer).join(", ")}. Zuerst „Angekommen“ eintragen oder den Trupp ändern.`);
+  if (draussen.length) return nein2("uebergabe", `Noch im Außeneinsatz: ${draussen.map((f) => "Nr. " + f.nummer).join(", ")}. Zuerst „Eingetroffen“ eintragen oder den Trupp ändern.`);
   if (o.stelleOffen && rolleVon(e) === "leitung" && !andereLeitung(e, o.liste, jetzt)) return nein2("letzte_leitung", "Zuerst eine andere Leitung der Stelle ernennen.");
   return { ok: true, setzen: { eintrag: { status: "ausgetragen", ausgetragen_am: pbZeit(jetzt) }, ohneZustaendig: [] } };
 }
 
 // src/lib/sanitaet/verbleib.ts
 var VERBLEIB = [
-  { id: "entlassen", name: "Entlassen", anWen: "minderjaehrig", frage: "An wen?", text: false },
+  { id: "entlassen", name: "Entlassen", anWen: "minderjaehrig", frage: "Übergeben an", text: false },
   { id: "rettungsdienst", name: "An den Rettungsdienst übergeben", anWen: "frei", frage: "Fahrzeug, Ziel", text: false },
-  { id: "arzt", name: "Selbst zum Arzt oder ins Krankenhaus", anWen: "minderjaehrig", frage: "Mit wem?", text: false },
-  { id: "andere_stelle", name: "An eine andere Behandlungsstelle", anWen: "pflicht", frage: "An welche?", text: false },
-  { id: "sorgeberechtigte", name: "An Sorgeberechtigte übergeben", anWen: "pflicht", frage: "An wen?", text: false },
+  { id: "arzt", name: "Selbstständig zum Arzt oder ins Krankenhaus", anWen: "minderjaehrig", frage: "Begleitperson", text: false },
+  { id: "andere_stelle", name: "An eine andere Behandlungsstelle", anWen: "pflicht", frage: "Name der Behandlungsstelle", text: false },
+  { id: "sorgeberechtigte", name: "An Sorgeberechtigte übergeben", anWen: "pflicht", frage: "Übergeben an", text: false },
   { id: "polizei", name: "An die Polizei übergeben", anWen: "frei", frage: "Dienststelle, Fahrzeug", text: false },
-  { id: "abgelehnt", name: "Behandlung oder Transport abgelehnt", anWen: "minderjaehrig", frage: "Wer hat entschieden?", text: true },
-  { id: "gegangen", name: "Ohne Abmeldung gegangen", anWen: "frei", frage: "", text: false },
+  { id: "abgelehnt", name: "Behandlung oder Transport abgelehnt", anWen: "minderjaehrig", frage: "Entscheidung durch", text: true },
+  { id: "gegangen", name: "Behandlungsstelle ohne Abmeldung verlassen", anWen: "frei", frage: "", text: false },
   { id: "verstorben", name: "Verstorben", anWen: "frei", frage: "", text: true },
   { id: "sonstiges", name: "Sonstiges", anWen: "frei", frage: "", text: true }
 ];
@@ -1412,11 +1412,11 @@ function verbleibPruefen(body, f) {
   const v = verbleibInfo(body.verbleib);
   if (!v) return { ok: false, grund: "verbleib", fehler: "Bitte den Verbleib wählen." };
   const an2 = einzeilig(body.verbleib_an), text = mehrzeilig(body.verbleib_text);
-  if (an2.length > LAENGEN.AN_WEN) return { ok: false, grund: "verbleib_an", fehler: `Höchstens ${LAENGEN.AN_WEN} Zeichen bei „${v.frage || "An wen?"}“.` };
+  if (an2.length > LAENGEN.AN_WEN) return { ok: false, grund: "verbleib_an", fehler: `Höchstens ${LAENGEN.AN_WEN} Zeichen bei „${v.frage || "Übergeben an"}“.` };
   if (text.length > LAENGEN.NOTIZ) return { ok: false, grund: "verbleib_text", fehler: `Die Bemerkung hat höchstens ${LAENGEN.NOTIZ} Zeichen.` };
   if (!an2 && anWenPflicht(v, f)) return { ok: false, grund: "verbleib_an", fehler: v.anWen === "pflicht" ? `${v.name}: ${v.frage}` : `Unter 18 Jahren: ${v.frage}` };
   if (!text && v.text) {
-    return { ok: false, grund: "verbleib_text", fehler: v.id === "abgelehnt" ? "Bitte festhalten, worüber aufgeklärt wurde und was abgelehnt wurde." : "Bitte kurz beschreiben." };
+    return { ok: false, grund: "verbleib_text", fehler: v.id === "abgelehnt" ? "Bitte die Aufklärung und die abgelehnten Maßnahmen dokumentieren." : "Bitte kurz beschreiben." };
   }
   return { ok: true, setzen: { verbleib: v.id, verbleib_an: an2, verbleib_text: text } };
 }
@@ -1454,11 +1454,11 @@ function faelligTexte(f, w, jetzt) {
   if (z.offen && z.ueberschritten) aus.push(`Ziel ${dauerText(z.ziel)}, wartet ${dauerText(z.wartet)}`);
   const e = erinnerung(f, w, jetzt);
   if (!e || !e.istFaellig) return aus;
-  if (e.bezug === null) return [...aus, "Zeit nicht lesbar, bitte nachsehen"];
+  if (e.bezug === null) return [...aus, "Zeit nicht lesbar, bitte kontrollieren"];
   const her = dauerText((jetzt - e.bezug) / MINUTE);
-  if (e.art === "ersteinschaetzung") aus.push(`Einschätzung fällig, da seit ${her}`);
-  else if (e.takt === null) aus.push(`Zuletzt gesehen vor ${her}, kein Takt hinterlegt`);
-  else aus.push(`Zuletzt gesehen vor ${her}, Takt ${dauerText(e.takt)}`);
+  if (e.art === "ersteinschaetzung") aus.push(`Ersteinschätzung fällig, Ankunft vor ${her}`);
+  else if (e.takt === null) aus.push(`Letzte Kontrolle vor ${her}, kein Intervall hinterlegt`);
+  else aus.push(`Letzte Kontrolle vor ${her}, Intervall ${dauerText(e.takt)}`);
   return aus;
 }
 function kurzVon(f) {
@@ -1585,7 +1585,7 @@ var FELD_NAMEN = {
   alter_wert: "Alter",
   alter_einheit: "Alter",
   alter_geschaetzt: "Alter",
-  beschwerde: "Kurzbeschwerde",
+  beschwerde: "Leitbeschwerde",
   ankunft_angegeben: "Ankunft"
 };
 function stammdatenPruefen(body, bisher, spaetestens, fruehestens) {
@@ -1593,7 +1593,7 @@ function stammdatenPruefen(body, bisher, spaetestens, fruehestens) {
   const kennzeichen = einzeilig(wert("kennzeichen")), name = einzeilig(wert("name")), vorname = einzeilig(wert("vorname")), beschwerde = einzeilig(wert("beschwerde"));
   if (kennzeichen.length > LAENGEN.KENNZEICHEN) return nein3("kennzeichen", `Das Kennzeichen hat höchstens ${LAENGEN.KENNZEICHEN} Zeichen.`);
   if (name.length > LAENGEN.NAME || vorname.length > LAENGEN.NAME) return nein3("name", `Der Name hat höchstens ${LAENGEN.NAME} Zeichen.`);
-  if (beschwerde.length > LAENGEN.BESCHWERDE) return nein3("beschwerde", `Die Kurzbeschwerde hat höchstens ${LAENGEN.BESCHWERDE} Zeichen.`);
+  if (beschwerde.length > LAENGEN.BESCHWERDE) return nein3("beschwerde", `Die Leitbeschwerde hat höchstens ${LAENGEN.BESCHWERDE} Zeichen.`);
   const alter = einzeilig(wert("alter_wert"));
   const einheit = txt(wert("alter_einheit")) || "jahre";
   if (alter !== "") {
@@ -1634,7 +1634,7 @@ function aufnehmen(o) {
   const s = stammdatenPruefen(body, {}, am, am - GRENZEN.ANKUNFT_RUECK_H * STUNDE);
   if (s.ok === false) return s;
   const stufe = stufeLesen(body.stufe);
-  if (txt(body.stufe) !== "" && !stufe) return nein3("stufe", "Diese Stufe gibt es nicht.");
+  if (txt(body.stufe) !== "" && !stufe) return nein3("stufe", "Diese Dringlichkeitsstufe gibt es nicht.");
   const p = platzPruefen(body.platz_id, "", stelle.plaetze, faelle.filter((f) => f.stelle_id === stelle.id));
   if (p.ok === false) return p;
   const zeit = pbZeit(am);
@@ -1665,18 +1665,18 @@ function aufnehmen(o) {
 }
 function offen(f) {
   if (f.stand === "storniert") return nein3("storniert", "Dieser Fall ist storniert.");
-  if (txt(f.ueberfuehrt_am)) return nein3("abgeschlossen", "Das Protokoll ist schon abgeschlossen.");
+  if (txt(f.ueberfuehrt_am)) return nein3("abgeschlossen", "Das Protokoll ist bereits abgeschlossen.");
   return null;
 }
-var NICHT_DA = nein3("nicht_da", "Dieser Fall ist schon beendet.");
+var NICHT_DA = nein3("nicht_da", "Dieser Fall ist bereits beendet.");
 function nichtDa(f) {
-  return istDraussen(f) ? nein3("noch_draussen", "Der Patient ist noch draußen. Zuerst „Angekommen“ eintragen.") : NICHT_DA;
+  return istDraussen(f) ? nein3("noch_draussen", "Der Patient ist noch im Außeneinsatz. Zuerst „Eingetroffen“ eintragen.") : NICHT_DA;
 }
 function einschaetzen(f, body, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
   const neu = stufeInfo(body.stufe);
-  if (!neu) return nein3("stufe", "Bitte eine Stufe wählen.");
+  if (!neu) return nein3("stufe", "Bitte eine Dringlichkeitsstufe wählen.");
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
   const { am, nachgetragen } = a.setzen;
@@ -1705,7 +1705,7 @@ function nachgesehen(f, body, wer, jetzt) {
   if (a.ok === false) return a;
   const { am, nachgetragen } = a.setzen;
   if (!istLaufend(f) && !nachgetragen) return NICHT_DA;
-  if (!stufeLesen(f.stufe) && (f.stand === "wartet" || f.stand === "transport" || istDraussen(f))) return nein3("erst_einschaetzen", "Noch nicht eingeschätzt: Bitte zuerst eine Stufe wählen.");
+  if (!stufeLesen(f.stufe) && (f.stand === "wartet" || f.stand === "transport" || istDraussen(f))) return nein3("erst_einschaetzen", "Ersteinschätzung offen: Bitte zuerst eine Dringlichkeitsstufe wählen.");
   const gesehen = zeitMs(f.letzte_sichtung_am);
   const gilt = istLaufend(f) && (gesehen === null || am >= gesehen);
   return {
@@ -1720,9 +1720,9 @@ function nachgesehenZurueck(f, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
   const t = zeitMs(f.letzte_sichtung_am);
-  if (!txt(f.letzte_sichtung_von) || t === null) return nein3("nichts", "Hier gibt es nichts zurückzunehmen.");
-  if (f.letzte_sichtung_von !== wer.id) return nein3("fremd", "Zurücknehmen kann nur, wer nachgesehen hat.");
-  if (jetzt - t > GRENZEN.RUECKGAENGIG_MIN * MINUTE) return nein3("zu_spaet", `Zurücknehmen geht ${GRENZEN.RUECKGAENGIG_MIN} Minuten lang.`);
+  if (!txt(f.letzte_sichtung_von) || t === null) return nein3("nichts", "Es gibt keine Kontrolle zum Zurücknehmen.");
+  if (f.letzte_sichtung_von !== wer.id) return nein3("fremd", "Zurücknehmen kann nur, wer die Kontrolle eingetragen hat.");
+  if (jetzt - t > GRENZEN.RUECKGAENGIG_MIN * MINUTE) return nein3("zu_spaet", `Zurücknehmen ist nur ${GRENZEN.RUECKGAENGIG_MIN} Minuten lang möglich.`);
   return {
     ok: true,
     setzen: { fall: { letzte_sichtung_am: txt(f.sichtung_davor), letzte_sichtung_von: "", sichtung_davor: "" }, verlauf: eintrag("nachgesehen_zurueck", jetzt, wer) }
@@ -1733,7 +1733,7 @@ function standAendern(f, neu, wer, jetzt) {
   if (zu) return zu;
   if (!istAnwesend(f)) return nichtDa(f);
   const stand = neu;
-  if (ANWESEND.indexOf(stand) < 0) return nein3("stand", "Bitte einen Stand wählen. Beenden geht über den Verbleib.");
+  if (ANWESEND.indexOf(stand) < 0) return nein3("stand", "Bitte einen Status wählen. Beendet wird über den Verbleib.");
   if (stand === f.stand) return nein3("gleich", "Daran ändert sich nichts.");
   const fall = { stand };
   if (stand === "wartet") fall.behandlung_ab = "";
@@ -1844,19 +1844,19 @@ function stornieren(f, grundRoh, dokuIstLeer, z, wer, jetzt) {
   if (zu) return zu;
   const grund = einzeilig(grundRoh);
   if (!z.leiten && !z.aufsicht) return nein3("recht", "Stornieren dürfen die Leitung der Stelle, Leitung und ärztliche Leitung.");
-  if (!dokuIstLeer && !z.aufsicht) return nein3("doku", "Es ist schon etwas dokumentiert. Stornieren dürfen dann nur Leitung und ärztliche Leitung.");
+  if (!dokuIstLeer && !z.aufsicht) return nein3("doku", "Es liegt bereits eine Dokumentation vor. Stornieren dürfen dann nur Leitung und ärztliche Leitung.");
   if (!grund) return nein3("grund", "Bitte einen Grund angeben, zum Beispiel „doppelt angelegt“.");
   if (grund.length > LAENGEN.GRUND) return nein3("grund", `Der Grund hat höchstens ${LAENGEN.GRUND} Zeichen.`);
   return { ok: true, setzen: { fall: { stand: "storniert", storniert_am: pbZeit(jetzt), storno_grund: grund }, verlauf: eintrag("storniert", jetzt, wer, { von: standName(f.stand), text: grund }) } };
 }
 
 // src/lib/sanitaet/draussen.ts
-var NICHT_DRAUSSEN = nein3("nicht_draussen", "Der Patient ist nicht mehr draußen.");
+var NICHT_DRAUSSEN = nein3("nicht_draussen", "Der Außeneinsatz ist bereits beendet.");
 var NACH = { nachgetragen: true };
 function ortPruefen(body, bisher) {
   const ort = einzeilig(hat(body, "ort") ? body.ort : bisher.ort), genau = einzeilig(hat(body, "ort_genau") ? body.ort_genau : bisher.ort_genau);
-  if (ort.length > LAENGEN.ORT) return nein3("ort", `Der Ort hat höchstens ${LAENGEN.ORT} Zeichen. Alles Weitere gehört zu „Genauer“.`);
-  if (genau.length > LAENGEN.ORT_GENAU) return nein3("ort_genau", `„Genauer“ hat höchstens ${LAENGEN.ORT_GENAU} Zeichen.`);
+  if (ort.length > LAENGEN.ORT) return nein3("ort", `Der Ort hat höchstens ${LAENGEN.ORT} Zeichen. Alles Weitere gehört zu „Nähere Angabe“.`);
+  if (genau.length > LAENGEN.ORT_GENAU) return nein3("ort_genau", `„Nähere Angabe“ hat höchstens ${LAENGEN.ORT_GENAU} Zeichen.`);
   return { ok: true, setzen: { ort, ort_genau: genau } };
 }
 function truppAuswahl(roh, dienst, bisher, streng, jetzt) {
@@ -1867,7 +1867,7 @@ function truppAuswahl(roh, dienst, bisher, streng, jetzt) {
     const d = dienst.find((e) => e.user_id === id && eintragGilt(e, jetzt)), alt = bisher.find((p) => p.id === id);
     if (d) aus.push({ id, name: einzeilig(d.name).slice(0, LAENGEN.PERSON_NAME) });
     else if (alt) aus.push(alt);
-    else if (streng) return nein3("trupp", "Jemand aus dem Trupp steht gerade nicht im Dienst.");
+    else if (streng) return nein3("trupp", "Eine Person aus dem Trupp ist derzeit nicht im Dienst.");
   }
   if (aus.length > GRENZEN.TRUPP_MAX) return streng ? nein3("trupp", `Höchstens ${GRENZEN.TRUPP_MAX} Personen im Trupp.`) : { ok: true, setzen: aus.slice(0, GRENZEN.TRUPP_MAX) };
   return { ok: true, setzen: aus };
@@ -1875,7 +1875,7 @@ function truppAuswahl(roh, dienst, bisher, streng, jetzt) {
 function beginnen(o) {
   const { body, stelle, wer, jetzt } = o;
   const w = body.draussen === "los" ? WEG[0] : body.draussen === "patient" ? WEG[1] : null;
-  if (!w) return nein3("draussen", "Bitte „Wir gehen los“ oder „Wir sind schon beim Patienten“ wählen.");
+  if (!w) return nein3("draussen", "Bitte „Trupp rückt aus“ oder „Bereits beim Patienten“ wählen.");
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
   const p = ortPruefen(body, {});
@@ -1919,14 +1919,14 @@ function zeitMelden(f, body, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
   const i = WEG.findIndex((w) => w.id === body.zeit);
-  if (i !== 1 && i !== 2) return nein3("zeit", "Bitte „Beim Patienten“ oder „Unterwegs“ wählen.");
+  if (i !== 1 && i !== 2) return nein3("zeit", "Bitte „Beim Patienten“ oder „Transportbeginn“ wählen.");
   if (!vonDraussen(f)) return NICHT_DRAUSSEN;
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
   const { am, nachgetragen } = a.setzen, da = zeitMs(f[WEG[i].feld]), rest = nachgetragen ? NACH : {};
-  if (!nachgetragen && da !== null) return nein3("gleich", `„${WEG[i].name}“ steht schon da: ${uhrzeitBerlin(da)} Uhr.`);
+  if (!nachgetragen && da !== null) return nein3("gleich", `„${WEG[i].name}“ ist bereits eingetragen: ${uhrzeitBerlin(da)} Uhr.`);
   if (!nachgetragen && !istDraussen(f)) return NICHT_DRAUSSEN;
-  if (da !== null) return { ok: true, setzen: { fall: {}, verlauf: eintrag("weg", am, wer, __spreadValues({ nach: WEG[i].name, text: `Es gilt ${uhrzeitBerlin(da)} Uhr, das stand schon da.` }, rest)) } };
+  if (da !== null) return { ok: true, setzen: { fall: {}, verlauf: eintrag("weg", am, wer, __spreadValues({ nach: WEG[i].name, text: `Es gilt die bereits eingetragene Zeit: ${uhrzeitBerlin(da)} Uhr.` }, rest)) } };
   const gilt = dazwischen(f, i, am);
   return { ok: true, setzen: { fall: { [WEG[i].feld]: pbZeit(gilt) }, verlauf: eintrag("weg", gilt, wer, __spreadValues({ nach: WEG[i].name }, rest)) } };
 }
@@ -1938,8 +1938,8 @@ function angekommen(f, body, plaetze, faelle, wer, jetzt) {
   if (a.ok === false) return a;
   const { am, nachgetragen } = a.setzen, rest = nachgetragen ? NACH : {};
   if (!istDraussen(f)) {
-    if (nachgetragen) return { ok: true, setzen: { fall: {}, verlauf: eintrag("angekommen", am, wer, __spreadValues({ text: "Das stand schon da." }, rest)) } };
-    return istAnwesend(f) ? nein3("gleich", "Der Patient ist schon als angekommen eingetragen.") : NICHT_DRAUSSEN;
+    if (nachgetragen) return { ok: true, setzen: { fall: {}, verlauf: eintrag("angekommen", am, wer, __spreadValues({ text: "Bereits eingetragen." }, rest)) } };
+    return istAnwesend(f) ? nein3("gleich", "Die Ankunft des Patienten ist bereits eingetragen.") : NICHT_DRAUSSEN;
   }
   const p = platzPruefen(body.platz_id, f.id, plaetze, faelle.filter((x) => x.stelle_id === f.stelle_id));
   if (p.ok === false) return p;
@@ -1960,15 +1960,15 @@ function zeitBerichtigen(f, body, wer, jetzt) {
   const i = WEG.findIndex((w2) => w2.id === body.zeit);
   if (i < 0) return nein3("zeit", "Diese Zeit gibt es nicht.");
   const w = WEG[i], alt = zeitMs(f[w.feld]), hier = w.id === "angekommen";
-  if (hier && alt === null) return nein3("nicht_da", "Zuerst „Angekommen“ tippen, dann lässt sich die Zeit berichtigen.");
+  if (hier && alt === null) return nein3("nicht_da", "Zuerst „Eingetroffen“ eintragen, dann lässt sich die Zeit berichtigen.");
   const a = amLesen(body.am, jetzt);
   if (a.ok === false) return a;
   const rest = __spreadValues({ text: w.name, von: alt === null ? "noch offen" : uhrzeitBerlin(alt) }, a.setzen.nachgetragen ? NACH : {});
   if (txt(body.um).trim() === "") {
     if (alt === null) return nein3("gleich", "Daran ändert sich nichts.");
     if (hier) {
-      if (f.stand !== "wartet" || zeitMs(f.behandlung_ab) !== null) return nein3("in_behandlung", "Entfernen geht nur, solange der Patient hier noch wartet. Die Uhrzeit lässt sich berichtigen.");
-      return { ok: true, setzen: { fall: { stand: "draussen", angekommen_am: "", platz_id: "" }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: "entfernt, noch draußen" })) } };
+      if (f.stand !== "wartet" || zeitMs(f.behandlung_ab) !== null) return nein3("in_behandlung", "Entfernen ist nur möglich, solange der Patient im Wartebereich ist. Die Uhrzeit lässt sich berichtigen.");
+      return { ok: true, setzen: { fall: { stand: "draussen", angekommen_am: "", platz_id: "" }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: "entfernt, wieder im Außeneinsatz" })) } };
     }
     if (i < 2 && zeitMs(f[WEG[1 - i].feld]) === null) return nein3("zeit_beginn", "Der Beginn muss stehen bleiben. Bitte die Uhrzeit berichtigen.");
     return { ok: true, setzen: { fall: { [w.feld]: "" }, verlauf: eintrag("zeit_berichtigt", a.setzen.am, wer, __spreadProps(__spreadValues({}, rest), { nach: "entfernt" })) } };
@@ -2026,13 +2026,13 @@ function freihalten(f, body, plaetze, faelle, wer, jetzt) {
   const p = platzPruefen(id, f.id, plaetze, hier);
   if (p.ok === false) return p;
   const andere = gehaltenFuer(id, hier.filter((x) => x.id !== f.id));
-  if (andere) return nein3("platz_gehalten", `${platzName(id, plaetze, "Der Platz")} ist schon für Nr. ${andere.nummer} freigehalten.`);
+  if (andere) return nein3("platz_gehalten", `${platzName(id, plaetze, "Der Platz")} ist bereits für Nr. ${andere.nummer} freigehalten.`);
   return { ok: true, setzen: { fall: { halt_platz_id: id }, verlauf: eintrag("freihalten", jetzt, wer, __spreadProps(__spreadValues({}, alt ? { von: platzName(alt, plaetze, "Platz") } : {}), { nach: platzName(id, plaetze, "") })) } };
 }
 function stelleWechseln(f, ziel, von, alle, wer, jetzt) {
   const zu = offen(f);
   if (zu) return zu;
-  if (!istDraussen(f)) return istAnwesend(f) ? nein3("nicht_draussen", "Der Patient ist schon hier. Zum Übergeben bitte beenden mit „An eine andere Behandlungsstelle“.") : nichtDa(f);
+  if (!istDraussen(f)) return istAnwesend(f) ? nein3("nicht_draussen", "Der Patient ist bereits in der Behandlungsstelle. Zur Übergabe bitte beenden mit „An eine andere Behandlungsstelle“.") : nichtDa(f);
   if (!ziel || ziel.einsatz_id !== f.einsatz_id || ziel.organization_id !== f.organization_id) return nein3("stelle", "Diese Behandlungsstelle gibt es in diesem Dienst nicht.");
   if (ziel.id === f.stelle_id) return nein3("gleich", "Daran ändert sich nichts.");
   if (!stelleOffen(ziel, alle, jetzt)) return nein3("stelle_zu", `${ziel.name} ist nicht mehr offen.`);
@@ -2136,7 +2136,7 @@ function dokuLeer(werte, vorbelegt = {}) {
 // src/lib/sanitaet/aufbewahrung.ts
 function abschlussPruefen(f, z, personId) {
   if (f.stand === "storniert") return { ok: false, grund: "storniert", fehler: "Dieser Fall ist storniert." };
-  if (txt(f.ueberfuehrt_am)) return { ok: false, grund: "abgeschlossen", fehler: "Das Protokoll ist schon abgeschlossen." };
+  if (txt(f.ueberfuehrt_am)) return { ok: false, grund: "abgeschlossen", fehler: "Das Protokoll ist bereits abgeschlossen." };
   if (!darfAbschliessen(z, personId, f)) return { ok: false, grund: "recht", fehler: "Dieses Protokoll kannst du nicht abschließen." };
   if (f.stand !== "beendet") return { ok: false, grund: "verbleib", fehler: "Zuerst den Verbleib eintragen." };
   return { ok: true, setzen: { fallId: f.id } };
@@ -2503,7 +2503,7 @@ function auswerten(stelle, alle, werte) {
 }
 function ausgangName(id) {
   var _a, _b;
-  return (_b = (_a = VERBLEIB.find((v) => v.id === id)) == null ? void 0 : _a.name) != null ? _b : "Anderes";
+  return (_b = (_a = VERBLEIB.find((v) => v.id === id)) == null ? void 0 : _a.name) != null ? _b : "Sonstiger Verbleib";
 }
 function darfAuswertung(p) {
   return !!p && (p.leitung || p.fuehrung || p.aerztlich);
