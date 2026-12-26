@@ -3657,7 +3657,7 @@ Die Fallnummer ist jetzt je Einsatz eindeutig (Index `idx_san_faelle_nr_einsatz`
 ### Geprüft
 
 `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` richtet ein leeres PocketBase ein und geht einen
-Dienst mit erfundenen Daten durch: 297 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
+Dienst mit erfundenen Daten durch: 300 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
 Darin: ohne Zugang, angefragt, abgelehnt, ausgetragen, entzogen, fremde Organisation, Modul aus, Probealarm; Nachlauf;
 zwei Geräte auf einen Platz; veralteter Stand bei Fall, Plätzen und Doku; dreimal Abschließen, ein Protokoll; Übernahme nach
 24 h; Nachtragen nach dem Abschluss (wer mitgeschrieben hat, sonst niemand; vier im selben Augenblick, genau einer; nicht

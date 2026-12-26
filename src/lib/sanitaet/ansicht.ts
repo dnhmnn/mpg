@@ -6,7 +6,7 @@ import { einzeilig, txt } from '../einsatzdoku/text'
 import { tafelZeile, type Tafel, type TafelZeile } from './anzeige'
 import { istLaufend, vonDraussen } from './fristen'
 import type { AlterEinheit, Platz, SanFall, SanWerte, VerlaufEintrag, Wer } from './typen'
-import { truppLesen } from './weg'
+import { haltBelegt, truppLesen } from './weg'
 
 export interface FallAnsicht extends TafelZeile {
   stelle_id: string
@@ -43,6 +43,8 @@ export interface FallAnsicht extends TafelZeile {
   ort_genau: string
   trupp: Wer[]
   halt_platz_id: string
+  /** Der freigehaltene Platz ist gerade nicht zu haben, ein Vermerk sperrt ja nichts */
+  halt_belegt: boolean
 }
 
 export function fallAnsicht(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>[], w: SanWerte, jetzt: number): FallAnsicht {
@@ -57,6 +59,7 @@ export function fallAnsicht(f: SanFall, plaetze: Platz[], alle: Partial<SanFall>
     storniert_am: txt(f.storniert_am), storno_grund: txt(f.storno_grund), ueberfuehrt_am: txt(f.ueberfuehrt_am),
     von_draussen: vonDraussen(f), los_am: txt(f.los_am), patient_am: txt(f.patient_am), unterwegs_am: txt(f.unterwegs_am), angekommen_am: txt(f.angekommen_am),
     ort: txt(f.ort), ort_genau: txt(f.ort_genau), trupp: truppLesen(f.trupp), halt_platz_id: txt(f.halt_platz_id),
+    halt_belegt: haltBelegt(f, plaetze, alle),
   }
 }
 

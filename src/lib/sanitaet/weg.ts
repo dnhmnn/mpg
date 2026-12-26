@@ -100,6 +100,14 @@ export function gehaltenFuer<T extends Partial<SanFall>>(platzId: string, faelle
   return platzId ? faelle.find(f => istLaufend(f) && txt(f.halt_platz_id) === platzId && !txt(f.platz_id)) || null : null
 }
 
+/** Der freigehaltene Platz ist inzwischen belegt oder gesperrt. Der Vermerk bleibt stehen: Wird der Platz wieder frei, gilt er. */
+export function haltBelegt(f: Partial<SanFall>, plaetze: Platz[], faelle: Partial<SanFall>[]): boolean {
+  const id = txt(f.halt_platz_id)
+  if (id === '') return false
+  const p = plaetze.find(x => x.id === id)
+  return !p || p.gesperrt === true || faelle.some(x => x.id !== f.id && istLaufend(x) && txt(x.platz_id) === id)
+}
+
 export function platzName(id: unknown, plaetze: Platz[], sonst: string): string {
   const p = plaetze.find(x => x.id === txt(id))
   return p ? p.name : sonst

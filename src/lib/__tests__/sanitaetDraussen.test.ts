@@ -229,6 +229,13 @@ describe('Ort, Trupp, Freihalten', () => {
     const liegt = fall({ stand: 'behandlung', platz_id: L4, nummer: 3 })
     expect(S.tafel(stelle(), [f, liegt], W, U('21:30')).bereiche[0].plaetze[1]).toMatchObject({ frei: false, halt: null })
   })
+  it('der Trupp sieht sofort, wenn der freigehaltene Platz weg ist', () => {
+    const f = fall({ halt_platz_id: L4 }), sicht = (alle: SanFall[], plaetze = stelle().plaetze as Platz[]) => S.fallAnsicht(f, plaetze, alle, W, U('21:30')).halt_belegt
+    const liegt = fall({ id: 'faelleanderer01', stand: 'behandlung', platz_id: L4, nummer: 3 })
+    expect([sicht([f]), sicht([f, liegt]), sicht([f, { ...liegt, stand: 'beendet' }]), sicht([f, { ...liegt, platz_id: L3 }])]).toEqual([false, true, false, false])
+    expect(sicht([f], (stelle().plaetze as Platz[]).map(p => (p.id === L4 ? { ...p, gesperrt: true } : p)))).toBe(true)
+    expect(S.fallAnsicht(fall(), stelle().plaetze as Platz[], [liegt], W, U('21:30')).halt_belegt).toBe(false)
+  })
   it('mit dem Beenden, dem Storno und dem Belegen ist der Vermerk fort', () => {
     const f = fall({ halt_platz_id: L4 })
     expect(gut(S.beenden(f, { verbleib: 'entlassen' }, DANA, U('21:30'))).fall.halt_platz_id).toBe('')

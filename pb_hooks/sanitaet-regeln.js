@@ -120,6 +120,7 @@ __export(server_exports, {
   freihalten: () => freihalten,
   gehaltenFuer: () => gehaltenFuer,
   geschriebenDazu: () => geschriebenDazu,
+  haltBelegt: () => haltBelegt,
   helferKurz: () => helferKurz,
   initialenAus: () => initialenAus,
   initialenSauber: () => initialenSauber,
@@ -763,6 +764,12 @@ function wegKurz(f) {
 }
 function gehaltenFuer(platzId, faelle) {
   return platzId ? faelle.find((f) => istLaufend(f) && txt(f.halt_platz_id) === platzId && !txt(f.platz_id)) || null : null;
+}
+function haltBelegt(f, plaetze, faelle) {
+  const id = txt(f.halt_platz_id);
+  if (id === "") return false;
+  const p = plaetze.find((x) => x.id === id);
+  return !p || p.gesperrt === true || faelle.some((x) => x.id !== f.id && istLaufend(x) && txt(x.platz_id) === id);
 }
 function platzName(id, plaetze, sonst) {
   const p = plaetze.find((x) => x.id === txt(id));
@@ -2095,7 +2102,8 @@ function fallAnsicht(f, plaetze, alle, w, jetzt) {
     ort: txt(f.ort),
     ort_genau: txt(f.ort_genau),
     trupp: truppLesen(f.trupp),
-    halt_platz_id: txt(f.halt_platz_id)
+    halt_platz_id: txt(f.halt_platz_id),
+    halt_belegt: haltBelegt(f, plaetze, alle)
   });
 }
 var FELDER_GERAET = [

@@ -376,8 +376,8 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
 - **Zeiten:** Jeder Tipp setzt eine leere Zeit, nichts wird überschrieben. Vergessen: Uhrzeit antippen, berichtigen, nachtragen
   oder entfernen; sie muss zwischen den Nachbarn liegen, und im Verlauf stehen alte und neue Zeit. „Doch noch draußen“ nimmt
   eine versehentliche Ankunft zurück. „Schon hier? Angekommen“ überspringt vergessene Schritte.
-- **Platz freihalten ist ein Vermerk, keine Sperre:** Wer den Platz dringender braucht, belegt ihn trotzdem; dann fällt der
-  Vermerk weg und beide Seiten sehen es. Bei der Ankunft reicht „Angekommen, auf Liege 4“.
+- **Platz freihalten ist ein Vermerk, keine Sperre:** Wer den Platz dringender braucht, belegt ihn trotzdem. Tafel
+  und Trupp sehen es sofort („Liege 4 ist inzwischen belegt“, `halt_belegt`); wird er wieder frei, gilt der Vermerk weiter. Bei der Ankunft reicht „Angekommen, auf Liege 4“.
 - **Andere Behandlungsstelle** desselben Dienstes: solange der Patient draußen ist, mit allem, was schon eingetragen ist. Dafür
   zählen die Nummern jetzt **je Einsatz** durch, nicht je Stelle; die Nummer am Bändchen bleibt also dieselbe.
 - **Ohne Ankunft:** „Vor Ort versorgt“ und „Rettungsdienst übernimmt hier“ führen zum Beenden mit vorgewähltem Verbleib, den

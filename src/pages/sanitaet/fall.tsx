@@ -35,7 +35,7 @@ export function FallSeite(p: SdProps & { fallId: string }) {
   const arbeiten = darf.arbeiten && da
   // Platz, Stand und Übergabe nur mit Netz: Zwei Geräte würden sonst Verschiedenes festlegen
   const mitNetz = arbeiten && !alt
-  const weg = f.stand === 'draussen' ? f.weg : null, haltName = platzName(f.halt_platz_id, d.stelle.plaetze, '')
+  const weg = f.stand === 'draussen' ? f.weg : null, haltName = f.halt_belegt ? '' : platzName(f.halt_platz_id, d.stelle.plaetze, '')
   const s = sichtung(f, d.verlauf, wer.id, jetzt)
   const klappe = (x: typeof auf) => { setAuf(auf === x ? '' : x); setStufe('') }
   const tu = async (name: string, body: Record<string, unknown>, ok: string) => {

@@ -145,7 +145,7 @@ export function Zeiten({ f, jetzt, tu, laeuft, darf, melden }: { f: FallVoll; je
 export function WegKarte({ d, alt, g, tu, laeuft, jetzt, melden, beenden }: { d: FallAntwort; alt: boolean; g: Geraet; tu: Tu; laeuft: string; jetzt: number; melden: SdProps['melden']; beenden: (verbleib: string) => void }) {
   const f = d.fall, weiter = naechsterSchritt(f)
   const [waehlt, setWaehlt] = useState(false)
-  const halt = alt ? '' : platzName(f.halt_platz_id, d.stelle.plaetze, '')
+  const gehalten = platzName(f.halt_platz_id, d.stelle.plaetze, ''), halt = alt || f.halt_belegt ? '' : gehalten
   const zu = !!laeuft, zeit = laeuft === 'weg' || laeuft === 'angekommen'
   async function da(platz_id: string, name: string) {
     const r = await tu('angekommen', platz_id ? { platz_id } : {}, name ? `Angekommen, ${name}.` : 'Angekommen, im Wartebereich.')
@@ -173,7 +173,8 @@ export function WegKarte({ d, alt, g, tu, laeuft, jetzt, melden, beenden }: { d:
       </div>
       {weiter !== 'angekommen' && <button type="button" className="sd-verweis dr-schon" disabled={zu} onClick={() => { void da(halt ? f.halt_platz_id : '', halt) }}>Schon hier? {halt ? `Angekommen, auf ${halt}` : 'Angekommen'}</button>}
       {waehlt && mitPlaetzen && <PlatzAuswahl g={g} f={f} laeuft={zu} wert={null} ohne="Wartebereich" waehle={(id, name) => { void da(id, name) }} />}
-      {weiter === 'angekommen' && alt && f.halt_platz_id && <p className="eza-auf-zeile">Ohne Netz kommt der Patient erst in den Wartebereich. Der freigehaltene Platz bleibt für ihn vermerkt.</p>}
+      {f.halt_belegt && gehalten && <p className="eza-auf-zeile" role="status"><b>{gehalten} ist inzwischen belegt.</b> {mitPlaetzen ? 'Unten einen anderen Platz freihalten oder bei der Ankunft wählen.' : 'Bei der Ankunft einen anderen Platz wählen.'}</p>}
+      {weiter === 'angekommen' && alt && f.halt_platz_id && !f.halt_belegt && <p className="eza-auf-zeile">Ohne Netz kommt der Patient erst in den Wartebereich. Der freigehaltene Platz bleibt für ihn vermerkt.</p>}
     </section>
   )
 }
@@ -207,7 +208,7 @@ export function OrtUndZiel({ d, alt, g, wer, tu, laeuft }: { d: FallAntwort; alt
       </Buendel>
       <AbKopf titel="Platz und Ziel" />
       <Buendel className="umbruch">
-        {d.stelle.plaetze.length > 0 && <BuendelZeile vorn={icon('liege')} titel={halt || 'Kein Platz freigehalten'} unter={halt ? 'freigehalten' : 'Geht auch von der Tafel aus'} wert={alt ? undefined : halt ? 'Ändern' : 'Freihalten'} offen={auf === 'platz'} onClick={alt ? undefined : () => klappe('platz')} />}
+        {d.stelle.plaetze.length > 0 && <BuendelZeile vorn={icon('liege')} titel={halt || 'Kein Platz freigehalten'} unter={halt ? (f.halt_belegt ? 'inzwischen belegt' : 'freigehalten') : 'Geht auch von der Tafel aus'} wert={alt ? undefined : halt ? 'Ändern' : 'Freihalten'} offen={auf === 'platz'} onClick={alt ? undefined : () => klappe('platz')} />}
         {auf === 'platz' && !alt && <PlatzAuswahl g={g} f={f} laeuft={laeuft} halten wert={f.halt_platz_id} ohne="Keinen freihalten" waehle={(id, name) => { if (id !== f.halt_platz_id) void tun('freihalten', { platz_id: id }, name ? `${name} ist freigehalten.` : 'Kein Platz mehr freigehalten.') }} />}
         <BuendelZeile vorn={icon('stelle')} titel={d.stelle.name} unter="Behandlungsstelle" wert={andere.length && !alt ? 'Andere' : undefined} offen={auf === 'stelle'} onClick={andere.length && !alt ? () => klappe('stelle') : undefined} />
         {auf === 'stelle' && !alt && (
