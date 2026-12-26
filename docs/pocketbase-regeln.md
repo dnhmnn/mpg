@@ -3630,6 +3630,13 @@ und die Löschfristen laufen nicht.
 
 PocketBase darf nicht mit `--dev` laufen: Dann schreibt es jede Datenbankanweisung samt Namen ins Log.
 
+### Nachgereichte Einträge (P8, ohne Netz)
+
+Aufnehmen, Einschätzen, Nachgesehen, Notiz und Beenden nehmen die Uhrzeit der Eingabe an (`am`, höchstens 24 h zurück, nie
+in der Zukunft); im Verlauf steht „nachgetragen“. Sie gelten auch, wenn die Person inzwischen ausgetragen ist, solange sie
+zu dieser Uhrzeit im Dienst stand; nach entzogenem Zugang nie. Jeder Vorgang zählt über seine Kennung einmal, und die Antwort nennt mit
+`vorher` die Fassung davor. Auf dem Gerät liegt alles verschlüsselt, der Tafel-Stand höchstens 6 h, Einträge höchstens 24 h.
+
 ### Was der Hook an anderen Stellen sperrt
 
 - **Einsatz** (`einsaetze`): Solange eine Behandlungsstelle offen ist, bleiben Nummer, Status, Herkunft und Organisation;
@@ -3641,7 +3648,7 @@ PocketBase darf nicht mit `--dev` laufen: Dann schreibt es jede Datenbankanweisu
 ### Geprüft
 
 `node docs/entwuerfe/sanitaetsdienst/pruefung.mjs <pocketbase> <port>` richtet ein leeres PocketBase ein und geht einen
-Dienst mit erfundenen Daten durch: 228 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
+Dienst mit erfundenen Daten durch: 251 Prüfungen, bestanden auf 0.23.4, 0.28.4 und 0.40.5.
 Darin: ohne Zugang, angefragt, abgelehnt, ausgetragen, entzogen, fremde Organisation, Modul aus, Probealarm; Nachlauf;
 zwei Geräte auf einen Platz; veralteter Stand bei Fall, Plätzen und Doku; dreimal Abschließen, ein Protokoll; Übernahme nach
 24 h; Nachtragen nach dem Abschluss (wer mitgeschrieben hat, sonst niemand; vier im selben Augenblick, genau einer; nicht

@@ -1,5 +1,5 @@
 // Papiervorlagen für den Ausfall (P8): Aufnahmebogen (ein Patient, eine Seite) und Übersichtsliste statt der Tafel, leer zum
-// Ausdrucken vor dem Dienst. Als Text, damit ein Prüffall sie lesen kann (sanitaetSeiten.test.ts). Geöffnet mit
+// Ausdrucken vor dem Dienst. Als Text, damit ein Prüffall sie lesen kann (sanitaetGeraet.test.ts). Geöffnet mit
 // druckFensterOeffnen (src/lib/cirsDruck.ts). Alle Werte maskiert. Keine Zielzeiten und keine Grenzwerte: Die gibt
 // Responda auch auf Papier nicht vor.
 import { escapeHtml as h } from '../../lib/aelrdDruck'

@@ -199,7 +199,7 @@ Dunkelrot-Design im gemeinsamen Rahmen mit den Bausteinen von Design A (Einsätz
 | P5 Formular Modus Fall | `Doku.tsx` mit `fall`-Prop, Entwurf je Person und Fall, Konflikte, Kleine Hilfeleistung. Gebaut am 25.12.2026, siehe 7.3 |
 | P6 App-Rahmen und Einrichten | Registrierung der App, Standorte, Ziele und Takte, Stelle eröffnen, Dienstliste. Gebaut am 25.12.2026, siehe 7.4. Offen: Ampelwerte je Organisation anpassen |
 | P7 Tafel, Aufnahme, Fall, Bildschirm | Seiten, Abfrage im Takt, Übergabe, MANV-Band. Gebaut am 25.12.2026, siehe 7.5 |
-| P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen |
+| P8 Ohne Netz | Tafel-Stand im Tresor, Ereignisse, Warteschlange, Papiervorlagen. Gebaut am 26.12.2026, siehe 7.6 |
 | P9 Nachbereitung | Statistik anonym, Verweis im Einsatz, Vorschlag „Ich war dabei“ aus der Dienstliste |
 
 Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
@@ -321,6 +321,35 @@ Erster echter Dienst erst nach P8 und nach der fachkundigen Klärung (5).
 - Geprüft im Browser gegen PocketBase 0.23.4: zwei Personen am selben Patienten, verlorene Antwort, belegter Platz, ohne
   Netz, falsch gehende Uhr und andere Zeitzone am Gerät, falsche PIN, Trennen; Telefon (auch 320 px), Tablet, Computer,
   Fernseher, dunkel. Hook-Prüflauf auf 0.23.4, 0.28.4 und 0.40.5. Am iPhone und an einem echten Fernseher noch anzusehen.
+
+### 7.6 Ohne Netz und Papier (P8), gebaut am 26.12.2026
+
+- **Was ohne Netz geht:** Tafel und Patienten lesen (letzter Stand, höchstens 6 h alt, mit Uhrzeit), aufnehmen, einschätzen,
+  nachsehen, Notiz, Angaben, beenden, Protokoll schreiben. **Nur mit Netz:** Platz, Stand, Übergabe, Name aufdecken (außer
+  dem selbst eingegebenen), Protokoll abschließen, stornieren, zurücknehmen; zwei Geräte legten sonst Verschiedenes fest.
+- **Nummer:** Die vergibt nur der Server. Bis dahin steht groß die Uhrzeit da und auf der Tafel „neu“; kommt die Nummer, sagt
+  das Gerät „bitte aufs Bändchen schreiben“, bis es jemand bestätigt. War der gewählte Platz inzwischen belegt, steht der
+  Patient im Wartebereich, und das Gerät sagt es.
+- **Übertragen** (`geraet.ts`, reine Rechnung `ohneNetz.ts`): der Reihe nach, unter der Person und mit der Uhrzeit der Eingabe
+  („nachgetragen“ im Verlauf), auch vom Hub aus und nach einem Neustart, immer nur ein Fenster. Eine verlorene Antwort wird
+  nach 1,5 s wiederholt, danach spätestens alle 20 s; dank eigener Kennung zählt sie einmal. Hat jemand anderes den Patienten
+  inzwischen geändert, geht Beenden nicht still durch: „Braucht dich“ mit „Trotzdem beenden“. Bei Angaben stört nur eine
+  Änderung am selben Feld. Notiz und Nachgesehen lassen die Fassung am Server stehen (`OHNE_FASSUNG`); die Antwort nennt
+  `vorher`, daran erkennt das Gerät fremde Änderungen dazwischen.
+- **Seite „Noch auf dem Gerät“** (`?seite=wartet`): was wartet, was jemanden braucht, Nummern fürs Bändchen; Namen erst auf
+  „Inhalt zeigen“. Beim Abmelden wird gewarnt; die Einträge bleiben für dieselbe Person liegen, nach 24 h löscht das Gerät den
+  Inhalt und sagt, dass etwas fehlt. Eine andere Person am Gerät sieht und sendet sie nicht.
+- **Protokoll:** beginnt ohne Netz mit Einsatznummer und den Angaben vom Gerät und führt später Feld für Feld zusammen; ein
+  geschlossenes Protokoll geht von selbst raus (`liegend.ts`). Bei Streit am selben Feld entscheidet ein Mensch.
+- **Papier** (`?seite=papier&s`, auch vorab von der Startseite): Aufnahmebogen (ein Patient, eine Seite) und Übersichtsliste
+  (15 Zeilen, nur Initialen) zum Drucken (`druck.ts`), ohne Zielzeiten. „Vom Papier übertragen“ (`?seite=nachtrag&s`) verlangt
+  die Uhrzeit vom Papier, höchstens 24 h zurück; danach „Schon beendet“ mit Uhrzeit.
+- **Auf dem Gerät:** alles im Tresor verschlüsselt, Tafel-Stand und Entwürfe weg beim Abmelden. Im Zwischenspeicher des
+  Service Workers liegt nichts vom Sanitätsdienst.
+- Geprüft: Prüffälle mit nachgestelltem Server (`sanitaetGeraet.test.ts`, `sanitaetSchreiber.test.ts`; darin 300 zufällige
+  Abläufe mit zwei Geräten); im Browser gegen PocketBase 0.23.4: Neustart ganz ohne Netz mit Service Worker, zwei Fenster,
+  fremde Änderung dazwischen, belegter Platz, Dienstende vor dem Übertragen, Abmelden und andere Person am Gerät, 5,5 und 7 h
+  später, 320 px bis Computer, Druck auf eine Seite. Am iPhone noch auszuprobieren (Flugmodus im echten Dienstablauf).
 
 ## 8. Fragen und Antworten
 

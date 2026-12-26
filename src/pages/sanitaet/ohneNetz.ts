@@ -6,7 +6,7 @@
 // - Gerechnet wird mit demselben Rechenkern wie am Server (src/lib/sanitaet), auf einem Stand ohne Namen.
 // - Beenden und Angaben tragen die Fassung des Falls. Hat ihn inzwischen jemand anderes geändert, entscheidet ein Mensch.
 // - Nach 24 Stunden ist ein Eintrag zu alt für den Server: Der Inhalt fällt weg, dass etwas fehlt, bleibt stehen.
-// Prüffälle: src/lib/__tests__/sanitaetOhneNetz.test.ts.
+// Prüffälle: src/lib/__tests__/sanitaetGeraet.test.ts.
 
 import { hat, txt } from '../../lib/einsatzdoku/text'
 import { pbZeit, STUNDE, zeitMs } from '../../lib/einsatzdoku/zeit'
